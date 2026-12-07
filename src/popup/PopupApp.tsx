@@ -14,10 +14,12 @@ import {
   Wand2,
   ShieldCheck,
   Zap,
+  Undo2,
 } from 'lucide-react';
 import type {
   CheckResult,
   MscSettings,
+  ParaphraseResult,
   ProviderId,
   TextIssue,
   TextTone,
@@ -64,8 +66,10 @@ export const PopupApp: React.FC = () => {
 
   // Mini-sandbox state
   const [sandboxText, setSandboxText] = useState('');
+  const [sandboxPrevText, setSandboxPrevText] = useState<string | null>(null);
   const [sandboxIssues, setSandboxIssues] = useState<TextIssue[]>([]);
   const [sandboxLoading, setSandboxLoading] = useState(false);
+  const [sandboxAction, setSandboxAction] = useState<'check' | 'humanize' | null>(null);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [sandboxNotice, setSandboxNotice] = useState<string | null>(null);
   const [sandboxMeta, setSandboxMeta] = useState<string | null>(null);
@@ -164,6 +168,7 @@ export const PopupApp: React.FC = () => {
   const runSandboxCheck = async (mode: 'local' | 'deep') => {
     if (!sandboxText.trim()) return;
     setSandboxLoading(true);
+    setSandboxAction('check');
     setSandboxError(null);
     setSandboxNotice(null);
     setSandboxMeta(null);
@@ -216,6 +221,52 @@ export const PopupApp: React.FC = () => {
       );
     } finally {
       setSandboxLoading(false);
+      setSandboxAction(null);
+    }
+  };
+
+  const runSandboxHumanize = async () => {
+    if (!sandboxText.trim()) return;
+    setSandboxLoading(true);
+    setSandboxAction('humanize');
+    setSandboxError(null);
+    setSandboxNotice(null);
+    setSandboxMeta(null);
+
+    try {
+      const res = await sendMsg<ParaphraseResult>({
+        type: 'msc:paraphrase',
+        requestId: String(Date.now()),
+        text: sandboxText,
+        style: 'humanize',
+      });
+
+      if (res.fallbackNotice) {
+        const from = PROVIDER_META[res.fallbackNotice.fromProvider].shortName;
+        const to = PROVIDER_META[res.fallbackNotice.toProvider].shortName;
+        setSandboxNotice(
+          `${from} недоступен (${res.fallbackNotice.reason}). Использован резервный ${to}.`
+        );
+      }
+
+      if (res.error || !res.rewritten.trim()) {
+        setSandboxError(res.error ?? 'Не удалось очеловечить текст.');
+        return;
+      }
+
+      setSandboxPrevText(sandboxText);
+      setSandboxText(res.rewritten);
+      setSandboxIssues([]);
+      setSandboxNotice(
+        res.notes ? `Humanizer: ${res.notes}` : 'Текст переписан в естественном стиле (Humanizer).'
+      );
+    } catch (err) {
+      setSandboxError(
+        err instanceof Error ? err.message : 'Ошибка связи с сервисом MakeSenseCheck.'
+      );
+    } finally {
+      setSandboxLoading(false);
+      setSandboxAction(null);
     }
   };
 
@@ -456,12 +507,29 @@ export const PopupApp: React.FC = () => {
               Мини-песочница
             </span>
             <div className="flex items-center gap-2">
+              {sandboxPrevText !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSandboxText(sandboxPrevText);
+                    setSandboxPrevText(null);
+                    setSandboxNotice(null);
+                  }}
+                  title="Вернуть исходный текст"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-600 hover:underline dark:text-violet-400"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  Отменить
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setSandboxText(SAMPLE_RUSSIAN_TEXT);
+                  setSandboxPrevText(null);
                   setSandboxIssues([]);
                   setSandboxError(null);
+                  setSandboxNotice(null);
                 }}
                 className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
@@ -488,33 +556,55 @@ export const PopupApp: React.FC = () => {
             className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
           />
 
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={sandboxLoading || !sandboxText.trim()}
-              onClick={() => runSandboxCheck('local')}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              Офлайн-орфография
-            </button>
+          <div className="mt-2 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={sandboxLoading || !sandboxText.trim()}
+                onClick={() => runSandboxCheck('deep')}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+              >
+                {sandboxLoading && sandboxAction === 'check' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Анализируем...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Глубокая проверка
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={sandboxLoading || !sandboxText.trim()}
+                onClick={runSandboxHumanize}
+                title="Убрать ИИ-шаблоны и переписать живым языком (Humanizer)"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-violet-700 disabled:opacity-50"
+              >
+                {sandboxLoading && sandboxAction === 'humanize' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Правим...
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="h-3.5 w-3.5" />
+                    Очеловечить
+                  </>
+                )}
+              </button>
+            </div>
 
             <button
               type="button"
               disabled={sandboxLoading || !sandboxText.trim()}
-              onClick={() => runSandboxCheck('deep')}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+              onClick={() => runSandboxCheck('local')}
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              {sandboxLoading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Анализируем...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Глубокая проверка
-                </>
-              )}
+              Офлайн-проверка (0 запросов)
             </button>
           </div>
 

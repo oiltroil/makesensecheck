@@ -1430,6 +1430,31 @@ export const OptionsApp: React.FC = () => {
                     />
                   </label>
 
+                  {/* Offline Humanizer AI-cliché filter */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Фильтр ИИ-шаблонов Humanizer (офлайн, 0 мс)
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Подсвечивает признаки текста от нейросети (остатки чат-бота, вводные
+                        разогревы, контрасты «это не просто X, а Y» и штампы вроде «играет ключевую
+                        роль») и добавляет проверку ИИ-клише в глубокий анализ.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableHumanizerFilter ?? true}
+                      onChange={(e) =>
+                        persist({
+                          ...settings,
+                          enableHumanizerFilter: e.target.checked,
+                        })
+                      }
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
                   {/* Offline QWERTY -> ЙЦУКЕН layout mistake detector */}
                   <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
                     <div className="pl-6">

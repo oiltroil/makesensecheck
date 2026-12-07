@@ -20,6 +20,7 @@ export type TextTone =
   | 'journalistic';
 
 export type ParaphraseStyle =
+  | 'humanize'
   | 'clearer'
   | 'fix_logic'
   | 'shorter'
@@ -90,6 +91,7 @@ export interface MscSettings {
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
   enableGlavredFilter: boolean;
+  enableHumanizerFilter: boolean;
   enableLayoutFix: boolean;
   tautologyMode: TautologyMode;
   providers: {

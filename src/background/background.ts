@@ -87,6 +87,7 @@ function buildSentenceCacheKey(
     settings.categories.logic ? '1' : '0',
     settings.categories.style ? '1' : '0',
     settings.enableYoification ? 'y' : 'n',
+    (settings.enableHumanizerFilter ?? true) ? 'h' : 'x',
     settings.tautologyMode ?? 'soft',
   ].join('');
   return `${sentenceHash}|${tone}|${cats}|${buildProviderModelKey(settings)}`;
@@ -179,6 +180,7 @@ function buildLocalCheckOptions(settings: MscSettings, customDictionary: string[
     enableYoification: settings.enableYoification,
     enableLocalPunctuation: settings.enableLocalPunctuation,
     enableGlavredFilter: settings.enableGlavredFilter ?? true,
+    enableHumanizerFilter: settings.enableHumanizerFilter ?? true,
     enableLayoutFix: settings.enableLayoutFix ?? true,
     tautologyMode: settings.tautologyMode ?? 'soft',
   };
@@ -344,7 +346,8 @@ async function handleDeepCheck(
         tone,
         settings.categories,
         settings.enableYoification,
-        tautologyMode
+        tautologyMode,
+        settings.enableHumanizerFilter ?? true
       );
       const userPrompt = buildDeepCheckUserPrompt(
         dirtySentences.map((s) => ({ id: s.index + 1, text: s.text })),
@@ -540,8 +543,8 @@ async function handleParaphrase(
       systemPrompt: buildParaphraseSystemPrompt(style),
       userPrompt: buildParaphraseUserPrompt(text, fullContext),
       geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
-      temperature: 0.35,
-      maxTokens: 1200,
+      temperature: style === 'humanize' ? 0.3 : 0.35,
+      maxTokens: style === 'humanize' ? 1800 : 1200,
     });
     const parsed = parseParaphraseJson(managed.rawText);
     return {

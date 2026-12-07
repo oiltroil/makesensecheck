@@ -5,6 +5,7 @@ import type { TextIssue } from '../src/types';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
 import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
 import { hashString, LruCache } from '../src/core/lruCache';
+import { buildDeepCheckSystemPrompt, buildParaphraseSystemPrompt } from '../src/core/prompts';
 import { splitIntoSentences } from '../src/core/sentenceSplitter';
 import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
 import { computeTextStatistics } from '../src/core/textStats';
@@ -19,6 +20,7 @@ const DEFAULT_LOCAL_OPTS: LocalCheckOptions = {
   enableYoification: false,
   enableLocalPunctuation: true,
   enableGlavredFilter: true,
+  enableHumanizerFilter: true,
   enableLayoutFix: true,
   tautologyMode: 'soft',
 };
@@ -330,5 +332,60 @@ describe('6. Пакетная замена («Исправить всё») и к
     expect(cache.get('a')).toBe(1);
     expect(cache.get('c')).toBe(3);
     expect(hashString('тест')).toBe(hashString('тест'));
+  });
+});
+
+describe('7. Встроенный фильтр и режим Humanizer', () => {
+  it('офлайн находит остатки чат-бота, вводные разогревы, контраст «не просто X, а Y» и ИИ-штампы', async () => {
+    const text =
+      'Отличный вопрос! Давайте погрузимся в тему. Это не просто сервис, а целая экосистема. По своей сути бесшовная интеграция играет ключевую роль. Надеюсь, это поможет!';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+    const humIssues = issues.filter((i) => i.id.startsWith('msc-local-hum-'));
+
+    const fragments = humIssues.map((i) => i.originalFragment.toLowerCase());
+    expect(fragments).toContain('отличный вопрос!');
+    expect(fragments).toContain('давайте погрузимся в');
+    expect(fragments.some((f) => f.includes('это не просто сервис, а целая экосистема'))).toBe(true);
+    expect(fragments).toContain('по своей сути');
+    expect(fragments).toContain('бесшовная интеграция');
+    expect(fragments).toContain('играет ключевую роль');
+    expect(fragments).toContain('надеюсь, это поможет!');
+    expect(humIssues.every((i) => i.category === 'style')).toBe(true);
+  });
+
+  it('не трогает цитаты в кавычках, код и отключается тумблером enableHumanizerFilter', async () => {
+    const quoted = 'Редактор написал «Отличный вопрос!» и оставил пример `Давайте погрузимся в`.';
+    const quotedIssues = await runLocalSpellcheck(quoted, DEFAULT_LOCAL_OPTS);
+    expect(quotedIssues.filter((i) => i.id.startsWith('msc-local-hum-'))).toEqual([]);
+
+    const aiText = 'Отличный вопрос! Это не просто кнопка, а революция. Играет ключевую роль.';
+    const disabledIssues = await runLocalSpellcheck(aiText, {
+      ...DEFAULT_LOCAL_OPTS,
+      enableHumanizerFilter: false,
+    });
+    expect(disabledIssues.filter((i) => i.id.startsWith('msc-local-hum-'))).toEqual([]);
+  });
+
+  it('собирает системные промпты для режима «Очеловечить» и глубокой проверки с Humanizer', () => {
+    const paraphrasePrompt = buildParaphraseSystemPrompt('humanize');
+    expect(paraphrasePrompt).toContain('Humanizer');
+    expect(paraphrasePrompt).toContain('не просто X, а Y');
+
+    const deepWithHum = buildDeepCheckSystemPrompt(
+      'neutral',
+      { spelling: true, punctuation: true, logic: true, style: true },
+      false,
+      'soft',
+      true
+    );
+    const deepWithoutHum = buildDeepCheckSystemPrompt(
+      'neutral',
+      { spelling: true, punctuation: true, logic: true, style: true },
+      false,
+      'soft',
+      false
+    );
+    expect(deepWithHum).toContain('шаблоны ИИ-текста');
+    expect(deepWithoutHum).not.toContain('шаблоны ИИ-текста');
   });
 });

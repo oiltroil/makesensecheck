@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: MscSettings = {
   enableYoification: false,
   enableLocalPunctuation: true,
   enableGlavredFilter: true,
+  enableHumanizerFilter: true,
   enableLayoutFix: true,
   tautologyMode: 'soft',
   providers: {
@@ -212,6 +213,7 @@ export const PARAPHRASE_STYLES: Array<{
   label: string;
   shortLabel: string;
 }> = [
+  { id: 'humanize', label: 'Очеловечить', shortLabel: 'Очеловечить' },
   { id: 'clearer', label: 'Яснее и проще', shortLabel: 'Яснее' },
   { id: 'fix_logic', label: 'Исправить логику', shortLabel: 'Логика' },
   { id: 'shorter', label: 'Короче', shortLabel: 'Короче' },

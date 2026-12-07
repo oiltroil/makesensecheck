@@ -1,6 +1,7 @@
 import nspell from 'nspell';
 import type { TautologyMode, TextIssue } from '../types';
 import { runGlavredCheck } from './glavredRules';
+import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck } from './layoutDetector';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
@@ -371,6 +372,7 @@ export interface LocalCheckOptions {
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
   enableGlavredFilter: boolean;
+  enableHumanizerFilter?: boolean;
   enableLayoutFix: boolean;
   tautologyMode: TautologyMode;
 }
@@ -722,6 +724,19 @@ export async function runLocalSpellcheck(
       );
       if (!overlapsExisting) {
         issues.push(gl);
+      }
+    }
+  }
+
+  // --- PART C2: Offline Humanizer AI-Tell Filter (0 ms, 0 API tokens) ---
+  if (options.enableStyle && (options.enableHumanizerFilter ?? true) && (hasCyrillic || hasLatin)) {
+    const humanizerIssues = runHumanizerCheck(text, mask);
+    for (const hum of humanizerIssues) {
+      const overlapsExisting = issues.some(
+        (ex) => hum.startOffset < ex.endOffset && ex.startOffset < hum.endOffset
+      );
+      if (!overlapsExisting) {
+        issues.push(hum);
       }
     }
   }
