@@ -1,0 +1,743 @@
+import nspell from 'nspell';
+import type { TautologyMode, TextIssue } from '../types';
+import { runGlavredCheck } from './glavredRules';
+import { runLayoutMistakeCheck } from './layoutDetector';
+import { buildTautologyIssues } from './tautologyDetector';
+import { buildNonProseMask } from './textMasking';
+import { UNAMBIGUOUS_YO_MAP } from './yoDictionary';
+
+type NSpellInstance = ReturnType<typeof nspell>;
+
+let spellcheckerInstance: NSpellInstance | null = null;
+let spellcheckerLoading: Promise<NSpellInstance> | null = null;
+
+// Cyrillic-Latin homoglyph mapping (common keyboard layout mistakes inside Russian words)
+const LATIN_TO_CYRILLIC_LOOKALIKES: Record<string, string> = {
+  a: 'а',
+  A: 'А',
+  c: 'с',
+  C: 'С',
+  e: 'е',
+  E: 'Е',
+  o: 'о',
+  O: 'О',
+  p: 'р',
+  P: 'Р',
+  x: 'х',
+  X: 'Х',
+  y: 'у',
+  H: 'Н',
+  K: 'К',
+  M: 'М',
+  T: 'Т',
+  B: 'В',
+};
+
+function matchWordCase(source: string, target: string): string {
+  if (!target) return target;
+  if (source === source.toUpperCase() && source.length > 1) {
+    return target.toUpperCase();
+  }
+  const first = source[0];
+  if (first && first === first.toUpperCase() && first !== first.toLowerCase()) {
+    return target[0].toUpperCase() + target.slice(1);
+  }
+  return target;
+}
+
+function getContextSnippet(text: string, start: number, end: number): string {
+  const ctxStart = Math.max(0, start - 20);
+  const ctxEnd = Math.min(text.length, end + 20);
+  return text.slice(ctxStart, ctxEnd).trim();
+}
+
+/**
+ * Lazily loads the offline Russian Hunspell dictionary (dictionary-ru)
+ * bundled in dist/dictionaries/ru.{aff,dic}.
+ */
+export async function getRussianSpellchecker(): Promise<NSpellInstance> {
+  if (spellcheckerInstance) return spellcheckerInstance;
+  if (spellcheckerLoading) return spellcheckerLoading;
+
+  spellcheckerLoading = (async () => {
+    const affUrl = chrome.runtime.getURL('dictionaries/ru.aff');
+    const dicUrl = chrome.runtime.getURL('dictionaries/ru.dic');
+    const [affResp, dicResp] = await Promise.all([fetch(affUrl), fetch(dicUrl)]);
+
+    if (!affResp.ok || !dicResp.ok) {
+      throw new Error('Не удалось загрузить локальный русский словарь MakeSenseCheck.');
+    }
+
+    const [affText, dicText] = await Promise.all([affResp.text(), dicResp.text()]);
+    const checker = nspell(affText, dicText);
+
+    // Add modern Russian IT / support / everyday vocabulary WITH Hunspell affix models
+    // so nspell automatically recognizes all Russian case/number/tense inflections!
+    const modeledNounsMasc = [
+      'чат',
+      'скриншот',
+      'скринкаст',
+      'фидбэк',
+      'фидбек',
+      'саппорт',
+      'тикет',
+      'дедлайн',
+      'митап',
+      'промпт',
+      'чатбот',
+      'фронтенд',
+      'бэкенд',
+      'фуллстек',
+      'деплой',
+      'рефакторинг',
+      'релиз',
+      'багфикс',
+      'таск',
+      'трекер',
+      'браузер',
+      'телеграм',
+      'мессенджер',
+      'подкаст',
+      'блогер',
+      'маркетплейс',
+      'кешбэк',
+      'кэшбэк',
+      'кэш',
+      'кеш',
+      'провайдер',
+      'токен',
+      'эндпоинт',
+      'коммит',
+      'пуллреквест',
+      'мердж',
+      'воркер',
+      'виджет',
+      'интерфейс',
+      'контент',
+      'оверлей',
+      'попап',
+      'тултип',
+      'синонимайзер',
+      'канцелярит',
+      'плеоназм',
+      'баннер',
+      'аккаунт',
+      'логин',
+      'пароль',
+      'сервис',
+      'клиент',
+      'профиль',
+      'сайт',
+      'домен',
+      'плагин',
+      'смайлик',
+      'эмодзи',
+      'стикер',
+      'бот',
+      'пост',
+      'репост',
+      'лайк',
+      'дизлайк',
+      'коммент',
+      'фолловер',
+      'подписчик',
+      'менеджер',
+      'дизайнер',
+      'разработчик',
+      'тестировщик',
+      'копирайтер',
+      'фрилансер',
+      'бренд',
+      'тренд',
+      'гайд',
+      'чек-лист',
+      'чеклист',
+      'дашборд',
+      'релиз',
+      'апдейт',
+      'баг',
+      'патч',
+      'скрипт',
+      'сервер',
+      'хостинг',
+      'трафик',
+      'таргет',
+      'оффер',
+      'лид',
+      'кейс',
+      'инсайт',
+      'воркшоп',
+      'вебинар',
+      'онбординг',
+      'скролл',
+      'свайп',
+      'клик',
+      'даблклик',
+      'ховер',
+      'фокус',
+      'дропдаун',
+      'модал',
+      'инпут',
+      'кэшбек',
+      'промокод',
+      'бонус',
+      'кешбек',
+      'ролл',
+      'бокс',
+      'лутбокс',
+    ];
+    for (const w of modeledNounsMasc) {
+      checker.add(w, 'блокнот');
+    }
+
+    const modeledNounsFem = [
+      'фича',
+      'валидация',
+      'синхронизация',
+      'авторизация',
+      'аутентификация',
+      'ёфикация',
+      'тавтология',
+      'техподдержка',
+      'поддержка',
+      'рассылка',
+      'подписка',
+      'настройка',
+      'обновка',
+      'кнопка',
+      'вкладка',
+      'ссылка',
+      'аватарка',
+      'фотка',
+      'картинка',
+      'сторис',
+      'геолокация',
+      'авторизация',
+      'регистрация',
+      'интеграция',
+      'презентация',
+      'коммуникация',
+      'модерация',
+      'аналитика',
+      'метрика',
+      'конверсия',
+    ];
+    for (const w of modeledNounsFem) {
+      checker.add(w, 'карта');
+    }
+
+    const modeledInvariants = [
+      'онлайн',
+      'офлайн',
+      'оффлайн',
+      'локально',
+      'нейросеть',
+      'нейросети',
+      'нейросетей',
+      'нейросетями',
+      'нейросетях',
+      'апи',
+      'репозиторий',
+      'репозитория',
+      'репозитории',
+      'репозиториев',
+      'кэширование',
+      'кэширования',
+      'кэшировании',
+      'расширение',
+      'расширения',
+      'расширении',
+      'расширений',
+      'приложение',
+      'приложения',
+      'приложении',
+      'приложений',
+      'обновление',
+      'обновления',
+      'обновлении',
+      'уведомление',
+      'уведомления',
+      'уведомлений',
+      'сообщение',
+      'сообщения',
+      'сообщений',
+      'ок',
+      'окей',
+      'плиз',
+      'сорри',
+      'спс',
+      'пж',
+    ];
+    for (const w of modeledInvariants) {
+      checker.add(w);
+    }
+
+    const modeledVerbs = [
+      ['начислиться', 'случиться'],
+      ['засчитаться', 'остаться'],
+      ['отписаться', 'подписаться'],
+      ['созвониться', 'позвонить'],
+      ['залогиниться', 'случиться'],
+      ['разлогиниться', 'случиться'],
+      ['зафикситься', 'случиться'],
+      ['апдейтиться', 'случиться'],
+      ['скроллить', 'строить'],
+      ['кликнуть', 'крикнуть'],
+      ['лайкнуть', 'крикнуть'],
+      ['пофиксить', 'строить'],
+      ['задеплоить', 'строить'],
+      ['закоммитить', 'строить'],
+      ['гуглить', 'строить'],
+      ['загуглить', 'строить'],
+    ] as const;
+    for (const [verb, model] of modeledVerbs) {
+      checker.add(verb, model);
+    }
+
+    spellcheckerInstance = checker;
+    return checker;
+  })();
+
+  try {
+    return await spellcheckerLoading;
+  } catch (err) {
+    spellcheckerLoading = null;
+    throw err;
+  }
+}
+
+function isCorrectRussianWord(checker: NSpellInstance, word: string, customSet: Set<string>): boolean {
+  const lower = word.toLowerCase();
+  if (customSet.has(lower)) return true;
+  if (checker.correct(word) || checker.correct(lower)) return true;
+
+  // Handle hyphenated Russian words (e.g. "кто-то", "по-русски", "бизнес-план", "онлайн-курс")
+  if (word.includes('-')) {
+    const parts = word.split('-').filter(Boolean);
+    if (
+      parts.length >= 2 &&
+      parts.every(
+        (p) =>
+          p.length <= 2 ||
+          customSet.has(p.toLowerCase()) ||
+          checker.correct(p) ||
+          checker.correct(p.toLowerCase())
+      )
+    ) {
+      return true;
+    }
+  }
+
+  // Handle Russian adverbs / short neuter adjectives in "-о" derived from valid "-ый/-ой/-ий/-ое" adjectives
+  // (e.g., "обрывочно" from "обрывочный"/"обрывочное")
+  if (lower.length >= 6 && lower.endsWith('о')) {
+    const stem = lower.slice(0, -1);
+    if (
+      checker.correct(`${stem}ое`) ||
+      checker.correct(`${stem}ый`) ||
+      checker.correct(`${stem}ий`) ||
+      checker.correct(`${stem}ой`)
+    ) {
+      return true;
+    }
+  }
+
+  // Handle Russian reflexive verbs in "-ся/-сь" whose non-reflexive base is in the dictionary
+  // (e.g., "засчитались" -> "засчитали", "начислился" -> "начислил")
+  if (lower.length >= 6 && (lower.endsWith('ся') || lower.endsWith('сь'))) {
+    const base = lower.slice(0, -2);
+    if (base.length >= 4 && checker.correct(base)) {
+      return true;
+    }
+  }
+
+  // Try ё-normalized fallback if user typed 'е' instead of 'ё' (when yoification is disabled)
+  if (lower.includes('е')) {
+    const yoTarget = UNAMBIGUOUS_YO_MAP[lower];
+    if (yoTarget && checker.correct(yoTarget)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface LocalCheckOptions {
+  customDictionary: string[];
+  enableSpelling: boolean;
+  enablePunctuation: boolean;
+  enableLogic: boolean;
+  enableStyle: boolean;
+  enableYoification: boolean;
+  enableLocalPunctuation: boolean;
+  enableGlavredFilter: boolean;
+  enableLayoutFix: boolean;
+  tautologyMode: TautologyMode;
+}
+
+/**
+ * Level 1: Instant offline Russian spellcheck + layout fix + mini punctuation + Glavred + tautology (0 API calls).
+ */
+export async function runLocalSpellcheck(
+  text: string,
+  options: LocalCheckOptions
+): Promise<TextIssue[]> {
+  if (!text.trim()) {
+    return [];
+  }
+
+  const issues: TextIssue[] = [];
+
+  // Unified masking: URLs, emails, handles, hashtags, code blocks, filenames, SKUs/order IDs
+  const mask = buildNonProseMask(text);
+  const isMasked = (start: number, end: number) => mask.isMasked(start, end);
+
+  const hasCyrillic = /[А-Яа-яЁё]/.test(text);
+  const hasLatin = /[A-Za-z]/.test(text);
+
+  // --- PART A: Offline Russian Spelling & Layout Fix (nspell + dictionary-ru) ---
+  if (options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
+    const checker = await getRussianSpellchecker();
+    const customSet = new Set(options.customDictionary.map((w) => w.toLowerCase()));
+
+    // 0. Wrong keyboard layout (QWERTY -> ЙЦУКЕН, e.g. "ghbdtn" -> "привет")
+    if (options.enableLayoutFix && hasLatin) {
+      const layoutIssues = runLayoutMistakeCheck(text, mask, (w) =>
+        isCorrectRussianWord(checker, w, customSet)
+      );
+      issues.push(...layoutIssues);
+    }
+
+    if (hasCyrillic) {
+
+    // 1. Mixed Cyrillic+Latin lookalike typos (e.g. "привeт" with Latin 'e')
+    const mixedRegex = /[А-Яа-яЁёA-Za-z]+/g;
+    let mixedMatch: RegExpExecArray | null;
+    const mixedCheckedOffsets = new Set<number>();
+    while ((mixedMatch = mixedRegex.exec(text)) !== null) {
+      const token = mixedMatch[0];
+      const start = mixedMatch.index;
+      const end = start + token.length;
+      if (isMasked(start, end)) continue;
+
+      const hasCyr = /[А-Яа-яЁё]/.test(token);
+      const hasLat = /[A-Za-z]/.test(token);
+      if (hasCyr && hasLat) {
+        let fixed = '';
+        let allMapped = true;
+        for (const ch of token) {
+          if (/[A-Za-z]/.test(ch)) {
+            if (LATIN_TO_CYRILLIC_LOOKALIKES[ch]) {
+              fixed += LATIN_TO_CYRILLIC_LOOKALIKES[ch];
+            } else {
+              allMapped = false;
+              break;
+            }
+          } else {
+            fixed += ch;
+          }
+        }
+        if (allMapped && fixed !== token && isCorrectRussianWord(checker, fixed, customSet)) {
+          mixedCheckedOffsets.add(start);
+          issues.push({
+            id: `msc-local-mix-${start}`,
+            category: 'spelling',
+            originalFragment: token,
+            contextSnippet: getContextSnippet(text, start, end),
+            replacements: [fixed],
+            explanation: 'Смешана русская и латинская раскладка в одном слове.',
+            startOffset: start,
+            endOffset: end,
+            source: 'local',
+          });
+        }
+      }
+    }
+
+    // 2. Russian word spellcheck via nspell + dictionary-ru
+    const wordRegex = /[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*/g;
+    let match: RegExpExecArray | null;
+    let prevWord = '';
+    let prevEnd = -1;
+
+    while ((match = wordRegex.exec(text)) !== null) {
+      const word = match[0];
+      const start = match.index;
+      const end = start + word.length;
+      const lower = word.toLowerCase();
+
+      if (isMasked(start, end) || mixedCheckedOffsets.has(start)) {
+        prevWord = lower;
+        prevEnd = end;
+        continue;
+      }
+
+      // 2a. Accidental immediate word repetition ("и и", "на на", "в в")
+      if (
+        prevWord &&
+        prevWord === lower &&
+        prevEnd >= 0 &&
+        /^[ \t]+$/.test(text.slice(prevEnd, start))
+      ) {
+        const repeatStart = prevEnd - prevWord.length;
+        const repeatFragment = text.slice(repeatStart, end);
+        issues.push({
+          id: `msc-local-dup-${repeatStart}`,
+          category: 'spelling',
+          originalFragment: repeatFragment,
+          contextSnippet: getContextSnippet(text, repeatStart, end),
+          replacements: [text.slice(repeatStart, prevEnd)],
+          explanation: `Случайный повтор слова «${lower}» подряд.`,
+          startOffset: repeatStart,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      prevWord = lower;
+      prevEnd = end;
+
+      // Skip single letters, pure uppercase abbreviations (e.g. ООО, РФ, МГУ, СССР)
+      if (word.length <= 1) continue;
+      if (word.length <= 5 && word === word.toUpperCase()) continue;
+
+      // Optional unambiguous yoification
+      if (options.enableYoification && UNAMBIGUOUS_YO_MAP[lower]) {
+        const yoWord = UNAMBIGUOUS_YO_MAP[lower];
+        if (yoWord !== lower && !customSet.has(lower)) {
+          const replacement = matchWordCase(word, yoWord);
+          issues.push({
+            id: `msc-local-yo-${start}`,
+            category: 'spelling',
+            originalFragment: word,
+            contextSnippet: getContextSnippet(text, start, end),
+            replacements: [replacement],
+            explanation: `Рекомендуется написание через «ё»: «${replacement}».`,
+            startOffset: start,
+            endOffset: end,
+            source: 'local',
+          });
+          continue;
+        }
+      }
+
+      // Main nspell dictionary check
+      if (!isCorrectRussianWord(checker, word, customSet)) {
+        const rawSuggestions = checker.suggest(lower);
+        const suggestions = Array.from(
+          new Set(rawSuggestions.slice(0, 4).map((s) => matchWordCase(word, s)))
+        ).slice(0, 3);
+
+        issues.push({
+          id: `msc-local-sp-${start}`,
+          category: 'spelling',
+          originalFragment: word,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: suggestions,
+          explanation:
+            suggestions.length > 0
+              ? `Возможная опечатка или орфографическая ошибка в слове «${word}».`
+              : `Слово «${word}» не найдено в словаре. Проверьте написание или добавьте в словарь.`,
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+    }
+    }
+  }
+
+  // --- PART B: Offline Level-1 Mini Punctuation & Russian Typography (0 ms, 0 API calls) ---
+  if (options.enableLocalPunctuation && hasCyrillic) {
+    if (options.enablePunctuation) {
+      const punctRanges: Array<[number, number]> = [];
+      const overlapsPunct = (s: number, e: number) =>
+        punctRanges.some(([ps, pe]) => s < pe && ps < e);
+
+      // B0. Swapped space around comma/semicolon/colon: "привет ,как" -> "привет, как"
+      const swappedSpacePunct = /([А-Яа-яЁё0-9»)])([ \t]+)([,;:])([А-Яа-яЁё])/g;
+      let m: RegExpExecArray | null;
+      while ((m = swappedSpacePunct.exec(text)) !== null) {
+        const full = m[0];
+        const start = m.index;
+        const end = start + full.length;
+        if (isMasked(start, end)) continue;
+        punctRanges.push([start, end]);
+        issues.push({
+          id: `msc-local-p-nospace-${start}`,
+          category: 'punctuation',
+          originalFragment: full,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [`${m[1]}${m[3]} ${m[4]}`],
+          explanation: `Пробел должен стоять после знака «${m[3]}», а не перед ним.`,
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B1. Extra space before punctuation: "слово ," -> "слово,"
+      const spaceBeforePunct = /([А-Яа-яЁё0-9»)])([ \t]+)([.,!?;:])(?=\s|$|[»"'\]])/g;
+      while ((m = spaceBeforePunct.exec(text)) !== null) {
+        const full = m[0];
+        const punct = m[3];
+        const start = m.index;
+        const end = start + full.length;
+        if (isMasked(start, end) || overlapsPunct(start, end)) continue;
+        // Skip emoticons like " :)" or " ;)"
+        const nextChar = text[end] ?? '';
+        if ((punct === ':' || punct === ';') && /[()DРpP/\\]/.test(nextChar)) continue;
+        const fixed = `${m[1]}${punct}`;
+        punctRanges.push([start, end]);
+        issues.push({
+          id: `msc-local-p-spbefore-${start}`,
+          category: 'punctuation',
+          originalFragment: full,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [fixed],
+          explanation: `Лишний пробел перед знаком «${punct}».`,
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B2. Missing space after comma / semicolon / colon between Russian words: "привет,как" -> "привет, как"
+      const noSpaceAfterPunct = /([А-Яа-яЁё])([,;:])([А-Яа-яЁё])/g;
+      while ((m = noSpaceAfterPunct.exec(text)) !== null) {
+        const full = m[0];
+        const start = m.index;
+        const end = start + full.length;
+        if (isMasked(start, end) || overlapsPunct(start, end)) continue;
+        const fixed = `${m[1]}${m[2]} ${m[3]}`;
+        punctRanges.push([start, end]);
+        issues.push({
+          id: `msc-local-p-nospace-${start}`,
+          category: 'punctuation',
+          originalFragment: full,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [fixed],
+          explanation: `После знака «${m[2]}» нужен пробел.`,
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B3. Missing space after sentence-ending punctuation before capitalized Russian word: "дом.Он" -> "дом. Он"
+      const noSpaceAfterDot = /([а-яё]{2,})([.!?])([А-ЯЁ][а-яё]+)/g;
+      while ((m = noSpaceAfterDot.exec(text)) !== null) {
+        const full = m[0];
+        const start = m.index;
+        const end = start + full.length;
+        if (isMasked(start, end)) continue;
+        const fixed = `${m[1]}${m[2]} ${m[3]}`;
+        issues.push({
+          id: `msc-local-p-dotspace-${start}`,
+          category: 'punctuation',
+          originalFragment: full,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [fixed],
+          explanation: `После знака «${m[2]}» перед новым предложением нужен пробел.`,
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B4. Double or multiple spaces inside a line
+      const multiSpace = /([^\s\n])([ ]{2,})([^\s\n])/g;
+      while ((m = multiSpace.exec(text)) !== null) {
+        const spacesStart = m.index + m[1].length;
+        const spacesEnd = spacesStart + m[2].length;
+        if (isMasked(spacesStart, spacesEnd)) continue;
+        const full = m[0];
+        const start = m.index;
+        const end = start + full.length;
+        issues.push({
+          id: `msc-local-p-dblsp-${spacesStart}`,
+          category: 'punctuation',
+          originalFragment: full,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [`${m[1]} ${m[3]}`],
+          explanation: 'Лишние повторяющиеся пробелы между словами.',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B5. Hyphen with spaces instead of Russian em-dash: " - " -> " — "
+      const hyphenAsDash = /([А-Яа-яЁё0-9»)]) - ([А-Яа-яЁё0-9«(])/g;
+      while ((m = hyphenAsDash.exec(text)) !== null) {
+        const start = m.index + m[1].length;
+        const end = start + 3; // " - "
+        if (isMasked(start, end)) continue;
+        issues.push({
+          id: `msc-local-p-dash-${start}`,
+          category: 'punctuation',
+          originalFragment: ' - ',
+          contextSnippet: getContextSnippet(text, m.index, m.index + m[0].length),
+          replacements: [' — '],
+          explanation: 'В русском тексте между словами вместо дефиса используется длинное тире (—).',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+    }
+
+    // B6. Straight double quotes around Russian phrases -> Russian guillemets «...»
+    if (options.enableStyle) {
+      const straightQuotes = /"([^"\n]{2,80})"/g;
+      let qm: RegExpExecArray | null;
+      while ((qm = straightQuotes.exec(text)) !== null) {
+        const inner = qm[1];
+        const start = qm.index;
+        const end = start + qm[0].length;
+        if (isMasked(start, end)) continue;
+        // Only flag natural Russian phrases, never JSON / code snippets
+        if (!/[А-Яа-яЁё]/.test(inner) || /[{}=;<>\\]/.test(inner)) continue;
+        issues.push({
+          id: `msc-local-st-quotes-${start}`,
+          category: 'style',
+          originalFragment: qm[0],
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [`«${inner}»`],
+          explanation: 'В русской типографике рекомендуется использовать кавычки-«ёлочки».',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+    }
+  }
+
+  // --- PART C: Offline Glavred Clarity & Bureaucracy Filter (0 ms, 0 API tokens) ---
+  if (options.enableLogic && options.enableGlavredFilter && hasCyrillic) {
+    const glavredIssues = runGlavredCheck(text, mask);
+    for (const gl of glavredIssues) {
+      const overlapsExisting = issues.some(
+        (ex) => gl.startOffset < ex.endOffset && ex.startOffset < gl.endOffset
+      );
+      if (!overlapsExisting) {
+        issues.push(gl);
+      }
+    }
+  }
+
+  // --- PART D: Smart Tautology Detection (off / soft proximity window / strict) ---
+  if (options.enableStyle && options.tautologyMode !== 'off' && hasCyrillic) {
+    const tautologyIssues = buildTautologyIssues(text, options.tautologyMode, 2);
+    for (const taut of tautologyIssues) {
+      const overlapsExisting = issues.some(
+        (ex) => taut.startOffset < ex.endOffset && ex.startOffset < taut.endOffset
+      );
+      if (!overlapsExisting) {
+        issues.push(taut);
+      }
+    }
+  }
+
+  return issues.sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
+}

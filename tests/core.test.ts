@@ -1,0 +1,334 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { TextIssue } from '../src/types';
+import { anchorIssuesToText } from '../src/core/fragmentMatcher';
+import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
+import { hashString, LruCache } from '../src/core/lruCache';
+import { splitIntoSentences } from '../src/core/sentenceSplitter';
+import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
+import { computeTextStatistics } from '../src/core/textStats';
+import { parseCheckResponseJson, parseParaphraseJson, parseSynonymsJson } from '../src/providers/jsonParser';
+
+const DEFAULT_LOCAL_OPTS: LocalCheckOptions = {
+  customDictionary: [],
+  enableSpelling: true,
+  enablePunctuation: true,
+  enableLogic: true,
+  enableStyle: true,
+  enableYoification: false,
+  enableLocalPunctuation: true,
+  enableGlavredFilter: true,
+  enableLayoutFix: true,
+  tautologyMode: 'soft',
+};
+
+// Wire chrome.runtime.getURL + fetch to load the real bundled dictionary-ru from disk
+beforeAll(() => {
+  const affText = readFileSync(
+    resolve(__dirname, '../node_modules/dictionary-ru/index.aff'),
+    'utf8'
+  );
+  const dicText = readFileSync(
+    resolve(__dirname, '../node_modules/dictionary-ru/index.dic'),
+    'utf8'
+  );
+
+  (globalThis as unknown as { chrome: unknown }).chrome = {
+    runtime: {
+      getURL: (path: string) => `chrome-extension://test/${path}`,
+    },
+  };
+
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (String(url).endsWith('ru.aff')) {
+      return { ok: true, text: async () => affText };
+    }
+    if (String(url).endsWith('ru.dic')) {
+      return { ok: true, text: async () => dicText };
+    }
+    return { ok: false, text: async () => '' };
+  });
+});
+
+/**
+ * Mirrors ContentApp's non-overlapping descending-offset batch replacement ("Исправить всё").
+ */
+function applyBatchFixes(text: string, issues: TextIssue[]): string {
+  const candidates = [...issues]
+    .filter((i) => i.replacements.length > 0)
+    .sort((a, b) => b.startOffset - a.startOffset);
+
+  const nonOverlapping: TextIssue[] = [];
+  let lastStart = Infinity;
+  for (const iss of candidates) {
+    if (iss.endOffset <= lastStart) {
+      nonOverlapping.push(iss);
+      lastStart = iss.startOffset;
+    }
+  }
+
+  let out = text;
+  for (const iss of nonOverlapping) {
+    out = out.slice(0, iss.startOffset) + iss.replacements[0] + out.slice(iss.endOffset);
+  }
+  return out;
+}
+
+describe('1. Защита от ложных срабатываний (уровень 1 офлайн)', () => {
+  it('не флагает современные слова, URL, email, @упоминания, #хэштеги, код, артикулы и время', async () => {
+    const text =
+      'По скриншоту видно, что фидбэк учли и бонусы засчитались: ссылка https://example.com/test?a=1, почта test@mail.ru, @username, #хэштег, код `const x = 1`, артикул №482-КБ и время 14:30.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+    expect(issues).toEqual([]);
+  });
+
+  it('маскирует многострочные блоки кода, файлы, заказы и смайлы', async () => {
+    const text = [
+      'Проверьте файл 1000045349.jpg и заказ ORD-9021 по тарифу B2B (версия v2.5) :)',
+      '```ts',
+      'const ghbdtn = "ошыбка ,тест";',
+      '```',
+      'Всё готово к 09:45, спасибо ;)',
+    ].join('\n');
+
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+    expect(issues).toEqual([]);
+  });
+});
+
+describe('2. Реальные ошибки офлайн-уровня', () => {
+  it('находит опечатки, смешанную раскладку, QWERTY-ошибки, пунктуацию и типографику', async () => {
+    const text =
+      'ghbdtn! Опытный програмист допустил ошыбка в слoво и pабота. Мы  пришли ,как дела ? Москва - столица, акция "Скидка дня".';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    const byOriginal = (frag: string) =>
+      issues.find((i) => i.originalFragment === frag);
+
+    // QWERTY -> ЙЦУКЕН
+    expect(byOriginal('ghbdtn')?.replacements).toContain('привет');
+    // Опечатки
+    expect(byOriginal('програмист')?.replacements).toContain('программист');
+    expect(byOriginal('ошыбка')?.replacements).toContain('ошибка');
+    // Смешанная раскладка (латинские o и p внутри русских слов)
+    expect(byOriginal('слoво')?.replacements).toContain('слово');
+    expect(byOriginal('pабота')?.replacements).toContain('работа');
+    // Двойной пробел
+    expect(issues.some((i) => i.id.startsWith('msc-local-p-dblsp-'))).toBe(true);
+    // Пробел перед запятой / вопросом
+    expect(issues.some((i) => i.id.startsWith('msc-local-p-spbefore-'))).toBe(true);
+    // Отсутствие пробела после запятой (пришли ,как)
+    expect(
+      issues.some(
+        (i) =>
+          i.id.startsWith('msc-local-p-nospace-') ||
+          (i.originalFragment.includes(',как') && i.replacements[0]?.includes(', как'))
+      )
+    ).toBe(true);
+    // Дефис вместо тире
+    expect(byOriginal(' - ')?.replacements).toContain(' — ');
+    // Прямые кавычки -> ёлочки
+    expect(byOriginal('"Скидка дня"')?.replacements).toContain('«Скидка дня»');
+  });
+
+  it('ловит канцелярит и плеоназмы (фильтр Главреда) с сохранением регистра', async () => {
+    const text =
+      'В рамках данного мероприятия нужно осуществить проверку более подробнее и выдать памятный сувенир.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    expect(
+      issues.find((i) => i.originalFragment === 'В рамках данного мероприятия')?.replacements[0]
+    ).toBe('На встрече');
+    expect(
+      issues.find((i) => i.originalFragment === 'осуществить проверку')?.replacements[0]
+    ).toBe('проверить');
+    expect(
+      issues.find((i) => i.originalFragment === 'более подробнее')?.replacements[0]
+    ).toBe('подробнее');
+    expect(
+      issues.find((i) => i.originalFragment === 'памятный сувенир')?.replacements[0]
+    ).toBe('сувенир');
+  });
+});
+
+describe('3. Сложные предложения для sentenceSplitter', () => {
+  it('не режет предложения на сокращениях, числах, инициалах и многоточиях', () => {
+    const text =
+      'Мы приехали в г. Москва на ул. Ленина, д. 5 и купили яблоки, груши и т.д. Цена составила 10.5 тыс. руб. за всё! А. С. Пушкин писал стихи, т.е. был великим поэтом...\nНовая строка со смайлом :) Продолжаем работу.';
+    const spans = splitIntoSentences(text);
+
+    // Every span must exactly match its slice in source text
+    for (const s of spans) {
+      expect(text.slice(s.startOffset, s.endOffset)).toBe(s.text);
+    }
+
+    // Must NOT split inside "г. Москва", "ул. Ленина", "д. 5", "10.5 тыс. руб.", "А. С. Пушкин", "т.е."
+    expect(spans[0].text).toContain('г. Москва');
+    expect(spans[0].text).toContain('ул. Ленина, д. 5');
+    expect(spans[0].text).toContain('и т.д.');
+    expect(spans[1].text).toBe('Цена составила 10.5 тыс. руб. за всё!');
+    expect(spans[2].text).toBe('А. С. Пушкин писал стихи, т.е. был великим поэтом...');
+    expect(spans[3].text).toBe('Новая строка со смайлом :) Продолжаем работу.');
+    expect(spans).toHaveLength(4);
+  });
+});
+
+describe('4. Тавтология (soft / strict / off + защита кавычек и имён)', () => {
+  it('ловит 3 падежных повтора одного слова в одном абзаце (soft и strict)', () => {
+    const text =
+      'Мы проверили ваш заказ. Статус заказа уже обновился, поэтому с заказом проблем не будет.';
+    const soft = buildTautologyIssues(text, 'soft');
+    const strict = buildTautologyIssues(text, 'strict');
+
+    expect(soft).toHaveLength(1);
+    expect(soft[0].originalFragment).toBe('заказом');
+    expect(strict).toHaveLength(1);
+    expect(strict[0].originalFragment).toBe('заказом');
+  });
+
+  it('не шумит в мягком режиме на далёких повторах (1-й, 4-й, 7-й абзацы), но ловит в строгом', () => {
+    const filler =
+      'Команда внимательно разбирает каждую ситуацию и старается отвечать максимально подробно и понятно.';
+    const text = [
+      'Первый абзац: мы проверили ваш заказ и передали его курьеру.',
+      filler,
+      filler,
+      'Четвёртый абзац: доставка заказа запланирована на завтрашнее утро.',
+      filler,
+      filler,
+      'Седьмой абзац: после получения с заказом можно обратиться в поддержку.',
+    ].join('\n');
+
+    expect(findTautologyGroups(text, 'soft')).toHaveLength(0);
+    const strict = findTautologyGroups(text, 'strict');
+    expect(strict.length).toBeGreaterThanOrEqual(1);
+    expect(strict.some((g) => g.canonicalWord === 'заказ')).toBe(true);
+    expect(findTautologyGroups(text, 'off')).toHaveLength(0);
+  });
+
+  it('игнорирует названия в кавычках и имена собственные в середине предложений', () => {
+    const text =
+      'Акция «Напиток за 1 рубль» уже активна. Включите «Напиток за 1 рубль» в корзине, и «Напиток за 1 рубль» применится. Нам помог Иван, потом Иван уточнил детали, и снова Иван ответил.';
+    expect(buildTautologyIssues(text, 'strict')).toHaveLength(0);
+  });
+});
+
+describe('5. Устойчивость jsonParser и fragmentMatcher к кривым ответам LLM', () => {
+  it('извлекает JSON из <think> с фигурными скобками и ```json-обёртки + парсит detectedTone', () => {
+    const messyLlmOutput = `
+<think>
+Проверим структуру { "debug": true } и подумаем про стиль.
+</think>
+Вот результат проверки:
+\`\`\`json
+{
+  "issues": [
+    {
+      "id": "1",
+      "category": "punctuation",
+      "originalFragment": "заказ",
+      "contextSnippet": "закрыли заказ вчера",
+      "replacements": ["заказ,"],
+      "explanation": "Нужна запятая перед союзом."
+    }
+  ],
+  "detectedTone": {
+    "label": "Суховатый",
+    "sentiment": "caution",
+    "tip": "Добавьте более тёплое обращение."
+  }
+}
+\`\`\`
+`;
+    const parsed = parseCheckResponseJson(messyLlmOutput);
+    expect(parsed.issues).toHaveLength(1);
+    expect(parsed.detectedTone).toEqual({
+      label: 'Суховатый',
+      sentiment: 'caution',
+      tip: 'Добавьте более тёплое обращение.',
+    });
+
+    // Must anchor to the SECOND occurrence of "заказ" using contextSnippet!
+    const source = 'Мы проверили заказ утром и закрыли заказ вчера без проблем.';
+    const anchored = anchorIssuesToText(parsed.issues, source);
+    expect(anchored).toHaveLength(1);
+    expect(anchored[0].startOffset).toBe(source.lastIndexOf('заказ'));
+    expect(source.slice(anchored[0].startOffset, anchored[0].endOffset)).toBe('заказ');
+  });
+
+  it('устойчив к нормализации ё/е, кавычек, тире и мягкому fuzzy-совпадению', () => {
+    const source = 'Самолёт летел быстро — акция «Полёт» прошла успешно.';
+    const anchored = anchorIssuesToText(
+      [
+        {
+          id: 'norm-1',
+          category: 'style',
+          originalFragment: 'Самолет летел быстро - акция "Полет"',
+          contextSnippet: 'Самолет летел быстро - акция "Полет"',
+          replacements: ['Самолёт летел стремительно'],
+          explanation: 'Тест нормализации.',
+        },
+      ],
+      source
+    );
+    expect(anchored).toHaveLength(1);
+    expect(anchored[0].originalFragment).toBe('Самолёт летел быстро — акция «Полёт»');
+  });
+
+  it('парсит синонимы и перефразирование и безопасно бросает ошибку на битом JSON', () => {
+    expect(parseSynonymsJson('```json\n{"synonyms":[{"word":"платформы","nuance":"техн."}]}\n```')).toEqual([
+      { word: 'платформы', nuance: 'техн.' },
+    ]);
+    expect(parseParaphraseJson('{"rewritten":"Короткий текст.","notes":"Сокращено"}')).toEqual({
+      rewritten: 'Короткий текст.',
+      notes: 'Сокращено',
+    });
+    expect(() => parseCheckResponseJson('not json at all')).toThrow();
+  });
+});
+
+describe('6. Пакетная замена («Исправить всё») и краевые случаи', () => {
+  it('применяет 6 правок разной длины подряд без съезжания индексов и обрезания слов', async () => {
+    const text =
+      'ghbdtn! Опытный програмист сделал ошыбка, и нам нужно осуществить проверку более подробнее в "короткий срок".';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+    expect(issues.length).toBeGreaterThanOrEqual(6);
+
+    const fixed = applyBatchFixes(text, issues);
+    expect(fixed).toBe(
+      'привет! Опытный программист сделал ошибка, и нам нужно проверить подробнее в «короткий срок».'
+    );
+  });
+
+  it('корректно обрабатывает пустые/пробельные строки и длинный текст на 6000+ символов', async () => {
+    expect(await runLocalSpellcheck('', DEFAULT_LOCAL_OPTS)).toEqual([]);
+    expect(await runLocalSpellcheck('   \n\t   ', DEFAULT_LOCAL_OPTS)).toEqual([]);
+
+    const paragraph =
+      'Команда разработки регулярно обновляет расширение и проверяет его работу в современных браузерах. Опытный програмист всегда проверяет ошыбка перед релизом.\n';
+    const bigText = paragraph.repeat(42); // > 6000 chars
+    expect(bigText.length).toBeGreaterThan(6000);
+
+    const started = performance.now();
+    const issues = await runLocalSpellcheck(bigText, DEFAULT_LOCAL_OPTS);
+    const stats = computeTextStatistics(bigText, issues);
+    const elapsed = performance.now() - started;
+
+    expect(issues.length).toBeGreaterThanOrEqual(84);
+    expect(stats.words).toBeGreaterThan(700);
+    expect(elapsed).toBeLessThan(1500);
+  });
+
+  it('LruCache соблюдает лимит записей и детерминированное хэширование', () => {
+    const cache = new LruCache<number>(2, 60_000);
+    cache.set('a', 1);
+    cache.set('b', 2);
+    expect(cache.get('a')).toBe(1); // refresh 'a'
+    cache.set('c', 3); // should evict 'b'
+    expect(cache.get('b')).toBeUndefined();
+    expect(cache.get('a')).toBe(1);
+    expect(cache.get('c')).toBe(3);
+    expect(hashString('тест')).toBe(hashString('тест'));
+  });
+});

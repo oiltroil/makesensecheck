@@ -1,0 +1,706 @@
+import type {
+  CheckResult,
+  DetectedTone,
+  FallbackNotice,
+  MscSettings,
+  ParaphraseResult,
+  ProviderId,
+  RawLlmIssue,
+  SynonymsResult,
+  TextIssue,
+  TextTone,
+} from '../types';
+import type { MscMessage } from '../types/messages';
+import { anchorIssuesToText } from '../core/fragmentMatcher';
+import { getRussianSpellchecker, runLocalSpellcheck } from '../core/localSpellcheck';
+import { hashString, SessionLruCache } from '../core/lruCache';
+import {
+  buildDeepCheckSystemPrompt,
+  buildDeepCheckUserPrompt,
+  buildParaphraseSystemPrompt,
+  buildParaphraseUserPrompt,
+  buildSynonymsSystemPrompt,
+  buildSynonymsUserPrompt,
+  GEMINI_CHECK_SCHEMA,
+  GEMINI_PARAPHRASE_SCHEMA,
+  GEMINI_SYNONYMS_SCHEMA,
+} from '../core/prompts';
+import { splitIntoSentences } from '../core/sentenceSplitter';
+import { findTautologyGroups } from '../core/tautologyDetector';
+import {
+  addWordToCustomDictionary,
+  getCustomDictionary,
+  getSettings,
+  updateSettings,
+} from '../core/storage';
+import {
+  parseCheckResponseJson,
+  parseParaphraseJson,
+  parseSynonymsJson,
+} from '../providers/jsonParser';
+import { fetchGeminiModels } from '../providers/geminiProvider';
+import { fetchOllamaModels } from '../providers/ollamaProvider';
+import { fetchOpenAiCompatModels } from '../providers/openaiCompatProvider';
+import {
+  executeWithFallback,
+  testProviderConnection,
+} from '../providers/providerManager';
+import { isAbortError, ProviderError } from '../providers/types';
+
+// Hybrid MV3 caches (RAM + chrome.storage.session) so cached sentences survive SW idle termination
+const sentenceLruCache = new SessionLruCache<RawLlmIssue[]>(
+  'msc_cache_sentences',
+  600,
+  45 * 60 * 1000,
+  300
+);
+const synonymsLruCache = new SessionLruCache<Array<{ word: string; nuance: string }>>(
+  'msc_cache_synonyms',
+  250,
+  30 * 60 * 1000,
+  150
+);
+const toneLruCache = new SessionLruCache<DetectedTone>(
+  'msc_cache_tones',
+  150,
+  30 * 60 * 1000,
+  100
+);
+
+// Active AbortControllers per tab+field so outdated requests are canceled immediately
+const activeFieldControllers = new Map<string, AbortController>();
+
+function buildProviderModelKey(settings: MscSettings): string {
+  const p = settings.primaryProvider;
+  const model = settings.providers[p].model;
+  return `${p}:${model}`;
+}
+
+function buildSentenceCacheKey(
+  sentenceHash: string,
+  tone: TextTone,
+  settings: MscSettings
+): string {
+  const cats = [
+    settings.categories.spelling ? '1' : '0',
+    settings.categories.punctuation ? '1' : '0',
+    settings.categories.logic ? '1' : '0',
+    settings.categories.style ? '1' : '0',
+    settings.enableYoification ? 'y' : 'n',
+    settings.tautologyMode ?? 'soft',
+  ].join('');
+  return `${sentenceHash}|${tone}|${cats}|${buildProviderModelKey(settings)}`;
+}
+
+function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
+  return aStart < bEnd && bStart < aEnd;
+}
+
+/**
+ * Merges Level 1 (local nspell + offline typography) and Level 2 (LLM) issues without duplicates.
+ * For sentences successfully verified by the LLM, trusts the LLM for vocabulary/spelling
+ * (avoiding false positives from the older offline Hunspell dictionary on modern Russian words),
+ * while still preserving deterministic Level-1 checks (mixed layout, double words, yoification, offline punctuation).
+ */
+function mergeAndFilterIssues(
+  localIssues: TextIssue[],
+  llmIssues: TextIssue[],
+  settings: MscSettings,
+  customDictionary: string[],
+  llmVerifiedRanges: Array<[number, number]> = []
+): TextIssue[] {
+  const customSet = new Set(customDictionary.map((w) => w.toLowerCase()));
+  const merged: TextIssue[] = [];
+
+  const isInsideLlmVerified = (start: number, end: number): boolean =>
+    llmVerifiedRanges.some(([rs, re]) => start >= rs && end <= re);
+
+  const isAllowed = (issue: TextIssue): boolean => {
+    if (!settings.categories[issue.category]) return false;
+    if (
+      issue.category === 'spelling' &&
+      customSet.has(issue.originalFragment.trim().toLowerCase())
+    ) {
+      return false;
+    }
+    return issue.endOffset > issue.startOffset;
+  };
+
+  // Add LLM issues first (higher contextual precision)
+  for (const issue of llmIssues) {
+    if (!isAllowed(issue)) continue;
+    const duplicate = merged.some(
+      (existing) =>
+        existing.startOffset === issue.startOffset &&
+        existing.endOffset === issue.endOffset &&
+        existing.category === issue.category
+    );
+    if (!duplicate) {
+      merged.push(issue);
+    }
+  }
+
+  // Add Level 1 local issues not already covered by an LLM issue
+  for (const local of localIssues) {
+    if (!isAllowed(local)) continue;
+    // Skip Hunspell unknown-word guesses inside sentences already verified by the LLM
+    if (
+      local.id.startsWith('msc-local-sp-') &&
+      isInsideLlmVerified(local.startOffset, local.endOffset)
+    ) {
+      continue;
+    }
+    // In soft tautology mode, trust the LLM if it judged a repeated word to be an acceptable domain term
+    if (
+      settings.tautologyMode === 'soft' &&
+      local.id.startsWith('msc-local-taut-') &&
+      isInsideLlmVerified(local.startOffset, local.endOffset)
+    ) {
+      continue;
+    }
+    const coveredByLlm = merged.some((llm) =>
+      overlaps(local.startOffset, local.endOffset, llm.startOffset, llm.endOffset)
+    );
+    if (!coveredByLlm) {
+      merged.push(local);
+    }
+  }
+
+  return merged.sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
+}
+
+function buildLocalCheckOptions(settings: MscSettings, customDictionary: string[]) {
+  return {
+    customDictionary,
+    enableSpelling: settings.categories.spelling,
+    enablePunctuation: settings.categories.punctuation,
+    enableLogic: settings.categories.logic,
+    enableStyle: settings.categories.style,
+    enableYoification: settings.enableYoification,
+    enableLocalPunctuation: settings.enableLocalPunctuation,
+    enableGlavredFilter: settings.enableGlavredFilter ?? true,
+    enableLayoutFix: settings.enableLayoutFix ?? true,
+    tautologyMode: settings.tautologyMode ?? 'soft',
+  };
+}
+
+async function handleLocalCheck(text: string): Promise<CheckResult> {
+  const startedAt = performance.now();
+  try {
+    await Promise.all([
+      sentenceLruCache.ensureHydrated(),
+      toneLruCache.ensureHydrated(),
+    ]);
+    const [settings, customDictionary] = await Promise.all([
+      getSettings(),
+      getCustomDictionary(),
+    ]);
+    const issues = await runLocalSpellcheck(
+      text,
+      buildLocalCheckOptions(settings, customDictionary)
+    );
+    return {
+      issues,
+      durationMs: Math.round(performance.now() - startedAt),
+    };
+  } catch (err) {
+    return {
+      issues: [],
+      durationMs: Math.round(performance.now() - startedAt),
+      error: err instanceof Error ? err.message : 'Ошибка локальной проверки орфографии.',
+    };
+  }
+}
+
+async function handleDeepCheck(
+  tabKey: string,
+  text: string,
+  toneOverride?: TextTone,
+  forceRefresh = false
+): Promise<CheckResult> {
+  const startedAt = performance.now();
+
+  // Cancel any outdated in-flight check for the same field
+  const prevController = activeFieldControllers.get(tabKey);
+  if (prevController) {
+    prevController.abort();
+  }
+  const controller = new AbortController();
+  activeFieldControllers.set(tabKey, controller);
+
+  try {
+    await Promise.all([
+      sentenceLruCache.ensureHydrated(),
+      toneLruCache.ensureHydrated(),
+    ]);
+    const [settings, customDictionary] = await Promise.all([
+      getSettings(),
+      getCustomDictionary(),
+    ]);
+    const tone = toneOverride ?? settings.tone;
+
+    // Run Level 1 offline check first (fast, 0 API requests)
+    const localIssues = await runLocalSpellcheck(
+      text,
+      buildLocalCheckOptions(settings, customDictionary)
+    );
+
+    const trimmed = text.trim();
+    if (trimmed.length < 3) {
+      return {
+        issues: localIssues,
+        cachedSentences: 0,
+        analyzedSentences: 0,
+        durationMs: Math.round(performance.now() - startedAt),
+      };
+    }
+
+    const hasAnyCategory =
+      settings.categories.spelling ||
+      settings.categories.punctuation ||
+      settings.categories.logic ||
+      settings.categories.style;
+
+    if (!hasAnyCategory) {
+      return {
+        issues: [],
+        cachedSentences: 0,
+        analyzedSentences: 0,
+        durationMs: Math.round(performance.now() - startedAt),
+      };
+    }
+
+    // Detect tautologies according to user's tautologyMode ('off' | 'soft' | 'strict')
+    const tautologyMode = settings.tautologyMode ?? 'soft';
+    const tautologyGroups =
+      settings.categories.style && tautologyMode !== 'off'
+        ? findTautologyGroups(text, tautologyMode, 2)
+        : [];
+    const tautologyTargetOffsets = tautologyGroups.flatMap((g) =>
+      g.flaggedOccurrences.map((o) => o.startOffset)
+    );
+    const tautologyHints = tautologyGroups.map((g) => ({
+      word: g.canonicalWord,
+      count: g.count,
+      forms: g.allForms,
+    }));
+
+    // Split text into sentences and check sentence LRU cache
+    const sentences = splitIntoSentences(text);
+    const cachedLlmIssues: TextIssue[] = [];
+    const dirtySentences: typeof sentences = [];
+    let cachedCount = 0;
+
+    for (const s of sentences) {
+      // Very short non-Russian/numeric fragments don't need LLM tokens
+      if (s.text.length < 3 || !/[А-Яа-яЁё]/.test(s.text)) {
+        continue;
+      }
+      const hasWholeTextTautology = tautologyTargetOffsets.some(
+        (off) => off >= s.startOffset && off < s.endOffset
+      );
+      const tautSig = hasWholeTextTautology
+        ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
+        : '';
+      const cacheKey = buildSentenceCacheKey(s.hash, tone, settings) + tautSig;
+      const cached = !forceRefresh ? sentenceLruCache.get(cacheKey) : undefined;
+      if (cached !== undefined) {
+        cachedCount++;
+        const anchored = anchorIssuesToText(cached, text, s.startOffset, s.endOffset, s.hash);
+        cachedLlmIssues.push(...anchored);
+      } else {
+        dirtySentences.push(s);
+      }
+    }
+
+    const textToneCacheKey = `${hashString(trimmed)}|${tone}|${buildProviderModelKey(settings)}`;
+    let detectedTone: DetectedTone | undefined = !forceRefresh
+      ? toneLruCache.get(textToneCacheKey)
+      : undefined;
+
+    let freshLlmIssues: TextIssue[] = [];
+    let providerUsed: ProviderId | undefined;
+    let fallbackNotice: FallbackNotice | undefined;
+
+    if (dirtySentences.length > 0) {
+      // Include brief surrounding context (up to 1 previous cached sentence) for cross-sentence repetitions/logic
+      let surroundingContext: string | undefined;
+      if (dirtySentences.length < sentences.length) {
+        const firstDirtyIdx = dirtySentences[0].index;
+        const neighborParts: string[] = [];
+        if (firstDirtyIdx > 0) {
+          neighborParts.push(sentences[firstDirtyIdx - 1].text);
+        }
+        const lastDirtyIdx = dirtySentences[dirtySentences.length - 1].index;
+        if (lastDirtyIdx + 1 < sentences.length) {
+          neighborParts.push(sentences[lastDirtyIdx + 1].text);
+        }
+        if (neighborParts.length > 0) {
+          surroundingContext = neighborParts.join(' ');
+        }
+      }
+
+      const systemPrompt = buildDeepCheckSystemPrompt(
+        tone,
+        settings.categories,
+        settings.enableYoification,
+        tautologyMode
+      );
+      const userPrompt = buildDeepCheckUserPrompt(
+        dirtySentences.map((s) => ({ id: s.index + 1, text: s.text })),
+        surroundingContext,
+        tautologyHints
+      );
+
+      const managed = await executeWithFallback(settings, {
+        systemPrompt,
+        userPrompt,
+        geminiSchema: GEMINI_CHECK_SCHEMA,
+        temperature: 0.12,
+        maxTokens: 2500,
+        signal: controller.signal,
+      });
+
+      providerUsed = managed.providerUsed;
+      fallbackNotice = managed.fallbackNotice;
+
+      const parsedCheck = parseCheckResponseJson(managed.rawText);
+      const rawIssues = parsedCheck.issues;
+      if (parsedCheck.detectedTone) {
+        detectedTone = parsedCheck.detectedTone;
+        toneLruCache.set(textToneCacheKey, detectedTone);
+      }
+
+      // Anchor issues to the dirty sentence spans and populate per-sentence LRU cache
+      const bucketedBySentence = new Map<number, RawLlmIssue[]>();
+      for (const s of dirtySentences) {
+        bucketedBySentence.set(s.index, []);
+      }
+
+      for (const raw of rawIssues) {
+        let matchedSentence: (typeof dirtySentences)[number] | null = null;
+        let anchoredList: TextIssue[] = [];
+
+        for (const s of dirtySentences) {
+          const attempt = anchorIssuesToText([raw], text, s.startOffset, s.endOffset, s.hash);
+          if (
+            attempt.length > 0 &&
+            attempt[0].startOffset >= s.startOffset &&
+            attempt[0].endOffset <= s.endOffset
+          ) {
+            matchedSentence = s;
+            anchoredList = attempt;
+            break;
+          }
+        }
+
+        if (matchedSentence && anchoredList.length > 0) {
+          freshLlmIssues.push(...anchoredList);
+          bucketedBySentence.get(matchedSentence.index)?.push(raw);
+        } else {
+          // Fallback: match anywhere in text (e.g. issue spanning two dirty sentences)
+          const globalAttempt = anchorIssuesToText([raw], text);
+          if (globalAttempt.length > 0) {
+            freshLlmIssues.push(...globalAttempt);
+            const owner = dirtySentences.find((s) =>
+              overlaps(
+                globalAttempt[0].startOffset,
+                globalAttempt[0].endOffset,
+                s.startOffset,
+                s.endOffset
+              )
+            );
+            if (owner) {
+              bucketedBySentence.get(owner.index)?.push(raw);
+            }
+          }
+        }
+      }
+
+      // Store each analyzed dirty sentence in LRU cache
+      for (const s of dirtySentences) {
+        const hasWholeTextTautology = tautologyTargetOffsets.some(
+          (off) => off >= s.startOffset && off < s.endOffset
+        );
+        const tautSig = hasWholeTextTautology
+          ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
+          : '';
+        const cacheKey = buildSentenceCacheKey(s.hash, tone, settings) + tautSig;
+        sentenceLruCache.set(cacheKey, bucketedBySentence.get(s.index) ?? []);
+      }
+    }
+
+    const llmVerifiedRanges: Array<[number, number]> = sentences
+      .filter((s) => s.text.length >= 3 && /[А-Яа-яЁё]/.test(s.text))
+      .map((s) => [s.startOffset, s.endOffset]);
+
+    const merged = mergeAndFilterIssues(
+      localIssues,
+      [...cachedLlmIssues, ...freshLlmIssues],
+      settings,
+      customDictionary,
+      llmVerifiedRanges
+    );
+
+    return {
+      issues: merged,
+      detectedTone,
+      providerUsed,
+      fallbackNotice,
+      cachedSentences: cachedCount,
+      analyzedSentences: dirtySentences.length,
+      durationMs: Math.round(performance.now() - startedAt),
+    };
+  } catch (err) {
+    if (controller.signal.aborted || isAbortError(err)) {
+      return {
+        issues: [],
+        durationMs: Math.round(performance.now() - startedAt),
+        errorCode: 'ABORTED',
+      };
+    }
+
+    // Even when LLM fails, keep Level 1 local issues available!
+    const [settings, customDictionary] = await Promise.all([
+      getSettings(),
+      getCustomDictionary(),
+    ]);
+    const localFallbackIssues = await runLocalSpellcheck(
+      text,
+      buildLocalCheckOptions(settings, customDictionary)
+    ).catch(() => []);
+
+    const providerErr = err instanceof ProviderError ? err : null;
+    return {
+      issues: localFallbackIssues,
+      durationMs: Math.round(performance.now() - startedAt),
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Не удалось выполнить глубокую проверку MakeSenseCheck.',
+      errorCode: providerErr?.code ?? 'UNKNOWN',
+    };
+  } finally {
+    if (activeFieldControllers.get(tabKey) === controller) {
+      activeFieldControllers.delete(tabKey);
+    }
+  }
+}
+
+async function handleSynonyms(
+  word: string,
+  sentenceContext: string
+): Promise<SynonymsResult> {
+  await synonymsLruCache.ensureHydrated();
+  const cleanWord = word.trim();
+  const cacheKey = hashString(`${cleanWord.toLowerCase()}|${sentenceContext.trim()}`);
+  const cached = synonymsLruCache.get(cacheKey);
+  if (cached) {
+    return { word: cleanWord, synonyms: cached };
+  }
+
+  try {
+    const settings = await getSettings();
+    const managed = await executeWithFallback(settings, {
+      systemPrompt: buildSynonymsSystemPrompt(),
+      userPrompt: buildSynonymsUserPrompt(cleanWord, sentenceContext),
+      geminiSchema: GEMINI_SYNONYMS_SCHEMA,
+      temperature: 0.35,
+      maxTokens: 512,
+    });
+    const synonyms = parseSynonymsJson(managed.rawText).filter(
+      (s) => s.word.toLowerCase() !== cleanWord.toLowerCase()
+    );
+    if (synonyms.length > 0) {
+      synonymsLruCache.set(cacheKey, synonyms);
+    }
+    return {
+      word: cleanWord,
+      synonyms,
+      providerUsed: managed.providerUsed,
+      fallbackNotice: managed.fallbackNotice,
+    };
+  } catch (err) {
+    return {
+      word: cleanWord,
+      synonyms: [],
+      error: err instanceof Error ? err.message : 'Не удалось подобрать синонимы.',
+    };
+  }
+}
+
+async function handleParaphrase(
+  text: string,
+  style: Extract<MscMessage, { type: 'msc:paraphrase' }>['style'],
+  fullContext?: string
+): Promise<ParaphraseResult> {
+  try {
+    const settings = await getSettings();
+    const managed = await executeWithFallback(settings, {
+      systemPrompt: buildParaphraseSystemPrompt(style),
+      userPrompt: buildParaphraseUserPrompt(text, fullContext),
+      geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
+      temperature: 0.35,
+      maxTokens: 1200,
+    });
+    const parsed = parseParaphraseJson(managed.rawText);
+    return {
+      original: text,
+      rewritten: parsed.rewritten,
+      notes: parsed.notes,
+      style,
+      providerUsed: managed.providerUsed,
+      fallbackNotice: managed.fallbackNotice,
+    };
+  } catch (err) {
+    return {
+      original: text,
+      rewritten: '',
+      style,
+      error: err instanceof Error ? err.message : 'Не удалось перефразировать фрагмент.',
+    };
+  }
+}
+
+// Chrome Runtime Message Router (all network & heavy dictionary work runs here)
+chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) => {
+  const tabId = sender.tab?.id ?? 'popup';
+
+  const run = async (): Promise<unknown> => {
+    switch (rawMsg.type) {
+      case 'msc:local-check':
+        return handleLocalCheck(rawMsg.text);
+
+      case 'msc:deep-check':
+        return handleDeepCheck(
+          `${tabId}:${rawMsg.fieldId}`,
+          rawMsg.text,
+          rawMsg.tone,
+          rawMsg.forceRefresh
+        );
+
+      case 'msc:cancel-check': {
+        const key = `${tabId}:${rawMsg.fieldId}`;
+        const ctrl = activeFieldControllers.get(key);
+        if (ctrl) {
+          ctrl.abort();
+          activeFieldControllers.delete(key);
+        }
+        return { ok: true };
+      }
+
+      case 'msc:synonyms':
+        return handleSynonyms(rawMsg.word, rawMsg.sentenceContext);
+
+      case 'msc:paraphrase':
+        return handleParaphrase(rawMsg.text, rawMsg.style, rawMsg.fullContext);
+
+      case 'msc:test-provider': {
+        const settings = await getSettings();
+        return testProviderConnection(rawMsg.provider, settings, rawMsg.overrideConfig);
+      }
+
+      case 'msc:ollama-models':
+        return fetchOllamaModels(rawMsg.baseUrl);
+
+      case 'msc:gemini-models':
+        return fetchGeminiModels(rawMsg.apiKey);
+
+      case 'msc:openai-models':
+        return fetchOpenAiCompatModels(rawMsg.provider, rawMsg.baseUrl, rawMsg.apiKey);
+
+      case 'msc:add-dictionary-word': {
+        const dictionary = await addWordToCustomDictionary(rawMsg.word);
+        return { ok: true, dictionary };
+      }
+
+      case 'msc:clear-cache':
+        sentenceLruCache.clear();
+        synonymsLruCache.clear();
+        toneLruCache.clear();
+        return { ok: true };
+
+      case 'msc:open-options':
+        await chrome.runtime.openOptionsPage();
+        return { ok: true };
+
+      case 'msc:switch-provider':
+        await updateSettings({ primaryProvider: rawMsg.provider });
+        return { ok: true };
+
+      default:
+        return { ok: false };
+    }
+  };
+
+  run()
+    .then(sendResponse)
+    .catch((err) => {
+      sendResponse({
+        error: err instanceof Error ? err.message : 'Внутренняя ошибка MakeSenseCheck.',
+      });
+    });
+
+  return true; // Keep message channel open for async response
+});
+
+// Hotkey command Alt+Shift+R -> trigger deep check on active tab
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command !== 'msc-deep-check') return;
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (activeTab?.id !== undefined) {
+    chrome.tabs.sendMessage(activeTab.id, { type: 'msc:trigger-deep-check' }).catch(() => {
+      // Ignore pages where content script cannot run (e.g. chrome://)
+    });
+  }
+});
+
+// Context menu: check any selected text via right-click (even in read-only pages)
+const MSC_CONTEXT_MENU_ID = 'msc-check-selection';
+
+function registerContextMenu(): void {
+  try {
+    chrome.contextMenus.removeAll(() => {
+      chrome.contextMenus.create(
+        {
+          id: MSC_CONTEXT_MENU_ID,
+          title: 'Проверить в MakeSenseCheck',
+          contexts: ['selection'],
+        },
+        () => {
+          // Ignore duplicate creation warnings if SW restarts quickly
+          void chrome.runtime.lastError;
+        }
+      );
+    });
+  } catch {
+    // Ignore if contextMenus unavailable
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  registerContextMenu();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  registerContextMenu();
+});
+
+// Pre-warm offline Russian dictionary (nspell + dictionary-ru) on SW boot
+// so the user's first keystroke responds in ~3-5 ms instead of waiting for cold dict parse.
+void getRussianSpellchecker().catch(() => {});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId !== MSC_CONTEXT_MENU_ID) return;
+  const selectedText = (info.selectionText ?? '').trim();
+  if (!selectedText || tab?.id === undefined) return;
+
+  chrome.tabs
+    .sendMessage(tab.id, {
+      type: 'msc:context-check',
+      text: selectedText,
+    } satisfies MscMessage)
+    .catch(() => {
+      // Page doesn't allow content scripts (e.g. chrome:// or Chrome Web Store)
+    });
+});

@@ -1,0 +1,1299 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CheckResult,
+  DetectedTone,
+  FallbackNotice,
+  IssueCategory,
+  MscSettings,
+  ParaphraseResult,
+  ParaphraseStyle,
+  ProviderId,
+  SynonymsResult,
+  TextIssue,
+} from '../../types';
+import type { MscMessage } from '../../types/messages';
+import { DEFAULT_SETTINGS, PROVIDER_META } from '../../core/constants';
+import { getSentenceAtOffset } from '../../core/sentenceSplitter';
+import { stemRussianWord } from '../../core/tautologyDetector';
+import {
+  getDisabledDomains,
+  getSettings,
+  isDomainInList,
+  resolveEffectiveTone,
+  subscribeStorageChanges,
+} from '../../core/storage';
+import { useResolvedDarkMode } from '../../shared/theme';
+import {
+  type EditableElement,
+  getFieldId,
+  getFieldSelection,
+  getFieldText,
+  isTextInputElement,
+  replaceTextRange,
+  resolveEditableTarget,
+  restoreFieldTextSnapshot,
+} from '../dom/fieldAdapter';
+import {
+  computeBadgeAnchorRect,
+  computeIssueRects,
+  computeSelectionRect,
+  disposeMirror,
+  domRectEqual,
+  type IssueRect,
+  issueRectsEqual,
+} from '../dom/geometry';
+import { ContextCheckModal } from './ContextCheckModal';
+import { FloatingBadge } from './FloatingBadge';
+import { IssuePopover } from './IssuePopover';
+import { IssuesDrawer } from './IssuesDrawer';
+import {
+  type ActiveSelectionState,
+  SelectionToolbar,
+} from './SelectionToolbar';
+import { Toast, type ToastItem } from './Toast';
+import { UnderlineOverlay } from './UnderlineOverlay';
+
+interface UndoSnapshot {
+  text: string;
+  cursor?: number;
+}
+
+function sendRuntimeMessage<T>(msg: MscMessage): Promise<T> {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage(msg, (response) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve(response as T);
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function makeIgnoreKey(issue: TextIssue): string {
+  return `${issue.category}:${issue.originalFragment.toLowerCase()}:${issue.startOffset}`;
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).filter(Boolean).length;
+}
+
+function detectDarkSurface(el: HTMLElement | null, fallbackDark: boolean): boolean {
+  let node: HTMLElement | null = el;
+  while (node && node !== document.documentElement) {
+    const bg = window.getComputedStyle(node).backgroundColor;
+    const match = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (match) {
+      const alpha = match[4] !== undefined ? parseFloat(match[4]) : 1;
+      if (alpha > 0.15) {
+        const r = parseInt(match[1], 10);
+        const g = parseInt(match[2], 10);
+        const b = parseInt(match[3], 10);
+        const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return luminance < 135;
+      }
+    }
+    node = node.parentElement;
+  }
+  return fallbackDark;
+}
+
+export const ContentApp: React.FC = () => {
+  const [settings, setSettings] = useState<MscSettings>(DEFAULT_SETTINGS);
+  const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
+
+  const [activeField, setActiveField] = useState<EditableElement | null>(null);
+  const [fieldRect, setFieldRect] = useState<DOMRect | null>(null);
+  const [issues, setIssues] = useState<TextIssue[]>([]);
+  const [issueRects, setIssueRects] = useState<IssueRect[]>([]);
+  const [detectedTone, setDetectedTone] = useState<DetectedTone | undefined>(undefined);
+  const [canUndo, setCanUndo] = useState(false);
+
+  const [isCheckingLocal, setIsCheckingLocal] = useState(false);
+  const [isCheckingDeep, setIsCheckingDeep] = useState(false);
+  const [hasDeepCheckedCurrent, setHasDeepCheckedCurrent] = useState(false);
+  const [lastError, setLastError] = useState<string | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [contextCheckText, setContextCheckText] = useState<string | null>(null);
+
+  const [activePopover, setActivePopover] = useState<{
+    issue: TextIssue;
+    anchorRect: { left: number; top: number; width: number; height: number };
+  } | null>(null);
+
+  const [selectionState, setSelectionState] = useState<ActiveSelectionState | null>(null);
+  const [toast, setToast] = useState<ToastItem | null>(null);
+
+  const activeFieldRef = useRef<EditableElement | null>(null);
+  const fieldRectRef = useRef<DOMRect | null>(null);
+  const settingsRef = useRef<MscSettings>(settings);
+  const issuesRef = useRef<TextIssue[]>(issues);
+  const issueRectsRef = useRef<IssueRect[]>(issueRects);
+  const activePopoverRef = useRef(activePopover);
+  const ignoredByFieldRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
+  const ignoredRepeatStemsRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
+  const undoStackByFieldRef = useRef<WeakMap<HTMLElement, UndoSnapshot[]>>(new WeakMap());
+
+  const localTimerRef = useRef<number | null>(null);
+  const deepTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
+  const lastMouseMoveTsRef = useRef(0);
+  const isPointerInPopoverRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const latestDeepReqRef = useRef(0);
+  const latestLocalReqRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+
+  const isDark = useResolvedDarkMode(settings.theme);
+
+  const effectiveTone = useMemo(
+    () => resolveEffectiveTone(settings, window.location.hostname),
+    [settings]
+  );
+
+  const isFieldSurfaceDark = useMemo(() => {
+    if (settings.theme === 'dark') return true;
+    if (settings.theme === 'light') return false;
+    return detectDarkSurface(activeField, isDark);
+  }, [activeField, isDark, settings.theme]);
+
+  const quickSwitchProvider = useMemo<ProviderId | null>(() => {
+    if (
+      settings.fallbackProvider !== 'none' &&
+      settings.fallbackProvider !== settings.primaryProvider
+    ) {
+      return settings.fallbackProvider;
+    }
+    const candidates: ProviderId[] = ['groq', 'gemini', 'openrouter', 'ollama'];
+    for (const id of candidates) {
+      if (id === settings.primaryProvider) continue;
+      if (id === 'ollama') return 'ollama';
+      if (settings.providers[id].apiKey.trim()) return id;
+    }
+    return null;
+  }, [settings]);
+
+  const isSiteDisabled = useMemo(() => {
+    if (!settings.enabled) return true;
+    return isDomainInList(window.location.hostname, disabledDomains);
+  }, [settings.enabled, disabledDomains]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    issuesRef.current = issues;
+  }, [issues]);
+
+  useEffect(() => {
+    issueRectsRef.current = issueRects;
+  }, [issueRects]);
+
+  useEffect(() => {
+    fieldRectRef.current = fieldRect;
+  }, [fieldRect]);
+
+  useEffect(() => {
+    activePopoverRef.current = activePopover;
+  }, [activePopover]);
+
+  const clearAllPendingTimers = useCallback(() => {
+    if (localTimerRef.current !== null) {
+      window.clearTimeout(localTimerRef.current);
+      localTimerRef.current = null;
+    }
+    if (deepTimerRef.current !== null) {
+      window.clearTimeout(deepTimerRef.current);
+      deepTimerRef.current = null;
+    }
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const showToast = useCallback(
+    (
+      kind: ToastItem['kind'],
+      message: string,
+      durationMs = 5000,
+      action?: { label: string; onClick: () => void }
+    ) => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      setToast({
+        id: String(Date.now()),
+        kind,
+        message,
+        actionLabel: action?.label,
+        onAction: action?.onClick,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setToast(null);
+      }, durationMs);
+    },
+    []
+  );
+
+  const showFallbackNotice = useCallback(
+    (notice?: FallbackNotice) => {
+      if (!notice) return;
+      const fromName = PROVIDER_META[notice.fromProvider].shortName;
+      const toName = PROVIDER_META[notice.toProvider].shortName;
+      showToast(
+        'info',
+        `${fromName} недоступен (${notice.reason}). Проверка автоматически выполнена через ${toName}.`,
+        6500
+      );
+    },
+    [showToast]
+  );
+
+  // Load initial settings & subscribe to changes
+  useEffect(() => {
+    let mounted = true;
+    Promise.all([getSettings(), getDisabledDomains()]).then(([s, d]) => {
+      if (!mounted) return;
+      setSettings(s);
+      setDisabledDomains(d);
+      setReady(true);
+    });
+
+    const unsub = subscribeStorageChanges({
+      onSettingsChange: (next) => setSettings(next),
+      onDisabledDomainsChange: (next) => setDisabledDomains(next),
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+      clearAllPendingTimers();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      disposeMirror();
+    };
+  }, [clearAllPendingTimers]);
+
+  const filterIgnored = useCallback((el: EditableElement, list: TextIssue[]): TextIssue[] => {
+    const ignored = ignoredByFieldRef.current.get(el);
+    const ignoredStems = ignoredRepeatStemsRef.current.get(el);
+    return list.filter((iss) => {
+      if (ignored && ignored.has(makeIgnoreKey(iss))) return false;
+      if (
+        ignoredStems &&
+        ignoredStems.size > 0 &&
+        iss.category === 'style' &&
+        ignoredStems.has(stemRussianWord(iss.originalFragment.trim()))
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, []);
+
+  const detachActiveField = useCallback(() => {
+    clearAllPendingTimers();
+    if (activeFieldRef.current) {
+      sendRuntimeMessage({
+        type: 'msc:cancel-check',
+        fieldId: getFieldId(activeFieldRef.current),
+      }).catch(() => {});
+    }
+    latestLocalReqRef.current = ++requestSeqRef.current;
+    latestDeepReqRef.current = ++requestSeqRef.current;
+    activeFieldRef.current = null;
+    setActiveField(null);
+    setFieldRect(null);
+    setIssues([]);
+    setIssueRects([]);
+    setDetectedTone(undefined);
+    setCanUndo(false);
+    setActivePopover(null);
+    setIsDrawerOpen(false);
+    setSelectionState(null);
+    setIsCheckingLocal(false);
+    setIsCheckingDeep(false);
+    setLastError(null);
+    setHasDeepCheckedCurrent(false);
+  }, [clearAllPendingTimers]);
+
+  const recomputeGeometry = useCallback(() => {
+    const el = activeFieldRef.current;
+    if (!el || !el.isConnected) {
+      if (activeFieldRef.current) {
+        detachActiveField();
+      }
+      return;
+    }
+
+    const nextFieldRect = computeBadgeAnchorRect(el);
+    if (!domRectEqual(fieldRectRef.current, nextFieldRect)) {
+      fieldRectRef.current = nextFieldRect;
+      setFieldRect(nextFieldRect);
+    }
+
+    const nextIssueRects = computeIssueRects(el, issuesRef.current);
+    if (!issueRectsEqual(issueRectsRef.current, nextIssueRects)) {
+      issueRectsRef.current = nextIssueRects;
+      setIssueRects(nextIssueRects);
+    }
+  }, [detachActiveField]);
+
+  const scheduleGeometryRefresh = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      recomputeGeometry();
+    });
+  }, [recomputeGeometry]);
+
+  useEffect(() => {
+    recomputeGeometry();
+  }, [issues, activeField, recomputeGeometry]);
+
+  // Level 1: Instant offline local spellcheck + layout + punctuation + Glavred + tautology
+  const runLocalCheck = useCallback(
+    async (el: EditableElement) => {
+      if (!el.isConnected || activeFieldRef.current !== el) return;
+      const text = getFieldText(el);
+      const reqId = ++requestSeqRef.current;
+      latestLocalReqRef.current = reqId;
+
+      if (!text.trim()) {
+        setIssues([]);
+        setDetectedTone(undefined);
+        setIsCheckingLocal(false);
+        return;
+      }
+
+      setIsCheckingLocal(true);
+      try {
+        const res = await sendRuntimeMessage<CheckResult>({
+          type: 'msc:local-check',
+          requestId: String(reqId),
+          text,
+        });
+        if (latestLocalReqRef.current !== reqId || activeFieldRef.current !== el) {
+          return;
+        }
+        if (getFieldText(el) === text) {
+          setIssues(filterIgnored(el, res.issues ?? []));
+        }
+      } catch {
+        // Extension context might have been reloaded
+      } finally {
+        if (latestLocalReqRef.current === reqId) {
+          setIsCheckingLocal(false);
+        }
+      }
+    },
+    [filterIgnored]
+  );
+
+  // Level 2: Deep neural check (sentences cached via hybrid RAM + session storage in background)
+  const runDeepCheck = useCallback(
+    async (el: EditableElement, forceRefresh = false) => {
+      if (!el.isConnected || activeFieldRef.current !== el) return;
+      const text = getFieldText(el);
+      if (text.trim().length < 3) {
+        setIssues([]);
+        setDetectedTone(undefined);
+        setHasDeepCheckedCurrent(true);
+        setLastError(null);
+        return;
+      }
+
+      const reqId = ++requestSeqRef.current;
+      latestDeepReqRef.current = reqId;
+      setIsCheckingDeep(true);
+      setLastError(null);
+
+      try {
+        const toneForSite = resolveEffectiveTone(
+          settingsRef.current,
+          window.location.hostname
+        );
+        const res = await sendRuntimeMessage<CheckResult>({
+          type: 'msc:deep-check',
+          requestId: String(reqId),
+          fieldId: getFieldId(el),
+          text,
+          tone: toneForSite,
+          forceRefresh,
+        });
+
+        if (latestDeepReqRef.current !== reqId || activeFieldRef.current !== el) {
+          return;
+        }
+        if (res.errorCode === 'ABORTED') return;
+
+        if (res.fallbackNotice) {
+          showFallbackNotice(res.fallbackNotice);
+        }
+
+        if (res.error) {
+          setLastError(res.error);
+        } else {
+          setLastError(null);
+        }
+
+        if (getFieldText(el) === text) {
+          setIssues(filterIgnored(el, res.issues ?? []));
+          setDetectedTone(res.detectedTone);
+          setHasDeepCheckedCurrent(!res.error);
+        }
+      } catch (err) {
+        if (latestDeepReqRef.current === reqId) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Потеряна связь с сервисом MakeSenseCheck. Обновите страницу.';
+          setLastError(msg);
+        }
+      } finally {
+        if (latestDeepReqRef.current === reqId) {
+          setIsCheckingDeep(false);
+        }
+      }
+    },
+    [filterIgnored, showFallbackNotice]
+  );
+
+  const scheduleChecksForField = useCallback(
+    (el: EditableElement) => {
+      if (localTimerRef.current !== null) {
+        window.clearTimeout(localTimerRef.current);
+        localTimerRef.current = null;
+      }
+      if (deepTimerRef.current !== null) {
+        window.clearTimeout(deepTimerRef.current);
+        deepTimerRef.current = null;
+      }
+
+      setHasDeepCheckedCurrent(false);
+      setActivePopover(null);
+
+      sendRuntimeMessage({
+        type: 'msc:cancel-check',
+        fieldId: getFieldId(el),
+      }).catch(() => {});
+
+      // Level 1: Fast offline spellcheck & typography (always runs, 0 API requests)
+      localTimerRef.current = window.setTimeout(() => {
+        localTimerRef.current = null;
+        runLocalCheck(el);
+      }, 180);
+
+      // Level 2: Auto mode schedules deep check only when word count meets threshold
+      const curSettings = settingsRef.current;
+      const text = getFieldText(el);
+      const minWords = Math.max(1, curSettings.minWordsForDeepCheck ?? 3);
+
+      if (curSettings.mode === 'auto' && countWords(text) >= minWords) {
+        deepTimerRef.current = window.setTimeout(() => {
+          deepTimerRef.current = null;
+          runDeepCheck(el, false);
+        }, curSettings.debounceMs || 1200);
+      }
+    },
+    [runDeepCheck, runLocalCheck]
+  );
+
+  const pushUndoSnapshot = useCallback((el: EditableElement) => {
+    const snap: UndoSnapshot = {
+      text: getFieldText(el),
+      cursor: isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined,
+    };
+    const existing = undoStackByFieldRef.current.get(el) ?? [];
+    const next = [...existing.slice(-4), snap];
+    undoStackByFieldRef.current.set(el, next);
+    setCanUndo(true);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const el = activeFieldRef.current;
+    if (!el || !el.isConnected) return;
+    const stack = undoStackByFieldRef.current.get(el);
+    if (!stack || stack.length === 0) {
+      setCanUndo(false);
+      return;
+    }
+    const snap = stack[stack.length - 1];
+    const remaining = stack.slice(0, -1);
+    undoStackByFieldRef.current.set(el, remaining);
+    setCanUndo(remaining.length > 0);
+
+    const restored = restoreFieldTextSnapshot(el, snap.text, snap.cursor);
+    if (restored) {
+      setActivePopover(null);
+      scheduleGeometryRefresh();
+      scheduleChecksForField(el);
+    }
+  }, [scheduleChecksForField, scheduleGeometryRefresh]);
+
+  const openPopoverForIssue = useCallback((issue: TextIssue) => {
+    const rect = issueRectsRef.current.find((r) => r.issueId === issue.id);
+    if (rect) {
+      setActivePopover({ issue, anchorRect: rect });
+    } else if (activeFieldRef.current) {
+      const fRect = activeFieldRef.current.getBoundingClientRect();
+      setActivePopover({
+        issue,
+        anchorRect: {
+          left: fRect.left + 16,
+          top: fRect.top + 20,
+          width: 80,
+          height: 20,
+        },
+      });
+    }
+  }, []);
+
+  const handleApplyReplacement = useCallback(
+    (issue: TextIssue, replacement: string) => {
+      const el = activeFieldRef.current;
+      if (!el) return;
+
+      pushUndoSnapshot(el);
+      const applied = replaceTextRange(el, issue.startOffset, issue.endOffset, replacement);
+      if (!applied) return;
+
+      const delta = replacement.length - (issue.endOffset - issue.startOffset);
+      setActivePopover(null);
+      setIssues((prev) =>
+        prev
+          .filter((i) => i.id !== issue.id)
+          .map((i) =>
+            i.startOffset >= issue.endOffset
+              ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
+              : i
+          )
+      );
+      showToast(
+        'success',
+        `Заменено на «${replacement}».`,
+        5500,
+        { label: 'Отменить', onClick: handleUndo }
+      );
+      scheduleGeometryRefresh();
+      window.setTimeout(() => {
+        if (activeFieldRef.current === el) {
+          runLocalCheck(el);
+        }
+      }, 150);
+    },
+    [handleUndo, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+  );
+
+  // Batch "Fix All" (applies non-overlapping replacements from end to start with atomic 1-click Undo)
+  const handleFixAll = useCallback(
+    (category?: IssueCategory) => {
+      const el = activeFieldRef.current;
+      if (!el) return;
+
+      const candidates = issuesRef.current
+        .filter((i) => (!category || i.category === category) && i.replacements.length > 0)
+        .sort((a, b) => b.startOffset - a.startOffset);
+
+      if (candidates.length === 0) return;
+
+      const nonOverlapping: TextIssue[] = [];
+      let lastStart = Infinity;
+      for (const iss of candidates) {
+        if (iss.endOffset <= lastStart) {
+          nonOverlapping.push(iss);
+          lastStart = iss.startOffset;
+        }
+      }
+
+      if (nonOverlapping.length === 0) return;
+
+      pushUndoSnapshot(el);
+
+      let appliedCount = 0;
+      const appliedIds = new Set<string>();
+      for (const iss of nonOverlapping) {
+        const ok = replaceTextRange(el, iss.startOffset, iss.endOffset, iss.replacements[0]);
+        if (ok) {
+          appliedCount++;
+          appliedIds.add(iss.id);
+        }
+      }
+
+      if (appliedCount > 0) {
+        setActivePopover(null);
+        setIssues((prev) => prev.filter((i) => !appliedIds.has(i.id)));
+        if (!category) {
+          setIsDrawerOpen(false);
+        }
+        showToast(
+          'success',
+          `Исправлено замечаний: ${appliedCount}.`,
+          6000,
+          { label: 'Отменить', onClick: handleUndo }
+        );
+        scheduleGeometryRefresh();
+        window.setTimeout(() => {
+          if (activeFieldRef.current === el) {
+            runLocalCheck(el);
+          }
+        }, 200);
+      }
+    },
+    [handleUndo, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+  );
+
+  const handleNavigateIssue = useCallback(
+    (delta: -1 | 1) => {
+      const list = issuesRef.current;
+      if (list.length === 0) return;
+      const cur = activePopoverRef.current?.issue;
+      const curIdx = cur ? list.findIndex((i) => i.id === cur.id) : -1;
+      const nextIdx =
+        curIdx === -1 ? 0 : (curIdx + delta + list.length) % list.length;
+      openPopoverForIssue(list[nextIdx]);
+    },
+    [openPopoverForIssue]
+  );
+
+  const inspectSelection = useCallback((el: EditableElement) => {
+    const sel = getFieldSelection(el);
+    if (!sel) {
+      setSelectionState(null);
+      return;
+    }
+
+    const trimmed = sel.text.trim();
+    if (!trimmed || !/[А-Яа-яЁё]/.test(trimmed)) {
+      setSelectionState(null);
+      return;
+    }
+
+    const isSingleWord = /^[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)?$/.test(trimmed) && trimmed.length >= 2;
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    const isFragment =
+      !isSingleWord && words.length >= 2 && trimmed.length >= 8 && trimmed.length <= 1500;
+
+    if (!isSingleWord && !isFragment) {
+      setSelectionState(null);
+      return;
+    }
+
+    const rect = computeSelectionRect(el, sel.start, sel.end);
+    if (!rect) {
+      setSelectionState(null);
+      return;
+    }
+
+    setActivePopover(null);
+    setSelectionState({
+      start: sel.start,
+      end: sel.end,
+      text: sel.text,
+      rect,
+      mode: isSingleWord ? 'word' : 'fragment',
+    });
+  }, []);
+
+  // Global document listeners
+  useEffect(() => {
+    if (!ready || isSiteDisabled) {
+      detachActiveField();
+      return;
+    }
+
+    const attachField = (el: EditableElement) => {
+      if (activeFieldRef.current === el) {
+        scheduleGeometryRefresh();
+        return;
+      }
+
+      // Cleanly cancel pending timers & in-flight checks from the previous field (prevents race conditions)
+      clearAllPendingTimers();
+      if (activeFieldRef.current) {
+        sendRuntimeMessage({
+          type: 'msc:cancel-check',
+          fieldId: getFieldId(activeFieldRef.current),
+        }).catch(() => {});
+      }
+      latestLocalReqRef.current = ++requestSeqRef.current;
+      latestDeepReqRef.current = ++requestSeqRef.current;
+
+      activeFieldRef.current = el;
+      setActiveField(el);
+      setIssues([]);
+      setIssueRects([]);
+      setDetectedTone(undefined);
+      setCanUndo((undoStackByFieldRef.current.get(el)?.length ?? 0) > 0);
+      setActivePopover(null);
+      setIsDrawerOpen(false);
+      setSelectionState(null);
+      setIsCheckingLocal(false);
+      setIsCheckingDeep(false);
+      setLastError(null);
+      setHasDeepCheckedCurrent(false);
+
+      const nextAnchor = computeBadgeAnchorRect(el);
+      fieldRectRef.current = nextAnchor;
+      setFieldRect(nextAnchor);
+
+      const text = getFieldText(el);
+      if (text.trim().length >= 2) {
+        scheduleChecksForField(el);
+      }
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      const target = resolveEditableTarget(e.target);
+      if (target) {
+        attachField(target);
+      }
+    };
+
+    const onInput = (e: Event) => {
+      const target = resolveEditableTarget(e.target);
+      if (!target) return;
+      if (activeFieldRef.current !== target) {
+        attachField(target);
+        return;
+      }
+      setSelectionState(null);
+      scheduleChecksForField(target);
+      scheduleGeometryRefresh();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.altKey &&
+        e.shiftKey &&
+        (e.code === 'KeyR' || e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к')
+      ) {
+        const el = activeFieldRef.current;
+        if (el) {
+          e.preventDefault();
+          runDeepCheck(el, true);
+        }
+        return;
+      }
+
+      if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'Enter' && activePopoverRef.current) {
+          const iss = activePopoverRef.current.issue;
+          if (iss.replacements[0]) {
+            e.preventDefault();
+            handleApplyReplacement(iss, iss.replacements[0]);
+          }
+          return;
+        }
+        if (e.key === 'ArrowRight' && issuesRef.current.length > 0) {
+          e.preventDefault();
+          handleNavigateIssue(1);
+          return;
+        }
+        if (e.key === 'ArrowLeft' && issuesRef.current.length > 0) {
+          e.preventDefault();
+          handleNavigateIssue(-1);
+          return;
+        }
+      }
+
+      if (e.key === 'Escape') {
+        setActivePopover(null);
+        setIsDrawerOpen(false);
+        setSelectionState(null);
+        setContextCheckText(null);
+      }
+    };
+
+    const onPointerUpOrDblClick = (e: MouseEvent) => {
+      const el = activeFieldRef.current;
+      if (!el) return;
+      if (e.target instanceof Element && e.target.id === 'msc-shadow-host') {
+        return;
+      }
+      window.setTimeout(() => {
+        if (activeFieldRef.current === el) {
+          inspectSelection(el);
+        }
+      }, 30);
+    };
+
+    const findIssueAtPoint = (
+      x: number,
+      y: number
+    ): { issue: TextIssue; rect: IssueRect } | null => {
+      const rects = issueRectsRef.current;
+      for (const r of rects) {
+        if (
+          x >= r.left - 2 &&
+          x <= r.left + r.width + 2 &&
+          y >= r.top - 2 &&
+          y <= r.top + r.height + 5
+        ) {
+          const issue = issuesRef.current.find((i) => i.id === r.issueId);
+          if (issue) return { issue, rect: r };
+        }
+      }
+      return null;
+    };
+
+    // Throttled mousemove (max ~30fps) to avoid layout/hit-test overhead on heavy SPAs
+    const onMouseMove = (e: MouseEvent) => {
+      const el = activeFieldRef.current;
+      if (!el || issueRectsRef.current.length === 0) return;
+
+      const now = performance.now();
+      if (now - lastMouseMoveTsRef.current < 32) return;
+      lastMouseMoveTsRef.current = now;
+
+      const hit = findIssueAtPoint(e.clientX, e.clientY);
+      if (hit) {
+        if (hoverCloseTimerRef.current !== null) {
+          window.clearTimeout(hoverCloseTimerRef.current);
+          hoverCloseTimerRef.current = null;
+        }
+        if (hoverOpenTimerRef.current !== null) {
+          window.clearTimeout(hoverOpenTimerRef.current);
+        }
+        hoverOpenTimerRef.current = window.setTimeout(() => {
+          hoverOpenTimerRef.current = null;
+          setActivePopover({ issue: hit.issue, anchorRect: hit.rect });
+        }, 180);
+      } else {
+        if (hoverOpenTimerRef.current !== null) {
+          window.clearTimeout(hoverOpenTimerRef.current);
+          hoverOpenTimerRef.current = null;
+        }
+        if (!isPointerInPopoverRef.current && hoverCloseTimerRef.current === null) {
+          hoverCloseTimerRef.current = window.setTimeout(() => {
+            hoverCloseTimerRef.current = null;
+            if (!isPointerInPopoverRef.current) {
+              setActivePopover(null);
+            }
+          }, 260);
+        }
+      }
+    };
+
+    const onClick = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.id === 'msc-shadow-host') {
+        return;
+      }
+      const hit = findIssueAtPoint(e.clientX, e.clientY);
+      if (hit) {
+        setActivePopover({ issue: hit.issue, anchorRect: hit.rect });
+      } else {
+        setActivePopover(null);
+        setIsDrawerOpen(false);
+      }
+    };
+
+    const onScrollOrResize = () => {
+      if (!activeFieldRef.current) return;
+      scheduleGeometryRefresh();
+    };
+
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('input', onInput, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('mouseup', onPointerUpOrDblClick, true);
+    document.addEventListener('dblclick', onPointerUpOrDblClick, true);
+    document.addEventListener('mousemove', onMouseMove, { capture: true, passive: true });
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+    if (document.activeElement) {
+      const initial = resolveEditableTarget(document.activeElement);
+      if (initial) attachField(initial);
+    }
+
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('input', onInput, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('mouseup', onPointerUpOrDblClick, true);
+      document.removeEventListener('dblclick', onPointerUpOrDblClick, true);
+      document.removeEventListener('mousemove', onMouseMove, true);
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [
+    ready,
+    isSiteDisabled,
+    clearAllPendingTimers,
+    detachActiveField,
+    handleApplyReplacement,
+    handleNavigateIssue,
+    inspectSelection,
+    runDeepCheck,
+    scheduleChecksForField,
+    scheduleGeometryRefresh,
+  ]);
+
+  // Observe active field resizes, internal scroll, AND SPA DOM removal (prevents dangling badges)
+  useEffect(() => {
+    if (!activeField) return;
+    const ro = new ResizeObserver(() => scheduleGeometryRefresh());
+    ro.observe(activeField);
+    activeField.addEventListener('scroll', scheduleGeometryRefresh, { passive: true });
+
+    // Observe document.body so removing activeField OR any ancestor modal/route wrapper in SPAs
+    // immediately detaches the badge & underlines (cheap O(1) isConnected check).
+    const observeRoot = document.body ?? document.documentElement;
+    const mo = new MutationObserver(() => {
+      if (!activeField.isConnected) {
+        detachActiveField();
+      }
+    });
+    if (observeRoot) {
+      mo.observe(observeRoot, { childList: true, subtree: true });
+    }
+
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      activeField.removeEventListener('scroll', scheduleGeometryRefresh);
+    };
+  }, [activeField, detachActiveField, scheduleGeometryRefresh]);
+
+  // Listen for Chrome hotkey command & right-click context menu from Service Worker
+  useEffect(() => {
+    const listener = (msg: MscMessage) => {
+      if (msg.type === 'msc:trigger-deep-check' && activeFieldRef.current && !isSiteDisabled) {
+        runDeepCheck(activeFieldRef.current, true);
+      } else if (msg.type === 'msc:context-check' && msg.text.trim()) {
+        setContextCheckText(msg.text.trim());
+      }
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, [isSiteDisabled, runDeepCheck]);
+
+  const handleIgnoreIssue = useCallback((issue: TextIssue) => {
+    const el = activeFieldRef.current;
+    if (el) {
+      let set = ignoredByFieldRef.current.get(el);
+      if (!set) {
+        set = new Set();
+        ignoredByFieldRef.current.set(el, set);
+      }
+      set.add(makeIgnoreKey(issue));
+    }
+    setActivePopover(null);
+    setIssues((prev) => prev.filter((i) => i.id !== issue.id));
+  }, []);
+
+  const handleIgnoreWordRepeats = useCallback(
+    (issue: TextIssue) => {
+      const el = activeFieldRef.current;
+      const stem = stemRussianWord(issue.originalFragment.trim());
+      if (el && stem) {
+        let set = ignoredRepeatStemsRef.current.get(el);
+        if (!set) {
+          set = new Set();
+          ignoredRepeatStemsRef.current.set(el, set);
+        }
+        set.add(stem);
+      }
+      setActivePopover(null);
+      setIssues((prev) =>
+        prev.filter(
+          (i) =>
+            !(
+              i.category === 'style' &&
+              stemRussianWord(i.originalFragment.trim()) === stem
+            )
+        )
+      );
+      showToast(
+        'info',
+        `Повторы слова «${issue.originalFragment.trim()}» пропущены в этом тексте.`,
+        3000
+      );
+    },
+    [showToast]
+  );
+
+  const handleAddToDictionary = useCallback(
+    async (word: string, issue: TextIssue) => {
+      setActivePopover(null);
+      const lower = word.toLowerCase();
+      setIssues((prev) =>
+        prev.filter(
+          (i) =>
+            i.id !== issue.id &&
+            !(i.category === 'spelling' && i.originalFragment.trim().toLowerCase() === lower)
+        )
+      );
+      try {
+        await sendRuntimeMessage({ type: 'msc:add-dictionary-word', word });
+        showToast('success', `Слово «${word}» добавлено в личный словарь.`, 3500);
+      } catch {
+        // Ignore
+      }
+    },
+    [showToast]
+  );
+
+  const handleQuickSwitchProvider = useCallback(
+    async (provider: ProviderId) => {
+      try {
+        await sendRuntimeMessage({ type: 'msc:switch-provider', provider });
+        showToast(
+          'info',
+          `Провайдер переключён на ${PROVIDER_META[provider].shortName}. Повторяем проверку...`,
+          3500
+        );
+        if (activeFieldRef.current) {
+          window.setTimeout(() => {
+            if (activeFieldRef.current) {
+              runDeepCheck(activeFieldRef.current, true);
+            }
+          }, 120);
+        }
+      } catch {
+        // Ignore
+      }
+    },
+    [runDeepCheck, showToast]
+  );
+
+  const handleOpenOptions = useCallback(() => {
+    sendRuntimeMessage({ type: 'msc:open-options' }).catch(() => {});
+  }, []);
+
+  const handleFetchSynonymsForIssue = useCallback(
+    async (issue: TextIssue): Promise<SynonymsResult> => {
+      const el = activeFieldRef.current;
+      const fullText = el ? getFieldText(el) : issue.originalFragment;
+      const sentenceContext = getSentenceAtOffset(fullText, issue.startOffset);
+      const res = await sendRuntimeMessage<SynonymsResult>({
+        type: 'msc:synonyms',
+        requestId: String(++requestSeqRef.current),
+        word: issue.originalFragment.trim(),
+        sentenceContext,
+      });
+      if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+      if (res.synonyms.length > 0) {
+        const reps = res.synonyms.map((s) => s.word).slice(0, 4);
+        setIssues((prev) =>
+          prev.map((i) => (i.id === issue.id ? { ...i, replacements: reps } : i))
+        );
+      }
+      return res;
+    },
+    [showFallbackNotice]
+  );
+
+  const handleRequestSynonyms = useCallback(
+    async (word: string): Promise<SynonymsResult> => {
+      const el = activeFieldRef.current;
+      const fullText = el ? getFieldText(el) : word;
+      const sentenceContext = selectionState
+        ? getSentenceAtOffset(fullText, selectionState.start)
+        : fullText.slice(0, 240);
+      const res = await sendRuntimeMessage<SynonymsResult>({
+        type: 'msc:synonyms',
+        requestId: String(++requestSeqRef.current),
+        word,
+        sentenceContext,
+      });
+      if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+      return res;
+    },
+    [selectionState, showFallbackNotice]
+  );
+
+  const handleRequestParaphrase = useCallback(
+    async (text: string, style: ParaphraseStyle): Promise<ParaphraseResult> => {
+      const el = activeFieldRef.current;
+      const fullContext = el ? getFieldText(el) : undefined;
+      const res = await sendRuntimeMessage<ParaphraseResult>({
+        type: 'msc:paraphrase',
+        requestId: String(++requestSeqRef.current),
+        text,
+        style,
+        fullContext,
+      });
+      if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+      return res;
+    },
+    [showFallbackNotice]
+  );
+
+  const handleReplaceSelection = useCallback(
+    (replacement: string) => {
+      const el = activeFieldRef.current;
+      if (!el || !selectionState) return;
+      pushUndoSnapshot(el);
+      replaceTextRange(el, selectionState.start, selectionState.end, replacement);
+      setSelectionState(null);
+      showToast('success', 'Фрагмент заменён.', 5000, {
+        label: 'Отменить',
+        onClick: handleUndo,
+      });
+      scheduleChecksForField(el);
+    },
+    [handleUndo, pushUndoSnapshot, scheduleChecksForField, selectionState, showToast]
+  );
+
+  const handleRunContextCheck = useCallback(
+    async (text: string): Promise<CheckResult> => {
+      const toneForSite = resolveEffectiveTone(
+        settingsRef.current,
+        window.location.hostname
+      );
+      return sendRuntimeMessage<CheckResult>({
+        type: 'msc:deep-check',
+        requestId: String(++requestSeqRef.current),
+        fieldId: 'msc-context-modal',
+        text,
+        tone: toneForSite,
+      });
+    },
+    []
+  );
+
+  if (!ready) return null;
+
+  const activeIssueIdx = activePopover
+    ? Math.max(
+        0,
+        issues.findIndex((i) => i.id === activePopover.issue.id)
+      )
+    : 0;
+
+  return (
+    <div className={isFieldSurfaceDark ? 'msc-root dark' : 'msc-root'}>
+      {!isSiteDisabled && (
+        <>
+          <UnderlineOverlay
+            rects={issueRects}
+            activeIssueId={activePopover?.issue.id ?? null}
+          />
+
+          {activeField && (
+            <FloatingBadge
+              fieldRect={fieldRect}
+              issues={issues}
+              isCheckingDeep={isCheckingDeep}
+              isCheckingLocal={isCheckingLocal}
+              mode={settings.mode}
+              hasDeepCheckedCurrent={hasDeepCheckedCurrent}
+              lastError={lastError}
+              isSurfaceDark={isFieldSurfaceDark}
+              isDrawerOpen={isDrawerOpen}
+              quickSwitchProvider={quickSwitchProvider}
+              onTriggerDeepCheck={() => runDeepCheck(activeField, true)}
+              onToggleDrawer={() => {
+                setActivePopover(null);
+                setIsDrawerOpen((prev) => !prev);
+              }}
+              onQuickSwitchProvider={handleQuickSwitchProvider}
+              onOpenOptions={handleOpenOptions}
+            />
+          )}
+
+          {isDrawerOpen && activeField && fieldRect && (
+            <IssuesDrawer
+              fieldRect={fieldRect}
+              fieldText={getFieldText(activeField)}
+              issues={issues}
+              effectiveTone={effectiveTone}
+              detectedTone={detectedTone}
+              canUndo={canUndo}
+              isCheckingDeep={isCheckingDeep}
+              onApplyOne={handleApplyReplacement}
+              onFixAll={handleFixAll}
+              onUndo={handleUndo}
+              onIgnore={handleIgnoreIssue}
+              onAddToDictionary={handleAddToDictionary}
+              onFocusIssue={(iss) => {
+                setIsDrawerOpen(false);
+                openPopoverForIssue(iss);
+              }}
+              onRecheck={() => runDeepCheck(activeField, true)}
+              onClose={() => setIsDrawerOpen(false)}
+            />
+          )}
+
+          {activePopover && (
+            <IssuePopover
+              issue={activePopover.issue}
+              issueIndex={activeIssueIdx}
+              totalIssues={issues.length}
+              anchorRect={activePopover.anchorRect}
+              onApplyReplacement={handleApplyReplacement}
+              onIgnore={handleIgnoreIssue}
+              onIgnoreWordRepeats={handleIgnoreWordRepeats}
+              onAddToDictionary={handleAddToDictionary}
+              onFetchSynonymsForIssue={handleFetchSynonymsForIssue}
+              onNavigate={handleNavigateIssue}
+              onClose={() => setActivePopover(null)}
+              onMouseEnter={() => {
+                isPointerInPopoverRef.current = true;
+                if (hoverCloseTimerRef.current !== null) {
+                  window.clearTimeout(hoverCloseTimerRef.current);
+                  hoverCloseTimerRef.current = null;
+                }
+              }}
+              onMouseLeave={() => {
+                isPointerInPopoverRef.current = false;
+                hoverCloseTimerRef.current = window.setTimeout(() => {
+                  hoverCloseTimerRef.current = null;
+                  if (!isPointerInPopoverRef.current) {
+                    setActivePopover(null);
+                  }
+                }, 220);
+              }}
+            />
+          )}
+
+          {selectionState && activeField && (
+            <SelectionToolbar
+              selection={selectionState}
+              onRequestSynonyms={handleRequestSynonyms}
+              onRequestParaphrase={handleRequestParaphrase}
+              onReplaceSelection={handleReplaceSelection}
+              onClose={() => setSelectionState(null)}
+            />
+          )}
+        </>
+      )}
+
+      {/* Right-click context check works even on read-only pages */}
+      {contextCheckText && (
+        <ContextCheckModal
+          initialText={contextCheckText}
+          tone={effectiveTone}
+          onRunDeepCheck={handleRunContextCheck}
+          onClose={() => setContextCheckText(null)}
+        />
+      )}
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
+    </div>
+  );
+};

@@ -1,0 +1,100 @@
+import type {
+  CheckResult,
+  OllamaModelsResult,
+  ParaphraseResult,
+  ParaphraseStyle,
+  ProviderId,
+  ProviderTestResult,
+  SynonymsResult,
+  TextTone,
+} from './index';
+
+export type MscMessage =
+  | {
+      type: 'msc:local-check';
+      requestId: string;
+      text: string;
+    }
+  | {
+      type: 'msc:deep-check';
+      requestId: string;
+      fieldId: string;
+      text: string;
+      tone?: TextTone;
+      forceRefresh?: boolean;
+    }
+  | {
+      type: 'msc:cancel-check';
+      fieldId: string;
+    }
+  | {
+      type: 'msc:synonyms';
+      requestId: string;
+      word: string;
+      sentenceContext: string;
+    }
+  | {
+      type: 'msc:paraphrase';
+      requestId: string;
+      text: string;
+      style: ParaphraseStyle;
+      fullContext?: string;
+    }
+  | {
+      type: 'msc:test-provider';
+      provider: ProviderId;
+      overrideConfig?: Record<string, string>;
+    }
+  | {
+      type: 'msc:ollama-models';
+      baseUrl: string;
+    }
+  | {
+      type: 'msc:gemini-models';
+      apiKey: string;
+    }
+  | {
+      type: 'msc:openai-models';
+      provider: 'groq' | 'openrouter' | 'custom';
+      baseUrl: string;
+      apiKey: string;
+    }
+  | {
+      type: 'msc:add-dictionary-word';
+      word: string;
+    }
+  | {
+      type: 'msc:clear-cache';
+    }
+  | {
+      type: 'msc:open-options';
+    }
+  | {
+      type: 'msc:switch-provider';
+      provider: ProviderId;
+    }
+  | {
+      type: 'msc:trigger-deep-check';
+    }
+  | {
+      type: 'msc:context-check';
+      text: string;
+    };
+
+export interface MscResponseMap {
+  'msc:local-check': CheckResult;
+  'msc:deep-check': CheckResult;
+  'msc:cancel-check': { ok: boolean };
+  'msc:synonyms': SynonymsResult;
+  'msc:paraphrase': ParaphraseResult;
+  'msc:test-provider': ProviderTestResult;
+  'msc:ollama-models': OllamaModelsResult;
+  'msc:gemini-models': OllamaModelsResult;
+  'msc:openai-models': OllamaModelsResult;
+  'msc:add-dictionary-word': { ok: boolean; dictionary: string[] };
+  'msc:clear-cache': { ok: boolean };
+  'msc:open-options': { ok: boolean };
+  'msc:switch-provider': { ok: boolean };
+  'msc:trigger-deep-check': { ok: boolean };
+  'msc:context-check': { ok: boolean };
+}

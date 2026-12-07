@@ -1,0 +1,136 @@
+import type { OllamaConfig, OllamaModelsResult } from '../types';
+import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
+
+function normalizeBaseUrl(url: string): string {
+  return (url.trim() || 'http://localhost:11434').replace(/\/+$/, '');
+}
+
+export async function callOllamaJson(
+  config: OllamaConfig,
+  req: LlmJsonRequest
+): Promise<string> {
+  const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const model = (config.model || 'qwen2.5:7b').trim();
+  const endpoint = `${baseUrl}/api/chat`;
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        format: 'json',
+        options: {
+          temperature: req.temperature ?? 0.15,
+          num_predict: req.maxTokens ?? 2048,
+        },
+        messages: [
+          { role: 'system', content: req.systemPrompt },
+          { role: 'user', content: req.userPrompt },
+        ],
+      }),
+      signal: req.signal,
+    });
+  } catch (err) {
+    if (isAbortError(err)) {
+      throw new ProviderError({
+        provider: 'ollama',
+        code: 'ABORTED',
+        message: 'Запрос к Ollama отменён.',
+        retryableForFallback: false,
+      });
+    }
+    throw new ProviderError({
+      provider: 'ollama',
+      code: 'OLLAMA_OFFLINE',
+      message: `Локальная Ollama недоступна по адресу ${baseUrl}. Убедитесь, что Ollama запущена (команда «ollama serve»).`,
+      details: err instanceof Error ? err.message : String(err),
+      retryableForFallback: true,
+    });
+  }
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    if (response.status === 403) {
+      throw new ProviderError({
+        provider: 'ollama',
+        code: 'OLLAMA_CORS',
+        status: 403,
+        message:
+          'Ollama отклонила запрос расширения (403 Forbidden / CORS). Задайте переменную окружения OLLAMA_ORIGINS="*" (или "chrome-extension://*") и перезапустите Ollama.',
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
+    if (response.status === 404) {
+      throw new ProviderError({
+        provider: 'ollama',
+        code: 'MODEL_NOT_FOUND',
+        status: 404,
+        message: `Модель «${model}» не установлена в Ollama. Выполните в терминале: ollama pull ${model}`,
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
+    throw new ProviderError({
+      provider: 'ollama',
+      code: 'BAD_RESPONSE',
+      status: response.status,
+      message: `Ошибка локальной Ollama (HTTP ${response.status}).`,
+      details: errBody.slice(0, 300),
+      retryableForFallback: true,
+    });
+  }
+
+  const data = (await response.json()) as {
+    message?: { content?: string };
+    response?: string;
+  };
+  const content = data.message?.content ?? data.response;
+  if (!content) {
+    throw new ProviderError({
+      provider: 'ollama',
+      code: 'BAD_RESPONSE',
+      message: 'Ollama вернула пустой ответ.',
+      retryableForFallback: true,
+    });
+  }
+  return content;
+}
+
+export async function fetchOllamaModels(baseUrlInput: string): Promise<OllamaModelsResult> {
+  const baseUrl = normalizeBaseUrl(baseUrlInput);
+  try {
+    const resp = await fetch(`${baseUrl}/api/tags`, { method: 'GET' });
+    if (resp.status === 403) {
+      return {
+        ok: false,
+        models: [],
+        error:
+          'Ollama вернула 403 (CORS). Установите переменную окружения OLLAMA_ORIGINS="*" и перезапустите Ollama.',
+      };
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        models: [],
+        error: `Ollama ответила ошибкой HTTP ${resp.status}.`,
+      };
+    }
+    const data = (await resp.json()) as {
+      models?: Array<{ name?: string }>;
+    };
+    const models = (data.models ?? [])
+      .map((m) => m.name)
+      .filter((name): name is string => typeof name === 'string' && name.length > 0);
+    return { ok: true, models };
+  } catch {
+    return {
+      ok: false,
+      models: [],
+      error: `Не удалось подключиться к ${baseUrl}. Проверьте, запущена ли Ollama.`,
+    };
+  }
+}

@@ -1,0 +1,558 @@
+export type EditableElement = HTMLTextAreaElement | HTMLInputElement | HTMLElement;
+
+const fieldIds = new WeakMap<HTMLElement, string>();
+let nextFieldSeq = 1;
+
+export function getFieldId(el: HTMLElement): string {
+  let id = fieldIds.get(el);
+  if (!id) {
+    id = `msc-field-${nextFieldSeq++}`;
+    fieldIds.set(el, id);
+  }
+  return id;
+}
+
+const EXCLUDED_INPUT_TYPES = new Set([
+  'password',
+  'search',
+  'email',
+  'number',
+  'tel',
+  'url',
+  'hidden',
+  'checkbox',
+  'radio',
+  'date',
+  'time',
+  'datetime-local',
+  'month',
+  'week',
+  'color',
+  'file',
+  'range',
+  'submit',
+  'button',
+  'reset',
+]);
+
+const EXCLUDED_ROLES = new Set(['searchbox', 'combobox', 'spinbutton', 'slider']);
+const EXCLUDED_INPUTMODES = new Set(['numeric', 'decimal', 'tel', 'email', 'url', 'none']);
+const EXCLUDED_AUTOCOMPLETE_RE =
+  /password|one-time-code|username|email|tel|cc-|postal-code|bday|sex/i;
+const UTILITY_INPUT_HINT_RE =
+  /\b(search|query|filter|login|username|otp|pin|sms|promo|coupon|captcha|postcode|zip|phone|email)\b|поиск|логин|парол|промокод|капч|код\s+подтвержд/i;
+const CODE_EDITOR_SELECTOR =
+  '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor, .prism-editor, pre, code';
+
+function isUtilityOrCodeField(el: Element): boolean {
+  if (el.getAttribute('data-msc-ignore') === 'true') return true;
+  if (el.closest(CODE_EDITOR_SELECTOR)) return true;
+
+  const role = (el.getAttribute('role') || '').toLowerCase();
+  if (EXCLUDED_ROLES.has(role)) return true;
+
+  const inputMode = (el.getAttribute('inputmode') || '').toLowerCase();
+  if (EXCLUDED_INPUTMODES.has(inputMode)) return true;
+
+  const autocomplete = el.getAttribute('autocomplete') || '';
+  if (autocomplete && EXCLUDED_AUTOCOMPLETE_RE.test(autocomplete)) return true;
+
+  // For single-line <input>, skip search / login / OTP / promo / spellcheck="false" utility boxes
+  if (el instanceof HTMLInputElement) {
+    if (el.getAttribute('spellcheck') === 'false') return true;
+    const hintText = [
+      el.name,
+      el.id,
+      el.placeholder,
+      el.getAttribute('aria-label') || '',
+    ].join(' ');
+    if (hintText && UTILITY_INPUT_HINT_RE.test(hintText)) return true;
+  }
+
+  return false;
+}
+
+export function isTextInputElement(
+  el: Element | null
+): el is HTMLTextAreaElement | HTMLInputElement {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement) {
+    return !el.readOnly && !el.disabled;
+  }
+  if (el instanceof HTMLInputElement) {
+    const type = (el.type || 'text').toLowerCase();
+    return !EXCLUDED_INPUT_TYPES.has(type) && !el.readOnly && !el.disabled;
+  }
+  return false;
+}
+
+export function resolveEditableTarget(node: EventTarget | null): EditableElement | null {
+  if (!(node instanceof Element)) return null;
+
+  // Never attach to MakeSenseCheck's own Shadow DOM host
+  if (node.id === 'msc-shadow-host' || node.closest('#msc-shadow-host')) {
+    return null;
+  }
+
+  if (isTextInputElement(node)) {
+    if (isUtilityOrCodeField(node)) return null;
+    const rect = node.getBoundingClientRect();
+    if (rect.width < 80 || rect.height < 20) return null;
+    return node;
+  }
+
+  // Walk up to the outermost contenteditable root
+  if (node instanceof HTMLElement && node.isContentEditable) {
+    let root: HTMLElement = node;
+    while (root.parentElement && root.parentElement.isContentEditable) {
+      root = root.parentElement;
+    }
+    if (isUtilityOrCodeField(root)) return null;
+    const rect = root.getBoundingClientRect();
+    if (rect.width < 80 || rect.height < 20) return null;
+    return root;
+  }
+
+  return null;
+}
+
+interface TextSegmentNode {
+  node: Node;
+  isText: boolean;
+  start: number;
+  end: number;
+  text: string;
+}
+
+const BLOCK_TAGS = new Set([
+  'DIV',
+  'P',
+  'LI',
+  'BLOCKQUOTE',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'PRE',
+  'TR',
+]);
+
+/**
+ * Walks a contenteditable element and returns an ordered list of text/newline segments
+ * with exact character offsets matching DOM nodes.
+ */
+export function walkContentEditableSegments(root: HTMLElement): {
+  fullText: string;
+  segments: TextSegmentNode[];
+} {
+  const segments: TextSegmentNode[] = [];
+  let offset = 0;
+
+  const pushText = (node: Node, str: string, isText: boolean) => {
+    if (!str) return;
+    segments.push({
+      node,
+      isText,
+      start: offset,
+      end: offset + str.length,
+      text: str,
+    });
+    offset += str.length;
+  };
+
+  const traverse = (el: Node) => {
+    const children = el.childNodes;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child.nodeType === Node.TEXT_NODE) {
+        const val = child.nodeValue ?? '';
+        pushText(child, val, true);
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        const htmlEl = child as HTMLElement;
+        const tag = htmlEl.tagName;
+        if (tag === 'BR') {
+          pushText(child, '\n', false);
+        } else if (tag === 'SCRIPT' || tag === 'STYLE') {
+          continue;
+        } else {
+          const isBlock = BLOCK_TAGS.has(tag);
+          if (isBlock && offset > 0 && segments[segments.length - 1]?.text !== '\n') {
+            pushText(child, '\n', false);
+          }
+          traverse(child);
+          if (isBlock && offset > 0 && i < children.length - 1) {
+            if (segments[segments.length - 1]?.text !== '\n') {
+              pushText(child, '\n', false);
+            }
+          }
+        }
+      }
+    }
+  };
+
+  traverse(root);
+  const fullText = segments.map((s) => s.text).join('');
+  return { fullText, segments };
+}
+
+export function getFieldText(el: EditableElement): string {
+  if (isTextInputElement(el)) {
+    return el.value;
+  }
+  return walkContentEditableSegments(el).fullText;
+}
+
+function buildRangeFromSegments(
+  segments: TextSegmentNode[],
+  startOffset: number,
+  endOffset: number
+): Range | null {
+  if (endOffset < startOffset || segments.length === 0) return null;
+
+  let startNode: Node | null = null;
+  let startLocal = 0;
+  let endNode: Node | null = null;
+  let endLocal = 0;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg.isText) continue;
+
+    if (!startNode && startOffset >= seg.start && startOffset <= seg.end) {
+      startNode = seg.node;
+      startLocal = Math.min(seg.text.length, Math.max(0, startOffset - seg.start));
+    }
+    if (endOffset >= seg.start && endOffset <= seg.end) {
+      endNode = seg.node;
+      endLocal = Math.min(seg.text.length, Math.max(0, endOffset - seg.start));
+      if (startNode) break;
+    }
+  }
+
+  // Fallback if start or end landed on a synthetic newline boundary
+  if (!startNode) {
+    const afterSeg = segments.find((s) => s.isText && s.end >= startOffset);
+    if (afterSeg) {
+      startNode = afterSeg.node;
+      startLocal = Math.max(0, startOffset - afterSeg.start);
+    }
+  }
+  if (!endNode) {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const s = segments[i];
+      if (s.isText && s.start <= endOffset) {
+        endNode = s.node;
+        endLocal = Math.min(s.text.length, Math.max(0, endOffset - s.start));
+        break;
+      }
+    }
+  }
+
+  if (!startNode || !endNode) return null;
+
+  try {
+    const range = document.createRange();
+    range.setStart(startNode, startLocal);
+    range.setEnd(endNode, endLocal);
+    return range;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Creates a DOM Range inside a contenteditable element for [startOffset, endOffset].
+ */
+export function createContentEditableRange(
+  root: HTMLElement,
+  startOffset: number,
+  endOffset: number
+): Range | null {
+  if (endOffset < startOffset) return null;
+  const { segments } = walkContentEditableSegments(root);
+  return buildRangeFromSegments(segments, startOffset, endOffset);
+}
+
+/**
+ * Single-pass O(N+M) Range builder for multiple spans inside a contenteditable element.
+ * Avoids walking the DOM repeatedly for each issue on scroll/resize.
+ */
+export function createContentEditableRanges<T extends { startOffset: number; endOffset: number }>(
+  root: HTMLElement,
+  items: T[]
+): Array<{ item: T; range: Range }> {
+  if (items.length === 0) return [];
+  const { segments } = walkContentEditableSegments(root);
+  if (segments.length === 0) return [];
+
+  const result: Array<{ item: T; range: Range }> = [];
+  for (const item of items) {
+    const range = buildRangeFromSegments(segments, item.startOffset, item.endOffset);
+    if (range) {
+      result.push({ item, range });
+    }
+  }
+  return result;
+}
+
+export interface FieldSelectionInfo {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export function getFieldSelection(el: EditableElement): FieldSelectionInfo | null {
+  if (isTextInputElement(el)) {
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (end <= start) return null;
+    return {
+      start,
+      end,
+      text: el.value.slice(start, end),
+    };
+  }
+
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) {
+    return null;
+  }
+
+  const { segments } = walkContentEditableSegments(el);
+  let start = -1;
+  let end = -1;
+
+  for (const seg of segments) {
+    if (seg.node === range.startContainer && seg.isText) {
+      start = seg.start + range.startOffset;
+    }
+    if (seg.node === range.endContainer && seg.isText) {
+      end = seg.start + range.endOffset;
+    }
+  }
+
+  if (start === -1 || end === -1 || end <= start) {
+    const selectedText = sel.toString();
+    if (!selectedText.trim()) return null;
+    const full = getFieldText(el);
+    const idx = full.indexOf(selectedText);
+    if (idx === -1) return null;
+    return { start: idx, end: idx + selectedText.length, text: selectedText };
+  }
+
+  return {
+    start,
+    end,
+    text: getFieldText(el).slice(start, end),
+  };
+}
+
+/**
+ * Safely replaces text in <textarea>, <input>, or [contenteditable="true"]
+ * while triggering native React/Vue/Angular events and preserving cursor position.
+ */
+export function replaceTextRange(
+  el: EditableElement,
+  startOffset: number,
+  endOffset: number,
+  replacement: string
+): boolean {
+  if (isTextInputElement(el)) {
+    const prevValue = el.value;
+    if (startOffset < 0 || endOffset > prevValue.length || endOffset < startOffset) {
+      return false;
+    }
+
+    const prevSelStart = el.selectionStart ?? endOffset;
+    const prevSelEnd = el.selectionEnd ?? endOffset;
+    const delta = replacement.length - (endOffset - startOffset);
+
+    el.focus();
+
+    // Dispatch beforeinput for modern frameworks
+    try {
+      el.dispatchEvent(
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertReplacementText',
+          data: replacement,
+        })
+      );
+    } catch {
+      // Fallback if InputEvent constructor options are restricted
+    }
+
+    const nextValue =
+      prevValue.slice(0, startOffset) + replacement + prevValue.slice(endOffset);
+
+    // Use native prototype setter so React's value tracker detects the change
+    const proto =
+      el instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (nativeSetter) {
+      nativeSetter.call(el, nextValue);
+    } else {
+      el.value = nextValue;
+    }
+
+    // Restore / adjust cursor position intelligently
+    let nextCursor = startOffset + replacement.length;
+    if (prevSelStart > endOffset) {
+      nextCursor = prevSelStart + delta;
+    } else if (prevSelStart < startOffset && prevSelEnd <= startOffset) {
+      nextCursor = prevSelStart;
+    }
+    const clampedCursor = Math.max(0, Math.min(nextValue.length, nextCursor));
+    try {
+      el.setSelectionRange(clampedCursor, clampedCursor);
+    } catch {
+      // Some input types may reject setSelectionRange
+    }
+
+    try {
+      el.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: false,
+          inputType: 'insertReplacementText',
+          data: replacement,
+        })
+      );
+    } catch {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
+  // ContentEditable replacement
+  const range = createContentEditableRange(el, startOffset, endOffset);
+  if (!range) return false;
+
+  el.focus();
+  const sel = window.getSelection();
+  if (sel) {
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  try {
+    el.dispatchEvent(
+      new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertReplacementText',
+        data: replacement,
+      })
+    );
+  } catch {
+    // Ignore
+  }
+
+  // Prefer execCommand('insertText') because it natively integrates with
+  // Draft.js, ProseMirror, Slate, TipTap, Gmail, Telegram Web & keeps Undo stack intact.
+  const beforeText = getFieldText(el);
+  let replacedViaCommand = false;
+  try {
+    replacedViaCommand = document.execCommand('insertText', false, replacement);
+  } catch {
+    replacedViaCommand = false;
+  }
+
+  if (!replacedViaCommand || getFieldText(el) === beforeText) {
+    range.deleteContents();
+    const textNode = document.createTextNode(replacement);
+    range.insertNode(textNode);
+    if (sel) {
+      const afterRange = document.createRange();
+      afterRange.setStartAfter(textNode);
+      afterRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(afterRange);
+    }
+    try {
+      el.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: false,
+          inputType: 'insertReplacementText',
+          data: replacement,
+        })
+      );
+    } catch {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Restores a full text snapshot in <textarea>, <input>, or [contenteditable="true"]
+ * for reliable 1-click Undo after single or batch ("Fix All") replacements.
+ */
+export function restoreFieldTextSnapshot(
+  el: EditableElement,
+  previousText: string,
+  cursorPos?: number
+): boolean {
+  if (!el.isConnected) return false;
+  const current = getFieldText(el);
+  if (current === previousText) return true;
+
+  if (isTextInputElement(el)) {
+    const ok = replaceTextRange(el, 0, el.value.length, previousText);
+    if (ok && typeof cursorPos === 'number') {
+      const clamped = Math.max(0, Math.min(previousText.length, cursorPos));
+      try {
+        el.setSelectionRange(clamped, clamped);
+      } catch {
+        // Ignore
+      }
+    }
+    return ok;
+  }
+
+  // ContentEditable: select all contents & replace atomically
+  el.focus();
+  const sel = window.getSelection();
+  const fullRange = document.createRange();
+  fullRange.selectNodeContents(el);
+  if (sel) {
+    sel.removeAllRanges();
+    sel.addRange(fullRange);
+  }
+
+  let done = false;
+  try {
+    done = document.execCommand('insertText', false, previousText);
+  } catch {
+    done = false;
+  }
+
+  if (!done || getFieldText(el) !== previousText) {
+    fullRange.deleteContents();
+    fullRange.insertNode(document.createTextNode(previousText));
+    try {
+      el.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: false,
+          inputType: 'historyUndo',
+          data: previousText,
+        })
+      );
+    } catch {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  return true;
+}

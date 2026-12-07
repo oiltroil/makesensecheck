@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="msc-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="55%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="msc-sheen" x1="20" y1="10" x2="108" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#msc-bg)"/>
+  <rect x="8" y="8" width="112" height="112" rx="26" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="4"/>
+  <rect x="10" y="10" width="108" height="54" rx="24" fill="url(#msc-sheen)"/>
+  <!-- Stylized M/Sense checkmark -->
+  <path d="M31 66.5L52.5 87.5L97 41" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Meaning spark dot -->
+  <circle cx="96" cy="86" r="8.5" fill="#34D399"/>
+  <circle cx="96" cy="86" r="8.5" stroke="#FFFFFF" stroke-width="2.5" stroke-opacity="0.85"/>
+</svg>

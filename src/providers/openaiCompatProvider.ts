@@ -1,0 +1,248 @@
+import type { OllamaModelsResult, ProviderId } from '../types';
+import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
+
+export interface OpenAiCompatConfig {
+  provider: Extract<ProviderId, 'openrouter' | 'groq' | 'custom'>;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  requireApiKey: boolean;
+}
+
+function getProviderDisplayName(provider: OpenAiCompatConfig['provider']): string {
+  switch (provider) {
+    case 'openrouter':
+      return 'OpenRouter';
+    case 'groq':
+      return 'Groq';
+    case 'custom':
+      return 'Кастомный API';
+  }
+}
+
+export async function callOpenAiCompatJson(
+  config: OpenAiCompatConfig,
+  req: LlmJsonRequest
+): Promise<string> {
+  const baseUrl = config.baseUrl.trim().replace(/\/+$/, '');
+  const apiKey = config.apiKey.trim();
+  const model = config.model.trim();
+  const name = getProviderDisplayName(config.provider);
+
+  if (!baseUrl) {
+    throw new ProviderError({
+      provider: config.provider,
+      code: 'NETWORK',
+      message: `Не указан URL для ${name}. Проверьте настройки провайдера.`,
+      retryableForFallback: true,
+    });
+  }
+
+  if (config.requireApiKey && !apiKey) {
+    throw new ProviderError({
+      provider: config.provider,
+      code: 'NO_API_KEY',
+      message: `Не указан бесплатный API-ключ для ${name}. Добавьте ключ в настройках MakeSenseCheck.`,
+      retryableForFallback: true,
+    });
+  }
+
+  const endpoint = baseUrl.endsWith('/chat/completions')
+    ? baseUrl
+    : `${baseUrl}/chat/completions`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  if (config.provider === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://makesensecheck.local';
+    headers['X-Title'] = 'MakeSenseCheck';
+  }
+
+  const buildBody = (withJsonFormat: boolean) =>
+    JSON.stringify({
+      model,
+      temperature: req.temperature ?? 0.15,
+      max_tokens: req.maxTokens ?? 2048,
+      ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {}),
+      messages: [
+        { role: 'system', content: req.systemPrompt },
+        { role: 'user', content: req.userPrompt },
+      ],
+    });
+
+  const doFetch = async (withJsonFormat: boolean) => {
+    try {
+      return await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: buildBody(withJsonFormat),
+        signal: req.signal,
+      });
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw new ProviderError({
+          provider: config.provider,
+          code: 'ABORTED',
+          message: `Запрос к ${name} отменён.`,
+          retryableForFallback: false,
+        });
+      }
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'NETWORK',
+        message:
+          config.provider === 'custom'
+            ? `Не удалось подключиться к ${baseUrl}. Проверьте, запущен ли локальный сервер (например, LM Studio) и выдан ли доступ.`
+            : `Нет соединения с ${name}. Проверьте подключение к интернету.`,
+        details: err instanceof Error ? err.message : String(err),
+        retryableForFallback: true,
+      });
+    }
+  };
+
+  let response = await doFetch(true);
+
+  // Some free / custom models reject response_format: json_object with HTTP 400 -> retry seamlessly without it
+  if (response.status === 400) {
+    const preview = await response.clone().text().catch(() => '');
+    if (/response_format|json_object|json/i.test(preview)) {
+      response = await doFetch(false);
+    }
+  }
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    if (response.status === 429) {
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'RATE_LIMIT',
+        status: 429,
+        message: `Превышен бесплатный лимит ${name} (429). Подождите немного или переключитесь на резервный провайдер.`,
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'AUTH_ERROR',
+        status: response.status,
+        message: `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`,
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
+    if (response.status === 402) {
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'RATE_LIMIT',
+        status: 402,
+        message: `${name} требует баланс для выбранной модели. Выберите бесплатную модель с суффиксом «:free».`,
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
+    if (response.status === 404) {
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'MODEL_NOT_FOUND',
+        status: 404,
+        message: `Модель «${model}» не найдена в ${name}. Выберите другую модель в настройках.`,
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
+    throw new ProviderError({
+      provider: config.provider,
+      code: 'BAD_RESPONSE',
+      status: response.status,
+      message: `Ошибка ${name} (HTTP ${response.status}).`,
+      details: errBody.slice(0, 300),
+      retryableForFallback: true,
+    });
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{
+      message?: { content?: string };
+    }>;
+  };
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new ProviderError({
+      provider: config.provider,
+      code: 'BAD_RESPONSE',
+      message: `${name} вернул пустой ответ.`,
+      retryableForFallback: true,
+    });
+  }
+  return content;
+}
+
+const NON_CHAT_MODEL_RE = /whisper|tts|guard|safeguard|embed|moderation|audio|playai|orpheus|speech|vision-preview/i;
+
+export async function fetchOpenAiCompatModels(
+  provider: 'groq' | 'openrouter' | 'custom',
+  baseUrlInput: string,
+  apiKeyInput: string
+): Promise<OllamaModelsResult> {
+  const baseUrl = baseUrlInput.trim().replace(/\/+$/, '');
+  const apiKey = apiKeyInput.trim();
+  const name = getProviderDisplayName(provider);
+
+  if (provider === 'groq' && !apiKey) {
+    return { ok: false, models: [], error: 'Сначала введите API-ключ Groq.' };
+  }
+
+  const endpoint = baseUrl.endsWith('/models') ? baseUrl : `${baseUrl}/models`;
+  const headers: Record<string, string> = {};
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  try {
+    const resp = await fetch(endpoint, { method: 'GET', headers });
+    if (!resp.ok) {
+      return {
+        ok: false,
+        models: [],
+        error: `${name} ответил ошибкой HTTP ${resp.status}. Проверьте ключ и доступ.`,
+      };
+    }
+
+    const data = (await resp.json()) as {
+      data?: Array<{ id?: string; active?: boolean }>;
+    };
+
+    let models = (data.data ?? [])
+      .filter((m) => typeof m.id === 'string' && m.id.length > 0 && m.active !== false)
+      .map((m) => m.id as string)
+      .filter((id) => !NON_CHAT_MODEL_RE.test(id));
+
+    if (provider === 'openrouter') {
+      const freeOnly = models.filter((id) => id.endsWith(':free'));
+      if (freeOnly.length > 0) models = freeOnly;
+    }
+
+    models.sort((a, b) => {
+      const score = (id: string) =>
+        /qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
+          ? 0
+          : /gpt-oss|llama-3|gemma|mistral/i.test(id)
+            ? 1
+            : 2;
+      const diff = score(a) - score(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+
+    return { ok: true, models };
+  } catch {
+    return {
+      ok: false,
+      models: [],
+      error: `Не удалось загрузить список моделей из ${name}. Проверьте подключение.`,
+    };
+  }
+}
