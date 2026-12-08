@@ -115,8 +115,10 @@ export interface MscSettings {
   enableLocalPunctuation: boolean;
   enableGlavredFilter: boolean;
   enableHumanizerFilter: boolean;
+  enableLongSentenceHint: boolean;
   enableLayoutFix: boolean;
   tautologyMode: TautologyMode;
+  customStyleGuide: string;
   providers: {
     pollinations: PollinationsConfig;
     zai: ZaiConfig;
@@ -141,9 +143,31 @@ export interface DetectedTone {
   tip?: string;
 }
 
+export interface StructureHint {
+  ok: boolean;
+  summary: string;
+}
+
+export interface StructureIssueItem {
+  problem: string;
+  advice: string;
+}
+
+export interface StructureAnalysisResult {
+  original: string;
+  flowScore: number;
+  summary: string;
+  problems: StructureIssueItem[];
+  restructured: string;
+  providerUsed?: ProviderId;
+  fallbackNotice?: FallbackNotice;
+  error?: string;
+}
+
 export interface CheckResult {
   issues: TextIssue[];
   detectedTone?: DetectedTone;
+  structureHint?: StructureHint;
   providerUsed?: ProviderId;
   fallbackNotice?: FallbackNotice;
   cachedSentences?: number;

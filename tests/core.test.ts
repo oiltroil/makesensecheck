@@ -5,12 +5,21 @@ import type { TextIssue } from '../src/types';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
 import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
 import { hashString, LruCache } from '../src/core/lruCache';
-import { buildDeepCheckSystemPrompt, buildParaphraseSystemPrompt } from '../src/core/prompts';
+import {
+  buildDeepCheckSystemPrompt,
+  buildParaphraseSystemPrompt,
+  buildStructureSystemPrompt,
+} from '../src/core/prompts';
 import { splitIntoSentences } from '../src/core/sentenceSplitter';
 import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
 import { computeTextStatistics } from '../src/core/textStats';
 import { compareSemver } from '../src/core/updateChecker';
-import { parseCheckResponseJson, parseParaphraseJson, parseSynonymsJson } from '../src/providers/jsonParser';
+import {
+  parseCheckResponseJson,
+  parseParaphraseJson,
+  parseStructureJson,
+  parseSynonymsJson,
+} from '../src/providers/jsonParser';
 
 const DEFAULT_LOCAL_OPTS: LocalCheckOptions = {
   customDictionary: [],
@@ -22,6 +31,7 @@ const DEFAULT_LOCAL_OPTS: LocalCheckOptions = {
   enableLocalPunctuation: true,
   enableGlavredFilter: true,
   enableHumanizerFilter: true,
+  enableLongSentenceHint: true,
   enableLayoutFix: true,
   tautologyMode: 'soft',
 };
@@ -399,5 +409,66 @@ describe('8. Сравнение версий для проверки обнов�
     expect(compareSemver('1.2.0', 'v1.2.0')).toBe(0);
     expect(compareSemver('1.1.9', '1.2.0')).toBe(-1);
     expect(compareSemver('1.10.0', '1.2.0')).toBe(1);
+  });
+});
+
+describe('9. Структура текста, стиль-гайд и детектор перегруженных предложений', () => {
+  it('парсит structureHint из ответа глубокой проверки и разбор структуры parseStructureJson', () => {
+    const deep = parseCheckResponseJson(
+      JSON.stringify({
+        issues: [],
+        detectedTone: { label: 'Деловой', sentiment: 'formal' },
+        structureHint: {
+          ok: false,
+          summary: 'Мысль скачет между компенсацией и итогами проверки.',
+        },
+      })
+    );
+    expect(deep.structureHint).toEqual({
+      ok: false,
+      summary: 'Мысль скачет между компенсацией и итогами проверки.',
+    });
+
+    const parsed = parseStructureJson(`\`\`\`json
+{
+  "flowScore": 6,
+  "summary": "Нарушена хронология событий.",
+  "problems": [
+    {"problem": "Возврат к старой теме в 3-м абзаце", "advice": "Объедините факты проверки в одном блоке"}
+  ],
+  "restructured": "Первый абзац.\\n\\nВторой абзац."
+}
+\`\`\``);
+    expect(parsed.flowScore).toBe(6);
+    expect(parsed.problems).toHaveLength(1);
+    expect(parsed.restructured).toBe('Первый абзац.\n\nВторой абзац.');
+  });
+
+  it('подмешивает персональные правила пользователя в промпты проверки и структуры', () => {
+    const guide = 'Обращайся на вы с маленькой буквы и ставь вывод в начале.';
+    const deepPrompt = buildDeepCheckSystemPrompt(
+      'formal',
+      { spelling: true, punctuation: true, logic: true, style: true },
+      false,
+      'soft',
+      true,
+      guide
+    );
+    const structurePrompt = buildStructureSystemPrompt('formal', guide);
+    expect(deepPrompt).toContain(guide);
+    expect(structurePrompt).toContain(guide);
+  });
+
+  it('офлайн находит перегруженное длинное предложение и уважает флаг enableLongSentenceHint', async () => {
+    const longSentence =
+      'Когда мы получили ваше обращение, сразу подняли записи камер, проверили журналы температур, уточнили поставку у партнёров, сверили состав на кухне, но потом ещё дополнительно связались со страховой, чтобы собрать все бумаги и наконец отправить вам полный ответ без задержек.';
+    const issues = await runLocalSpellcheck(longSentence, DEFAULT_LOCAL_OPTS);
+    expect(issues.some((i) => i.id.startsWith('msc-local-long-'))).toBe(true);
+
+    const disabled = await runLocalSpellcheck(longSentence, {
+      ...DEFAULT_LOCAL_OPTS,
+      enableLongSentenceHint: false,
+    });
+    expect(disabled.some((i) => i.id.startsWith('msc-local-long-'))).toBe(false);
   });
 });

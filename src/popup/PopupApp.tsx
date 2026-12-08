@@ -17,12 +17,14 @@ import {
   Undo2,
   Download,
   X,
+  ListTree,
 } from 'lucide-react';
 import type {
   CheckResult,
   MscSettings,
   ParaphraseResult,
   ProviderId,
+  StructureAnalysisResult,
   TextIssue,
   TextTone,
   UpdateCheckResult,
@@ -73,9 +75,10 @@ export const PopupApp: React.FC = () => {
   const [sandboxPrevText, setSandboxPrevText] = useState<string | null>(null);
   const [sandboxIssues, setSandboxIssues] = useState<TextIssue[]>([]);
   const [sandboxLoading, setSandboxLoading] = useState(false);
-  const [sandboxAction, setSandboxAction] = useState<'check' | 'humanize' | null>(null);
+  const [sandboxAction, setSandboxAction] = useState<'check' | 'humanize' | 'structure' | null>(null);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [sandboxNotice, setSandboxNotice] = useState<string | null>(null);
+  const [sandboxStructure, setSandboxStructure] = useState<StructureAnalysisResult | null>(null);
   const [sandboxMeta, setSandboxMeta] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -185,6 +188,7 @@ export const PopupApp: React.FC = () => {
     setSandboxError(null);
     setSandboxNotice(null);
     setSandboxMeta(null);
+    setSandboxStructure(null);
 
     try {
       const res = await sendMsg<CheckResult>(
@@ -245,6 +249,7 @@ export const PopupApp: React.FC = () => {
     setSandboxError(null);
     setSandboxNotice(null);
     setSandboxMeta(null);
+    setSandboxStructure(null);
 
     try {
       const res = await sendMsg<ParaphraseResult>({
@@ -273,6 +278,50 @@ export const PopupApp: React.FC = () => {
       setSandboxNotice(
         res.notes ? `Humanizer: ${res.notes}` : 'Текст переписан в естественном стиле (Humanizer).'
       );
+    } catch (err) {
+      setSandboxError(
+        err instanceof Error ? err.message : 'Ошибка связи с сервисом MakeSenseCheck.'
+      );
+    } finally {
+      setSandboxLoading(false);
+      setSandboxAction(null);
+    }
+  };
+
+  const runSandboxStructure = async () => {
+    if (!sandboxText.trim()) return;
+    setSandboxLoading(true);
+    setSandboxAction('structure');
+    setSandboxError(null);
+    setSandboxNotice(null);
+    setSandboxMeta(null);
+    setSandboxStructure(null);
+
+    try {
+      const res = await sendMsg<StructureAnalysisResult>({
+        type: 'msc:analyze-structure',
+        requestId: String(Date.now()),
+        text: sandboxText,
+        tone: settings.tone,
+      });
+
+      if (res.fallbackNotice) {
+        const from = PROVIDER_META[res.fallbackNotice.fromProvider].shortName;
+        const to = PROVIDER_META[res.fallbackNotice.toProvider].shortName;
+        setSandboxNotice(
+          `${from} недоступен (${res.fallbackNotice.reason}). Использован резервный ${to}.`
+        );
+      }
+
+      if (res.error || !res.restructured.trim()) {
+        setSandboxError(res.error ?? 'Не удалось разобрать структуру текста.');
+        return;
+      }
+
+      setSandboxPrevText(sandboxText);
+      setSandboxText(res.restructured);
+      setSandboxIssues([]);
+      setSandboxStructure(res);
     } catch (err) {
       setSandboxError(
         err instanceof Error ? err.message : 'Ошибка связи с сервисом MakeSenseCheck.'
@@ -655,15 +704,57 @@ export const PopupApp: React.FC = () => {
               </button>
             </div>
 
-            <button
-              type="button"
-              disabled={sandboxLoading || !sandboxText.trim()}
-              onClick={() => runSandboxCheck('local')}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              Офлайн-проверка (0 запросов)
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={sandboxLoading || !sandboxText.trim()}
+                onClick={runSandboxStructure}
+                title="Выстроить логику и порядок мыслей во всём тексте"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-950/70"
+              >
+                {sandboxLoading && sandboxAction === 'structure' ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Разбираем...
+                  </>
+                ) : (
+                  <>
+                    <ListTree className="h-3 w-3" />
+                    Структура
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={sandboxLoading || !sandboxText.trim()}
+                onClick={() => runSandboxCheck('local')}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Офлайн (0 запросов)
+              </button>
+            </div>
           </div>
+
+          {sandboxStructure && (
+            <div className="mt-2 space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/70 p-2.5 text-[11px] text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-slate-200">
+              <div className="flex items-center justify-between font-semibold text-blue-800 dark:text-blue-300">
+                <span>Структура: {sandboxStructure.flowScore}/10</span>
+                <span className="text-[10px] font-normal opacity-80">Текст обновлён (можно отменить)</span>
+              </div>
+              <p className="leading-snug">{sandboxStructure.summary}</p>
+              {sandboxStructure.problems.length > 0 && (
+                <ul className="space-y-0.5 pl-3 list-disc text-[10.5px] opacity-90">
+                  {sandboxStructure.problems.map((p, idx) => (
+                    <li key={idx}>
+                      <strong>{p.problem}</strong>
+                      {p.advice ? ` — ${p.advice}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {sandboxNotice && (
             <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-2 text-[11px] text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300">

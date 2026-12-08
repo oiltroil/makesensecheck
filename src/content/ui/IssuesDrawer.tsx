@@ -10,10 +10,19 @@ import {
   CheckCircle2,
   Undo2,
   Gauge,
+  ListTree,
+  Wand2,
+  Loader2,
+  Copy,
+  Check,
+  AlertCircle,
 } from 'lucide-react';
 import type {
   DetectedTone,
   IssueCategory,
+  ParaphraseResult,
+  StructureAnalysisResult,
+  StructureHint,
   TextIssue,
   TextTone,
 } from '../../types';
@@ -27,6 +36,7 @@ interface IssuesDrawerProps {
   issues: TextIssue[];
   effectiveTone: TextTone;
   detectedTone?: DetectedTone;
+  structureHint?: StructureHint;
   canUndo: boolean;
   isCheckingDeep: boolean;
   onApplyOne: (issue: TextIssue, replacement: string) => void;
@@ -36,6 +46,9 @@ interface IssuesDrawerProps {
   onAddToDictionary: (word: string, issue: TextIssue) => void;
   onFocusIssue: (issue: TextIssue) => void;
   onRecheck: () => void;
+  onAnalyzeStructure: () => Promise<StructureAnalysisResult>;
+  onHumanizeFullText: () => Promise<ParaphraseResult>;
+  onReplaceFullText: (newText: string, toastMessage: string) => void;
   onClose: () => void;
 }
 
@@ -45,6 +58,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   issues,
   effectiveTone,
   detectedTone,
+  structureHint,
   canUndo,
   isCheckingDeep,
   onApplyOne,
@@ -54,9 +68,56 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   onAddToDictionary,
   onFocusIssue,
   onRecheck,
+  onAnalyzeStructure,
+  onHumanizeFullText,
+  onReplaceFullText,
   onClose,
 }) => {
   const [filter, setFilter] = useState<IssueCategory | 'all'>('all');
+  const [wholeMode, setWholeMode] = useState<'none' | 'structure' | 'humanize'>('none');
+  const [wholeLoading, setWholeLoading] = useState(false);
+  const [wholeError, setWholeError] = useState<string | null>(null);
+  const [structureResult, setStructureResult] = useState<StructureAnalysisResult | null>(null);
+  const [humanizeResult, setHumanizeResult] = useState<ParaphraseResult | null>(null);
+  const [copiedWhole, setCopiedWhole] = useState(false);
+
+  const handleRunStructure = async () => {
+    setWholeMode('structure');
+    setWholeLoading(true);
+    setWholeError(null);
+    setStructureResult(null);
+    const res = await onAnalyzeStructure();
+    setWholeLoading(false);
+    if (res.error || !res.restructured.trim()) {
+      setWholeError(res.error ?? 'Не удалось разобрать структуру текста.');
+      return;
+    }
+    setStructureResult(res);
+  };
+
+  const handleRunHumanizeAll = async () => {
+    setWholeMode('humanize');
+    setWholeLoading(true);
+    setWholeError(null);
+    setHumanizeResult(null);
+    const res = await onHumanizeFullText();
+    setWholeLoading(false);
+    if (res.error || !res.rewritten.trim()) {
+      setWholeError(res.error ?? 'Не удалось переписать текст.');
+      return;
+    }
+    setHumanizeResult(res);
+  };
+
+  const handleCopyWhole = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedWhole(true);
+      setTimeout(() => setCopiedWhole(false), 1500);
+    } catch {
+      // Ignore clipboard restriction
+    }
+  };
 
   const counts = useMemo(() => {
     const map: Record<IssueCategory, number> = {
@@ -193,6 +254,224 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
       {detectedTone?.tip && (
         <div className="border-b border-amber-200/70 bg-amber-50/90 px-[14px] py-[7px] text-[12.5px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
           Тон звучит как «{detectedTone.label}»: {detectedTone.tip}
+        </div>
+      )}
+
+      {/* Optional macro-structure flow hint from deep check */}
+      {structureHint && !structureHint.ok && structureHint.summary && wholeMode !== 'structure' && (
+        <div className="flex items-center justify-between gap-[8px] border-b border-blue-200/70 bg-blue-50/90 px-[14px] py-[8px] text-[12.5px] text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-200">
+          <span className="leading-[1.35]">
+            <strong>Логика текста:</strong> {structureHint.summary}
+          </span>
+          <button
+            type="button"
+            disabled={wholeLoading}
+            onClick={handleRunStructure}
+            className="shrink-0 rounded-[8px] bg-blue-600 px-[9px] py-[4px] text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            Выстроить
+          </button>
+        </div>
+      )}
+
+      {/* Whole-text tools: Macro-structure & Full-text Humanizer */}
+      {stats.words >= 8 && (
+        <div className="flex items-center gap-[8px] border-b border-slate-200/70 bg-slate-50/70 px-[14px] py-[8px] dark:border-slate-800 dark:bg-slate-800/40">
+          <button
+            type="button"
+            disabled={wholeLoading}
+            onClick={handleRunStructure}
+            title="Проверить порядок мыслей, связность абзацев и пересобрать логику всего текста"
+            className={`inline-flex flex-1 items-center justify-center gap-[6px] rounded-[9px] border px-[10px] py-[6px] text-[12.5px] font-semibold transition-colors disabled:opacity-50 ${
+              wholeMode === 'structure'
+                ? 'border-blue-500 bg-blue-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500'
+            }`}
+          >
+            <ListTree className="h-[14px] w-[14px]" />
+            Структура текста
+          </button>
+          <button
+            type="button"
+            disabled={wholeLoading}
+            onClick={handleRunHumanizeAll}
+            title="Убрать ИИ-шаблоны и канцелярит во всём тексте сразу (с отменой в 1 клик)"
+            className={`inline-flex flex-1 items-center justify-center gap-[6px] rounded-[9px] border px-[10px] py-[6px] text-[12.5px] font-semibold transition-colors disabled:opacity-50 ${
+              wholeMode === 'humanize'
+                ? 'border-violet-500 bg-violet-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-violet-400 hover:text-violet-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-violet-500'
+            }`}
+          >
+            <Wand2 className="h-[14px] w-[14px]" />
+            Очеловечить всё
+          </button>
+        </div>
+      )}
+
+      {/* Whole-text analysis / preview panel */}
+      {wholeMode !== 'none' && (
+        <div className="border-b border-slate-200/80 bg-white px-[14px] py-[12px] dark:border-slate-800 dark:bg-slate-900/95">
+          <div className="mb-[8px] flex items-center justify-between gap-[8px]">
+            <span className="flex items-center gap-[6px] text-[13px] font-bold text-slate-900 dark:text-white">
+              {wholeMode === 'structure' ? (
+                <>
+                  <ListTree className="h-[15px] w-[15px] text-blue-500" />
+                  Структура и связность
+                  {structureResult && (
+                    <span
+                      className={`rounded-full px-[7px] py-[1px] text-[11.5px] font-semibold ${
+                        structureResult.flowScore >= 8
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : structureResult.flowScore >= 5
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                      }`}
+                    >
+                      {structureResult.flowScore}/10
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Wand2 className="h-[15px] w-[15px] text-violet-500" />
+                  Очеловечить весь текст
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setWholeMode('none');
+                setWholeError(null);
+              }}
+              className="rounded-[6px] px-[6px] py-[2px] text-[12px] font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            >
+              Скрыть
+            </button>
+          </div>
+
+          {wholeLoading && (
+            <div className="flex items-center gap-[8px] rounded-[10px] bg-slate-100 px-[12px] py-[10px] text-[13px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <Loader2 className="h-[15px] w-[15px] animate-spin text-blue-500" />
+              {wholeMode === 'structure'
+                ? 'Анализируем логику и порядок мыслей...'
+                : 'Переписываем текст в живом стиле...'}
+            </div>
+          )}
+
+          {wholeError && !wholeLoading && (
+            <div className="flex items-start gap-[8px] rounded-[10px] border border-red-200 bg-red-50 px-[10px] py-[8px] text-[12.5px] text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
+              <AlertCircle className="mt-[2px] h-[14px] w-[14px] shrink-0" />
+              <span>{wholeError}</span>
+            </div>
+          )}
+
+          {wholeMode === 'structure' && structureResult && !wholeLoading && (
+            <div className="space-y-[8px]">
+              <p className="text-[12.5px] leading-[1.4] text-slate-600 dark:text-slate-300">
+                {structureResult.summary}
+              </p>
+
+              {structureResult.problems.length > 0 && (
+                <ul className="space-y-[4px] rounded-[10px] border border-slate-200/80 bg-slate-50 px-[10px] py-[8px] text-[12px] leading-[1.4] text-slate-700 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-200">
+                  {structureResult.problems.map((p, idx) => (
+                    <li key={idx}>
+                      <span className="font-semibold text-blue-700 dark:text-blue-300">
+                        {idx + 1}. {p.problem}
+                      </span>
+                      {p.advice ? ` — ${p.advice}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="max-h-[140px] overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-blue-200/80 bg-blue-50/50 p-[10px] text-[13px] leading-[1.45] text-slate-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-slate-100">
+                {structureResult.restructured}
+              </div>
+
+              <div className="flex items-center justify-end gap-[6px]">
+                <button
+                  type="button"
+                  onClick={() => handleCopyWhole(structureResult.restructured)}
+                  className="inline-flex items-center gap-[5px] rounded-[8px] border border-slate-200 px-[10px] py-[5px] text-[12.5px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {copiedWhole ? (
+                    <>
+                      <Check className="h-[13px] w-[13px] text-emerald-500" />
+                      Скопировано
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-[13px] w-[13px]" />
+                      Копировать
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReplaceFullText(
+                      structureResult.restructured,
+                      'Логическая структура текста обновлена.'
+                    );
+                    setWholeMode('none');
+                  }}
+                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-blue-600 px-[12px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-blue-700"
+                >
+                  <Check className="h-[13px] w-[13px]" />
+                  Применить структуру
+                </button>
+              </div>
+            </div>
+          )}
+
+          {wholeMode === 'humanize' && humanizeResult && !wholeLoading && (
+            <div className="space-y-[8px]">
+              {humanizeResult.notes && (
+                <p className="text-[12.5px] leading-[1.4] text-slate-600 dark:text-slate-300">
+                  {humanizeResult.notes}
+                </p>
+              )}
+
+              <div className="max-h-[150px] overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-violet-200/80 bg-violet-50/50 p-[10px] text-[13px] leading-[1.45] text-slate-800 dark:border-violet-800/60 dark:bg-violet-950/30 dark:text-slate-100">
+                {humanizeResult.rewritten}
+              </div>
+
+              <div className="flex items-center justify-end gap-[6px]">
+                <button
+                  type="button"
+                  onClick={() => handleCopyWhole(humanizeResult.rewritten)}
+                  className="inline-flex items-center gap-[5px] rounded-[8px] border border-slate-200 px-[10px] py-[5px] text-[12.5px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {copiedWhole ? (
+                    <>
+                      <Check className="h-[13px] w-[13px] text-emerald-500" />
+                      Скопировано
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-[13px] w-[13px]" />
+                      Копировать
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReplaceFullText(
+                      humanizeResult.rewritten,
+                      'Текст переписан в живом стиле (Humanizer).'
+                    );
+                    setWholeMode('none');
+                  }}
+                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-violet-600 px-[12px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-violet-700"
+                >
+                  <Check className="h-[13px] w-[13px]" />
+                  Применить
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

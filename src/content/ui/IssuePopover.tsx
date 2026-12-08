@@ -10,7 +10,7 @@ import {
   ChevronRight,
   Loader2,
 } from 'lucide-react';
-import type { SynonymsResult, TextIssue } from '../../types';
+import type { ParaphraseResult, SynonymsResult, TextIssue } from '../../types';
 import { CATEGORY_META } from '../../core/constants';
 
 interface IssuePopoverProps {
@@ -23,6 +23,7 @@ interface IssuePopoverProps {
   onIgnoreWordRepeats: (issue: TextIssue) => void;
   onAddToDictionary: (word: string, issue: TextIssue) => void;
   onFetchSynonymsForIssue: (issue: TextIssue) => Promise<SynonymsResult>;
+  onSimplifyIssue: (issue: TextIssue) => Promise<ParaphraseResult>;
   onNavigate: (delta: -1 | 1) => void;
   onClose: () => void;
   onMouseEnter: () => void;
@@ -39,6 +40,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
   onIgnoreWordRepeats,
   onAddToDictionary,
   onFetchSynonymsForIssue,
+  onSimplifyIssue,
   onNavigate,
   onClose,
   onMouseEnter,
@@ -72,6 +74,18 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
       return;
     }
     setFetchedSyns(list);
+  };
+
+  const handleSimplifySentence = async () => {
+    setLoadingSyns(true);
+    setSynsError(null);
+    const res = await onSimplifyIssue(issue);
+    setLoadingSyns(false);
+    if (res.error || !res.rewritten.trim()) {
+      setSynsError(res.error ?? 'Не удалось упростить предложение.');
+      return;
+    }
+    setFetchedSyns([res.rewritten.trim()]);
   };
   const meta = CATEGORY_META[issue.category];
   const cardWidth = 390;
@@ -230,6 +244,36 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 )}
               </button>
             ))}
+          </div>
+        )}
+
+        {/* On-demand AI simplify button for offline long-sentence hints */}
+        {effectiveReplacements.length === 0 && issue.id.startsWith('msc-local-long-') && (
+          <div className="mb-[14px]">
+            <button
+              type="button"
+              disabled={loadingSyns}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleSimplifySentence}
+              className="inline-flex items-center gap-[6px] rounded-[10px] bg-blue-600 px-[12px] py-[7px] text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-60"
+            >
+              {loadingSyns ? (
+                <>
+                  <Loader2 className="h-[14px] w-[14px] animate-spin" />
+                  Разбиваем предложение...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-[14px] w-[14px]" />
+                  Разбить и упростить (ИИ)
+                </>
+              )}
+            </button>
+            {synsError && (
+              <p className="mt-[6px] text-[12.5px] text-amber-600 dark:text-amber-400">
+                {synsError}
+              </p>
+            )}
           </div>
         )}
 

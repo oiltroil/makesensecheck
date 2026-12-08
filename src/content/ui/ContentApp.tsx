@@ -8,6 +8,8 @@ import type {
   ParaphraseResult,
   ParaphraseStyle,
   ProviderId,
+  StructureAnalysisResult,
+  StructureHint,
   SynonymsResult,
   TextIssue,
 } from '../../types';
@@ -114,6 +116,7 @@ export const ContentApp: React.FC = () => {
   const [issues, setIssues] = useState<TextIssue[]>([]);
   const [issueRects, setIssueRects] = useState<IssueRect[]>([]);
   const [detectedTone, setDetectedTone] = useState<DetectedTone | undefined>(undefined);
+  const [structureHint, setStructureHint] = useState<StructureHint | undefined>(undefined);
   const [canUndo, setCanUndo] = useState(false);
 
   const [isCheckingLocal, setIsCheckingLocal] = useState(false);
@@ -328,6 +331,7 @@ export const ContentApp: React.FC = () => {
     setIssues([]);
     setIssueRects([]);
     setDetectedTone(undefined);
+    setStructureHint(undefined);
     setCanUndo(false);
     setActivePopover(null);
     setIsDrawerOpen(false);
@@ -383,6 +387,7 @@ export const ContentApp: React.FC = () => {
       if (!text.trim()) {
         setIssues([]);
         setDetectedTone(undefined);
+        setStructureHint(undefined);
         setIsCheckingLocal(false);
         return;
       }
@@ -437,6 +442,7 @@ export const ContentApp: React.FC = () => {
       if (text.trim().length < 3) {
         setIssues([]);
         setDetectedTone(undefined);
+        setStructureHint(undefined);
         setHasDeepCheckedCurrent(true);
         setLastError(null);
         return;
@@ -479,6 +485,7 @@ export const ContentApp: React.FC = () => {
         if (getFieldText(el) === text) {
           setIssues(filterIgnored(el, res.issues ?? []));
           setDetectedTone(res.detectedTone);
+          setStructureHint(res.structureHint);
           setHasDeepCheckedCurrent(!res.error);
         }
       } catch (err) {
@@ -810,6 +817,7 @@ export const ContentApp: React.FC = () => {
       setIssues([]);
       setIssueRects([]);
       setDetectedTone(undefined);
+      setStructureHint(undefined);
       setCanUndo((undoStackByFieldRef.current.get(el)?.length ?? 0) > 0);
       setActivePopover(null);
       setIsDrawerOpen(false);
@@ -1177,6 +1185,84 @@ export const ContentApp: React.FC = () => {
     [showFallbackNotice]
   );
 
+  const handleSimplifyIssue = useCallback(
+    async (issue: TextIssue): Promise<ParaphraseResult> => {
+      const el = activeFieldRef.current;
+      const fullContext = el ? getFieldText(el) : undefined;
+      const res = await sendRuntimeMessage<ParaphraseResult>({
+        type: 'msc:paraphrase',
+        requestId: String(++requestSeqRef.current),
+        text: issue.originalFragment,
+        style: 'clearer',
+        fullContext,
+      });
+      if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+      if (res.rewritten.trim()) {
+        const rep = res.rewritten.trim();
+        setIssues((prev) =>
+          prev.map((i) => (i.id === issue.id ? { ...i, replacements: [rep] } : i))
+        );
+      }
+      return res;
+    },
+    [showFallbackNotice]
+  );
+
+  const handleAnalyzeStructure = useCallback(async (): Promise<StructureAnalysisResult> => {
+    const el = activeFieldRef.current;
+    const text = el ? getFieldText(el) : '';
+    const toneForSite = resolveEffectiveTone(
+      settingsRef.current,
+      window.location.hostname
+    );
+    const res = await sendRuntimeMessage<StructureAnalysisResult>({
+      type: 'msc:analyze-structure',
+      requestId: String(++requestSeqRef.current),
+      text,
+      tone: toneForSite,
+    });
+    if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+    return res;
+  }, [showFallbackNotice]);
+
+  const handleHumanizeFullText = useCallback(async (): Promise<ParaphraseResult> => {
+    const el = activeFieldRef.current;
+    const text = el ? getFieldText(el) : '';
+    const res = await sendRuntimeMessage<ParaphraseResult>({
+      type: 'msc:paraphrase',
+      requestId: String(++requestSeqRef.current),
+      text,
+      style: 'humanize',
+    });
+    if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+    return res;
+  }, [showFallbackNotice]);
+
+  const handleReplaceFullText = useCallback(
+    (newText: string, toastMessage: string) => {
+      const el = activeFieldRef.current;
+      if (!el || !el.isConnected) return;
+      pushUndoSnapshot(el);
+      markExtensionEdit(el);
+      const ok = restoreFieldTextSnapshot(el, newText);
+      if (!ok) return;
+      setActivePopover(null);
+      setIssues([]);
+      setStructureHint(undefined);
+      showToast('success', toastMessage, 6000, {
+        label: 'Отменить',
+        onClick: handleUndo,
+      });
+      scheduleGeometryRefresh();
+      window.setTimeout(() => {
+        if (activeFieldRef.current === el) {
+          runLocalCheck(el, false);
+        }
+      }, 180);
+    },
+    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+  );
+
   const handleRequestSynonyms = useCallback(
     async (word: string): Promise<SynonymsResult> => {
       const el = activeFieldRef.current;
@@ -1312,6 +1398,7 @@ export const ContentApp: React.FC = () => {
               issues={issues}
               effectiveTone={effectiveTone}
               detectedTone={detectedTone}
+              structureHint={structureHint}
               canUndo={canUndo}
               isCheckingDeep={isCheckingDeep}
               onApplyOne={handleApplyReplacement}
@@ -1324,6 +1411,9 @@ export const ContentApp: React.FC = () => {
                 openPopoverForIssue(iss);
               }}
               onRecheck={() => runDeepCheck(activeField, true)}
+              onAnalyzeStructure={handleAnalyzeStructure}
+              onHumanizeFullText={handleHumanizeFullText}
+              onReplaceFullText={handleReplaceFullText}
               onClose={() => setIsDrawerOpen(false)}
             />
           )}
@@ -1339,6 +1429,7 @@ export const ContentApp: React.FC = () => {
               onIgnoreWordRepeats={handleIgnoreWordRepeats}
               onAddToDictionary={handleAddToDictionary}
               onFetchSynonymsForIssue={handleFetchSynonymsForIssue}
+              onSimplifyIssue={handleSimplifyIssue}
               onNavigate={handleNavigateIssue}
               onClose={() => setActivePopover(null)}
               onMouseEnter={() => {

@@ -6,6 +6,8 @@ import type {
   ParaphraseResult,
   ProviderId,
   RawLlmIssue,
+  StructureAnalysisResult,
+  StructureHint,
   SynonymsResult,
   TextIssue,
   TextTone,
@@ -19,10 +21,13 @@ import {
   buildDeepCheckUserPrompt,
   buildParaphraseSystemPrompt,
   buildParaphraseUserPrompt,
+  buildStructureSystemPrompt,
+  buildStructureUserPrompt,
   buildSynonymsSystemPrompt,
   buildSynonymsUserPrompt,
   GEMINI_CHECK_SCHEMA,
   GEMINI_PARAPHRASE_SCHEMA,
+  GEMINI_STRUCTURE_SCHEMA,
   GEMINI_SYNONYMS_SCHEMA,
 } from '../core/prompts';
 import { splitIntoSentences } from '../core/sentenceSplitter';
@@ -38,6 +43,7 @@ import { checkForExtensionUpdate, dismissUpdateVersion } from '../core/updateChe
 import {
   parseCheckResponseJson,
   parseParaphraseJson,
+  parseStructureJson,
   parseSynonymsJson,
 } from '../providers/jsonParser';
 import { fetchGeminiModels } from '../providers/geminiProvider';
@@ -68,6 +74,12 @@ const toneLruCache = new SessionLruCache<DetectedTone>(
   30 * 60 * 1000,
   100
 );
+const structureHintLruCache = new SessionLruCache<StructureHint>(
+  'msc_cache_structure_hints',
+  150,
+  30 * 60 * 1000,
+  100
+);
 
 // Active AbortControllers per tab+field so outdated requests are canceled immediately
 const activeFieldControllers = new Map<string, AbortController>();
@@ -92,7 +104,10 @@ function buildSentenceCacheKey(
     (settings.enableHumanizerFilter ?? true) ? 'h' : 'x',
     settings.tautologyMode ?? 'soft',
   ].join('');
-  return `${sentenceHash}|${tone}|${cats}|${buildProviderModelKey(settings)}`;
+  const guideHash = settings.customStyleGuide?.trim()
+    ? hashString(settings.customStyleGuide.trim())
+    : '0';
+  return `${sentenceHash}|${tone}|${cats}|${guideHash}|${buildProviderModelKey(settings)}`;
 }
 
 function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
@@ -183,6 +198,7 @@ function buildLocalCheckOptions(settings: MscSettings, customDictionary: string[
     enableLocalPunctuation: settings.enableLocalPunctuation,
     enableGlavredFilter: settings.enableGlavredFilter ?? true,
     enableHumanizerFilter: settings.enableHumanizerFilter ?? true,
+    enableLongSentenceHint: settings.enableLongSentenceHint ?? true,
     enableLayoutFix: settings.enableLayoutFix ?? true,
     tautologyMode: settings.tautologyMode ?? 'soft',
   };
@@ -194,6 +210,7 @@ async function handleLocalCheck(text: string): Promise<CheckResult> {
     await Promise.all([
       sentenceLruCache.ensureHydrated(),
       toneLruCache.ensureHydrated(),
+      structureHintLruCache.ensureHydrated(),
     ]);
     const [settings, customDictionary] = await Promise.all([
       getSettings(),
@@ -236,6 +253,7 @@ async function handleDeepCheck(
     await Promise.all([
       sentenceLruCache.ensureHydrated(),
       toneLruCache.ensureHydrated(),
+      structureHintLruCache.ensureHydrated(),
     ]);
     const [settings, customDictionary] = await Promise.all([
       getSettings(),
@@ -317,9 +335,15 @@ async function handleDeepCheck(
       }
     }
 
-    const textToneCacheKey = `${hashString(trimmed)}|${tone}|${buildProviderModelKey(settings)}`;
+    const guideHash = settings.customStyleGuide?.trim()
+      ? hashString(settings.customStyleGuide.trim())
+      : '0';
+    const textToneCacheKey = `${hashString(trimmed)}|${tone}|${guideHash}|${buildProviderModelKey(settings)}`;
     let detectedTone: DetectedTone | undefined = !forceRefresh
       ? toneLruCache.get(textToneCacheKey)
+      : undefined;
+    let structureHint: StructureHint | undefined = !forceRefresh
+      ? structureHintLruCache.get(textToneCacheKey)
       : undefined;
 
     let freshLlmIssues: TextIssue[] = [];
@@ -349,7 +373,8 @@ async function handleDeepCheck(
         settings.categories,
         settings.enableYoification,
         tautologyMode,
-        settings.enableHumanizerFilter ?? true
+        settings.enableHumanizerFilter ?? true,
+        settings.customStyleGuide ?? ''
       );
       const userPrompt = buildDeepCheckUserPrompt(
         dirtySentences.map((s) => ({ id: s.index + 1, text: s.text })),
@@ -374,6 +399,10 @@ async function handleDeepCheck(
       if (parsedCheck.detectedTone) {
         detectedTone = parsedCheck.detectedTone;
         toneLruCache.set(textToneCacheKey, detectedTone);
+      }
+      if (parsedCheck.structureHint) {
+        structureHint = parsedCheck.structureHint;
+        structureHintLruCache.set(textToneCacheKey, structureHint);
       }
 
       // Anchor issues to the dirty sentence spans and populate per-sentence LRU cache
@@ -450,6 +479,7 @@ async function handleDeepCheck(
     return {
       issues: merged,
       detectedTone,
+      structureHint,
       providerUsed,
       fallbackNotice,
       cachedSentences: cachedCount,
@@ -542,11 +572,11 @@ async function handleParaphrase(
   try {
     const settings = await getSettings();
     const managed = await executeWithFallback(settings, {
-      systemPrompt: buildParaphraseSystemPrompt(style),
+      systemPrompt: buildParaphraseSystemPrompt(style, settings.customStyleGuide ?? ''),
       userPrompt: buildParaphraseUserPrompt(text, fullContext),
       geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
       temperature: style === 'humanize' ? 0.3 : 0.35,
-      maxTokens: style === 'humanize' ? 1800 : 1200,
+      maxTokens: style === 'humanize' ? 2400 : 1400,
     });
     const parsed = parseParaphraseJson(managed.rawText);
     return {
@@ -563,6 +593,42 @@ async function handleParaphrase(
       rewritten: '',
       style,
       error: err instanceof Error ? err.message : 'Не удалось перефразировать фрагмент.',
+    };
+  }
+}
+
+async function handleAnalyzeStructure(
+  text: string,
+  toneOverride?: TextTone
+): Promise<StructureAnalysisResult> {
+  try {
+    const settings = await getSettings();
+    const tone = toneOverride ?? settings.tone;
+    const managed = await executeWithFallback(settings, {
+      systemPrompt: buildStructureSystemPrompt(tone, settings.customStyleGuide ?? ''),
+      userPrompt: buildStructureUserPrompt(text),
+      geminiSchema: GEMINI_STRUCTURE_SCHEMA,
+      temperature: 0.22,
+      maxTokens: 3200,
+    });
+    const parsed = parseStructureJson(managed.rawText);
+    return {
+      original: text,
+      flowScore: parsed.flowScore,
+      summary: parsed.summary,
+      problems: parsed.problems,
+      restructured: parsed.restructured,
+      providerUsed: managed.providerUsed,
+      fallbackNotice: managed.fallbackNotice,
+    };
+  } catch (err) {
+    return {
+      original: text,
+      flowScore: 0,
+      summary: '',
+      problems: [],
+      restructured: '',
+      error: err instanceof Error ? err.message : 'Не удалось проанализировать структуру текста.',
     };
   }
 }
@@ -600,6 +666,9 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
       case 'msc:paraphrase':
         return handleParaphrase(rawMsg.text, rawMsg.style, rawMsg.fullContext);
 
+      case 'msc:analyze-structure':
+        return handleAnalyzeStructure(rawMsg.text, rawMsg.tone);
+
       case 'msc:test-provider': {
         const settings = await getSettings();
         return testProviderConnection(rawMsg.provider, settings, rawMsg.overrideConfig);
@@ -623,6 +692,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         sentenceLruCache.clear();
         synonymsLruCache.clear();
         toneLruCache.clear();
+        structureHintLruCache.clear();
         return { ok: true };
 
       case 'msc:open-options':

@@ -3,6 +3,7 @@ import type { TautologyMode, TextIssue } from '../types';
 import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck } from './layoutDetector';
+import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
 import { UNAMBIGUOUS_YO_MAP } from './yoDictionary';
@@ -373,6 +374,7 @@ export interface LocalCheckOptions {
   enableLocalPunctuation: boolean;
   enableGlavredFilter: boolean;
   enableHumanizerFilter?: boolean;
+  enableLongSentenceHint?: boolean;
   enableLayoutFix: boolean;
   tautologyMode: TautologyMode;
 }
@@ -750,6 +752,40 @@ export async function runLocalSpellcheck(
       );
       if (!overlapsExisting) {
         issues.push(taut);
+      }
+    }
+  }
+
+  // --- PART E: Offline Overloaded / Long Sentence Hint (0 ms, 0 API tokens) ---
+  if (options.enableStyle && (options.enableLongSentenceHint ?? true) && hasCyrillic) {
+    const sentences = splitIntoSentences(text);
+    for (const s of sentences) {
+      if (s.text.includes('\n')) continue;
+      if (/^(?:[-•*–—]|\d+[.)])\s/.test(s.text)) continue;
+      if (isMasked(s.startOffset, s.endOffset)) continue;
+
+      const words = s.text.match(/[А-Яа-яЁёA-Za-z]+(?:-[А-Яа-яЁёA-Za-z]+)*/g) ?? [];
+      const wordCount = words.length;
+      if (wordCount < 26) continue;
+
+      const pauseMarks = (s.text.match(/[,;—]/g) ?? []).length;
+      if (wordCount >= 32 || (wordCount >= 26 && pauseMarks >= 4)) {
+        const overlapsExisting = issues.some(
+          (ex) => s.startOffset < ex.endOffset && ex.startOffset < s.endOffset
+        );
+        if (!overlapsExisting) {
+          issues.push({
+            id: `msc-local-long-${s.startOffset}`,
+            category: 'style',
+            originalFragment: s.text,
+            contextSnippet: s.text.slice(0, 90),
+            replacements: [],
+            explanation: `Перегруженное предложение (${wordCount} сл., знаков пауз: ${pauseMarks}). Разбейте его на 2 коротких, чтобы мысль читалась легче и не терялась логика.`,
+            startOffset: s.startOffset,
+            endOffset: s.endOffset,
+            source: 'local',
+          });
+        }
       }
     }
   }

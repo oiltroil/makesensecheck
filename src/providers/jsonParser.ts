@@ -1,4 +1,10 @@
-import type { DetectedTone, IssueCategory, RawLlmIssue } from '../types';
+import type {
+  DetectedTone,
+  IssueCategory,
+  RawLlmIssue,
+  StructureHint,
+  StructureIssueItem,
+} from '../types';
 
 const VALID_CATEGORIES = new Set<IssueCategory>([
   'spelling',
@@ -63,6 +69,7 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
 export function parseCheckResponseJson(rawText: string): {
   issues: RawLlmIssue[];
   detectedTone?: DetectedTone;
+  structureHint?: StructureHint;
 } {
   const obj = extractJsonObject(rawText);
   const rawList = Array.isArray(obj.issues) ? obj.issues : [];
@@ -128,7 +135,19 @@ export function parseCheckResponseJson(rawText: string): {
     }
   }
 
-  return { issues: results, detectedTone };
+  let structureHint: StructureHint | undefined;
+  if (obj.structureHint && typeof obj.structureHint === 'object') {
+    const s = obj.structureHint as Record<string, unknown>;
+    const ok = typeof s.ok === 'boolean' ? s.ok : true;
+    const summary = typeof s.summary === 'string' ? s.summary.trim() : '';
+    if (!ok && summary) {
+      structureHint = { ok: false, summary };
+    } else if (ok) {
+      structureHint = { ok: true, summary };
+    }
+  }
+
+  return { issues: results, detectedTone, structureHint };
 }
 
 export function parseIssuesJson(rawText: string): RawLlmIssue[] {
@@ -180,4 +199,43 @@ export function parseParaphraseJson(rawText: string): {
   }
   const notes = typeof obj.notes === 'string' && obj.notes.trim() ? obj.notes.trim() : undefined;
   return { rewritten, notes };
+}
+
+export function parseStructureJson(rawText: string): {
+  flowScore: number;
+  summary: string;
+  problems: StructureIssueItem[];
+  restructured: string;
+} {
+  const obj = extractJsonObject(rawText);
+  const restructured =
+    typeof obj.restructured === 'string' ? obj.restructured.trim() : '';
+  if (!restructured) {
+    throw new Error('Модель не вернула пересобранный вариант текста.');
+  }
+  const rawScore = typeof obj.flowScore === 'number' ? obj.flowScore : Number(obj.flowScore);
+  const flowScore = Number.isFinite(rawScore)
+    ? Math.max(1, Math.min(10, Math.round(rawScore)))
+    : 7;
+  const summary =
+    typeof obj.summary === 'string' && obj.summary.trim()
+      ? obj.summary.trim()
+      : 'Предложен более последовательный порядок мыслей.';
+  const rawProblems = Array.isArray(obj.problems) ? obj.problems : [];
+  const problems: StructureIssueItem[] = [];
+  for (const item of rawProblems) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const problem = typeof rec.problem === 'string' ? rec.problem.trim() : '';
+    const advice = typeof rec.advice === 'string' ? rec.advice.trim() : '';
+    if (problem) {
+      problems.push({ problem, advice });
+    }
+  }
+  return {
+    flowScore,
+    summary,
+    problems: problems.slice(0, 5),
+    restructured,
+  };
 }

@@ -113,6 +113,10 @@ export const OptionsApp: React.FC = () => {
   const [loadingZaiModels, setLoadingZaiModels] = useState(false);
   const [zaiModelsErr, setZaiModelsErr] = useState<string | null>(null);
 
+  const [customModels, setCustomModels] = useState<string[]>([]);
+  const [loadingCustomModels, setLoadingCustomModels] = useState(false);
+  const [customModelsErr, setCustomModelsErr] = useState<string | null>(null);
+
   const [newWord, setNewWord] = useState('');
   const [newDomain, setNewDomain] = useState('');
   const [cacheCleared, setCacheCleared] = useState(false);
@@ -441,6 +445,46 @@ export const OptionsApp: React.FC = () => {
     }
   };
 
+  const handleFetchCustomModels = async () => {
+    const baseUrl = settings.providers.custom.baseUrl.trim();
+    if (!baseUrl) {
+      setCustomModelsErr('Сначала укажите Base URL.');
+      return;
+    }
+    setLoadingCustomModels(true);
+    setCustomModelsErr(null);
+    try {
+      try {
+        const parsed = new URL(baseUrl);
+        await chrome.permissions
+          .request({ origins: [`${parsed.origin}/*`] })
+          .catch(() => false);
+      } catch {
+        // Invalid URL will be handled by fetch
+      }
+      const res = await sendMsg<OllamaModelsResult>({
+        type: 'msc:openai-models',
+        provider: 'custom',
+        baseUrl,
+        apiKey: settings.providers.custom.apiKey,
+      });
+      if (res.ok && res.models.length > 0) {
+        setCustomModels(res.models);
+        if (!res.models.includes(settings.providers.custom.model)) {
+          updateProviderField('custom', 'model', res.models[0]);
+        }
+      } else {
+        setCustomModelsErr(res.error ?? 'Не удалось загрузить список моделей с указанного сервера.');
+      }
+    } catch (err) {
+      setCustomModelsErr(
+        err instanceof Error ? err.message : 'Ошибка запроса списка моделей.'
+      );
+    } finally {
+      setLoadingCustomModels(false);
+    }
+  };
+
   const handleAddWord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWord.trim()) return;
@@ -485,6 +529,7 @@ export const OptionsApp: React.FC = () => {
       customDictionary: dictionary,
       disabledDomains,
       siteTones: settings.siteTones,
+      customStyleGuide: settings.customStyleGuide ?? '',
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -512,6 +557,7 @@ export const OptionsApp: React.FC = () => {
         customDictionary?: unknown;
         disabledDomains?: unknown;
         siteTones?: unknown;
+        customStyleGuide?: unknown;
       };
 
       const importedWords = Array.isArray(parsed.customDictionary)
@@ -539,15 +585,25 @@ export const OptionsApp: React.FC = () => {
       setDictionary(mergedDict);
       setDisabledDomains(mergedDomains);
 
+      let nextSettings = settings;
+      let settingsChanged = false;
       if (parsed.siteTones && typeof parsed.siteTones === 'object' && !Array.isArray(parsed.siteTones)) {
         const validTones = new Set(Object.keys(TONE_LABELS));
-        const nextSiteTones = { ...settings.siteTones };
+        const nextSiteTones = { ...nextSettings.siteTones };
         for (const [host, tone] of Object.entries(parsed.siteTones as Record<string, unknown>)) {
           if (typeof tone === 'string' && validTones.has(tone)) {
             nextSiteTones[host.toLowerCase().replace(/^www\./, '')] = tone as TextTone;
           }
         }
-        await persist({ ...settings, siteTones: nextSiteTones });
+        nextSettings = { ...nextSettings, siteTones: nextSiteTones };
+        settingsChanged = true;
+      }
+      if (typeof parsed.customStyleGuide === 'string') {
+        nextSettings = { ...nextSettings, customStyleGuide: parsed.customStyleGuide.slice(0, 1200) };
+        settingsChanged = true;
+      }
+      if (settingsChanged) {
+        await persist(nextSettings);
       }
 
       setImportStatus({
@@ -1945,56 +2001,143 @@ export const OptionsApp: React.FC = () => {
                   {selectedProviderTab === 'custom' && (
                     <div className="space-y-3.5">
                       <div>
-                        <label className="mb-1 block text-xs font-semibold">
-                          Base URL (OpenAI-совместимый Endpoint)
-                        </label>
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-semibold">
+                            Base URL (OpenAI-совместимый Endpoint)
+                          </label>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(
+                              [
+                                { label: 'Klinch', url: 'https://klinch.cloud/v1', model: 'deepseek-v4-pro' },
+                                { label: 'VseGPT', url: 'https://api.vsegpt.ru/v1', model: 'openai/gpt-4.1-mini' },
+                                { label: 'ProxyAPI', url: 'https://api.proxyapi.ru/openrouter/v1', model: 'openai/gpt-4.1-mini' },
+                                { label: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+                                { label: 'LM Studio', url: 'http://localhost:1234/v1', model: 'local-model' },
+                              ] as const
+                            ).map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setCustomModels([]);
+                                  setCustomModelsErr(null);
+                                  persist({
+                                    ...settings,
+                                    providers: {
+                                      ...settings.providers,
+                                      custom: {
+                                        ...settings.providers.custom,
+                                        baseUrl: preset.url,
+                                        model: preset.model,
+                                      },
+                                    },
+                                  });
+                                }}
+                                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-500"
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                         <input
                           type="text"
                           value={settings.providers.custom.baseUrl}
                           onChange={(e) =>
                             updateProviderField('custom', 'baseUrl', e.target.value)
                           }
-                          placeholder="http://localhost:1234/v1"
+                          placeholder="https://api.vsegpt.ru/v1"
                           className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold">
-                            Идентификатор модели
-                          </label>
-                          <input
-                            type="text"
-                            value={settings.providers.custom.model}
-                            onChange={(e) =>
-                              updateProviderField('custom', 'model', e.target.value)
-                            }
-                            placeholder="local-model"
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-semibold">
-                            API-ключ (опционально)
-                          </label>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">
+                          API-ключ (опционально для локальных серверов)
+                        </label>
+                        <div className="relative">
                           <input
                             type={showKey.custom ? 'text' : 'password'}
                             value={settings.providers.custom.apiKey}
                             onChange={(e) =>
                               updateProviderField('custom', 'apiKey', e.target.value)
                             }
-                            placeholder="Можно оставить пустым для LM Studio"
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                            placeholder="sk-... (можно оставить пустым для LM Studio)"
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
                           />
+                          <button
+                            type="button"
+                            onClick={() => setShowKey((p) => ({ ...p, custom: !p.custom }))}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                          >
+                            {showKey.custom ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
                         </div>
                       </div>
 
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold">Идентификатор модели</label>
+                          <button
+                            type="button"
+                            onClick={handleFetchCustomModels}
+                            disabled={loadingCustomModels}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${loadingCustomModels ? 'animate-spin' : ''}`}
+                            />
+                            Загрузить доступные модели
+                          </button>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          {customModels.length > 0 && (
+                            <select
+                              value={
+                                customModels.includes(settings.providers.custom.model)
+                                  ? settings.providers.custom.model
+                                  : '__custom__'
+                              }
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') {
+                                  updateProviderField('custom', 'model', e.target.value);
+                                }
+                              }}
+                              className="max-w-[260px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                            >
+                              {customModels.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))}
+                              <option value="__custom__">Другая модель...</option>
+                            </select>
+                          )}
+                          <input
+                            type="text"
+                            value={settings.providers.custom.model}
+                            onChange={(e) =>
+                              updateProviderField('custom', 'model', e.target.value)
+                            }
+                            placeholder="deepseek-v4-pro / openai/gpt-4.1-mini"
+                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        {customModelsErr && (
+                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                            {customModelsErr}
+                          </p>
+                        )}
+                      </div>
+
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-                        Подсказка для LM Studio: откройте вкладку <em>Developer</em>, запустите{' '}
-                        <em>Local Server</em> (порт <code className="rounded bg-white px-1 dark:bg-slate-900">1234</code>),
-                        включите CORS и укажите адрес <code className="rounded bg-white px-1 dark:bg-slate-900">http://localhost:1234/v1</code>.
-                        Для удалённых доменов Chrome запросит разрешение при нажатии «Проверить подключение».
+                        Подходит для российских агрегаторов без VPN (Klinch, VseGPT, ProxyAPI),
+                        прямого DeepSeek API и локального LM Studio (<code className="rounded bg-white px-1 dark:bg-slate-900">http://localhost:1234/v1</code>).
+                        Для новых доменов Chrome один раз запросит разрешение при проверке подключения или загрузке моделей.
                       </div>
                     </div>
                   )}
@@ -2266,6 +2409,30 @@ export const OptionsApp: React.FC = () => {
                     />
                   </label>
 
+                  {/* Offline Overloaded / Long Sentence Hint */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Детектор перегруженных предложений (офлайн, 0 мс)
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Мягко подсвечивает слишком длинные фразы (от 26–32 слов с нагромождением
+                        запятых) и предлагает разбить их на два коротких в один клик.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableLongSentenceHint ?? true}
+                      onChange={(e) =>
+                        persist({
+                          ...settings,
+                          enableLongSentenceHint: e.target.checked,
+                        })
+                      }
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
                   {/* Offline QWERTY -> ЙЦУКЕН layout mistake detector */}
                   <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
                     <div className="pl-6">
@@ -2345,6 +2512,71 @@ export const OptionsApp: React.FC = () => {
                   >
                     {cacheCleared ? 'Кэш очищен!' : 'Очистить кэш предложений'}
                   </button>
+                </div>
+              </section>
+
+              {/* Personal Style Guide for AI */}
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold">Мои правила для ИИ (личный стиль-гайд)</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Учитываются при глубокой проверке, анализе структуры и перефразировании.
+                      Например, требования к обращению, порядку мыслей и стоп-словам.
+                    </p>
+                  </div>
+                  {(settings.customStyleGuide ?? '').trim() && (
+                    <button
+                      type="button"
+                      onClick={() => persist({ ...settings, customStyleGuide: '' })}
+                      className="text-xs font-semibold text-slate-400 hover:text-red-500"
+                    >
+                      Очистить
+                    </button>
+                  )}
+                </div>
+
+                <div className="mb-2.5 flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      {
+                        label: 'Поддержка клиентов',
+                        text: 'Обращайся на «вы» с маленькой буквы. Порядок письма: эмпатия -> факты и проверка -> решение/компенсация -> чёткий следующий шаг. Не повторяй «к сожалению» дважды.',
+                      },
+                      {
+                        label: 'Деловая переписка',
+                        text: 'Короткие абзацы по 2–3 предложения, главная мысль в начале, без канцелярита и воды, в конце конкретный вопрос или срок.',
+                      },
+                      {
+                        label: 'Посты и тексты',
+                        text: 'Живой естественный язык, конкретные факты вместо общих фраз, чередуй короткие и средние предложения, без ИИ-шаблонов.',
+                      },
+                    ] as const
+                  ).map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => persist({ ...settings, customStyleGuide: tpl.text })}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-500"
+                    >
+                      Шаблон: {tpl.label}
+                    </button>
+                  ))}
+                </div>
+
+                <textarea
+                  value={settings.customStyleGuide ?? ''}
+                  onChange={(e) =>
+                    persist({ ...settings, customStyleGuide: e.target.value.slice(0, 1200) })
+                  }
+                  rows={3}
+                  maxLength={1200}
+                  placeholder="Например: обращайся на «вы» со строчной буквы; сначала факты проверки, потом компенсация; не используй длинные вводные обороты..."
+                  className="w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
+                />
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Сохраняется автоматически и попадает в JSON-экспорт профиля.</span>
+                  <span>{(settings.customStyleGuide ?? '').length} / 1200</span>
                 </div>
               </section>
             </>

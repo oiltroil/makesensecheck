@@ -40,8 +40,10 @@ export const DEFAULT_SETTINGS: MscSettings = {
   enableLocalPunctuation: true,
   enableGlavredFilter: true,
   enableHumanizerFilter: true,
+  enableLongSentenceHint: true,
   enableLayoutFix: true,
   tautologyMode: 'soft',
+  customStyleGuide: '',
   providers: {
     pollinations: {
       apiKey: '',
