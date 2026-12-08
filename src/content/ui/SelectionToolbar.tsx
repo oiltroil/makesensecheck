@@ -59,17 +59,25 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
     left = window.innerWidth - boxWidth - 10;
   }
 
-  const placeBelow = selection.rect.top < 170;
-  const positionStyle: React.CSSProperties = placeBelow
+  const spaceAbove = Math.max(0, selection.rect.top - 12);
+  const spaceBelow = Math.max(0, window.innerHeight - selection.rect.bottom - 12);
+  const placeAbove = spaceAbove >= 120 || spaceAbove >= spaceBelow;
+  const maxHeight = Math.max(
+    140,
+    Math.min(window.innerHeight - 24, (placeAbove ? spaceAbove : spaceBelow) - 8)
+  );
+  const positionStyle: React.CSSProperties = placeAbove
     ? {
-        left: `${left}px`,
-        top: `${Math.min(window.innerHeight - 60, selection.rect.bottom + 8)}px`,
-        width: isExpanded ? `${boxWidth}px` : 'auto',
-      }
-    : {
         left: `${left}px`,
         bottom: `${Math.max(10, window.innerHeight - selection.rect.top + 8)}px`,
         width: isExpanded ? `${boxWidth}px` : 'auto',
+        maxHeight: `${maxHeight}px`,
+      }
+    : {
+        left: `${left}px`,
+        top: `${Math.min(window.innerHeight - 60, selection.rect.bottom + 8)}px`,
+        width: isExpanded ? `${boxWidth}px` : 'auto',
+        maxHeight: `${maxHeight}px`,
       };
 
   const handleLoadSynonyms = async () => {
@@ -120,7 +128,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
     >
       {/* Compact trigger bar when not expanded */}
       {!isExpanded && selection.mode === 'word' && (
@@ -167,7 +175,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
 
       {/* Expanded panel */}
       {isExpanded && (
-        <div className="p-[14px]">
+        <div className="overflow-y-auto p-[14px]">
           <div className="mb-[10px] flex items-center justify-between gap-[8px]">
             <span className="flex items-center gap-[6px] text-[14px] font-semibold text-slate-900 dark:text-white">
               {selection.mode === 'word' ? (

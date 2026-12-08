@@ -99,21 +99,23 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   const right = Math.max(10, viewportW - fieldRect.right + 10);
   const clampedRight = Math.min(right, Math.max(10, viewportW - panelWidth - 10));
 
-  const spaceBelow = window.innerHeight - (badgeTop + 42);
-  const openAbove = spaceBelow < 280 && badgeTop > 220;
+  const spaceAbove = Math.max(0, badgeTop - 12);
+  const spaceBelow = Math.max(0, window.innerHeight - (badgeTop + 42) - 12);
+  // Open upward by default unless the badge sits right near the top edge of the viewport
+  const openAbove = spaceAbove >= 220 || spaceAbove >= spaceBelow;
 
   const positionStyle: React.CSSProperties = openAbove
     ? {
         bottom: `${Math.max(10, window.innerHeight - badgeTop + 8)}px`,
         right: `${clampedRight}px`,
         width: `${panelWidth}px`,
-        maxHeight: `${Math.min(maxPanelHeight, badgeTop - 16)}px`,
+        maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceAbove - 8))}px`,
       }
     : {
         top: `${Math.min(window.innerHeight - 160, badgeTop + 42)}px`,
         right: `${clampedRight}px`,
         width: `${panelWidth}px`,
-        maxHeight: `${Math.min(maxPanelHeight, spaceBelow - 12)}px`,
+        maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceBelow - 8))}px`,
       };
 
   const tonePillClass =

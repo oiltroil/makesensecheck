@@ -133,7 +133,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
     }, 240);
   };
 
-  const openTooltipUpward = window.innerHeight - top < 240 && top > 180;
+  const openTooltipUpward = top >= 140 || top >= window.innerHeight - top;
 
   return (
     <div

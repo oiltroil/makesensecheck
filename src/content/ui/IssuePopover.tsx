@@ -75,7 +75,6 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
   };
   const meta = CATEGORY_META[issue.category];
   const cardWidth = 390;
-  const estimatedHeight = 230;
 
   let left = anchorRect.left;
   if (left + cardWidth > window.innerWidth - 12) {
@@ -83,19 +82,27 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
   }
   if (left < 12) left = 12;
 
-  const spaceBelow = window.innerHeight - (anchorRect.top + anchorRect.height);
-  const placeAbove = spaceBelow < estimatedHeight && anchorRect.top > 150;
+  const spaceAbove = Math.max(0, anchorRect.top - 12);
+  const spaceBelow = Math.max(0, window.innerHeight - (anchorRect.top + anchorRect.height) - 12);
+  // Prefer opening upward so long explanations and buttons never get cut off at the bottom
+  const placeAbove = spaceAbove >= 180 || spaceAbove >= spaceBelow;
+  const maxHeight = Math.max(
+    160,
+    Math.min(window.innerHeight - 24, (placeAbove ? spaceAbove : spaceBelow) - 8)
+  );
 
   const positionStyle: React.CSSProperties = placeAbove
     ? {
         left: `${left}px`,
         bottom: `${Math.max(12, window.innerHeight - anchorRect.top + 8)}px`,
         width: `${cardWidth}px`,
+        maxHeight: `${maxHeight}px`,
       }
     : {
         left: `${left}px`,
         top: `${Math.min(window.innerHeight - 140, anchorRect.top + anchorRect.height + 8)}px`,
         width: `${cardWidth}px`,
+        maxHeight: `${maxHeight}px`,
       };
 
   const isSingleWord = /^[А-Яа-яЁё-]+$/.test(issue.originalFragment.trim());
@@ -107,12 +114,12 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onMouseDown={(e) => e.stopPropagation()}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] overflow-hidden rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
     >
       {/* Top color accent bar */}
-      <div className="h-[4px] w-full" style={{ backgroundColor: meta.color }} />
+      <div className="h-[4px] w-full shrink-0" style={{ backgroundColor: meta.color }} />
 
-      <div className="p-[16px]">
+      <div className="overflow-y-auto p-[16px]">
         {/* Header */}
         <div className="mb-[10px] flex items-center justify-between gap-[8px]">
           <div className="flex items-center gap-[8px] min-w-0">
