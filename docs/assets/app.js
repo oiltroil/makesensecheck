@@ -105,7 +105,19 @@
       state: 'open',
       applied: null,
     },
-    { type: 'text', text: ' бонусы начислились без задержки.' },
+    { type: 'text', text: ' ' },
+    {
+      type: 'issue',
+      id: 'demo-passive',
+      category: 'style',
+      source: 'Офлайн',
+      original: 'бонусы начислились',
+      replacements: ['мы начислили бонусы', 'бонусы пришли'],
+      explanation: 'Страдательный залог прячет исполнителя (частый ИИ-шаблон): лучше прямо назвать, кто начислил бонусы, или написать «бонусы пришли».',
+      state: 'open',
+      applied: null,
+    },
+    { type: 'text', text: ' без задержки.' },
   ];
 
   let segments = cloneSegments(INITIAL_SEGMENTS);

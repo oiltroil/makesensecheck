@@ -472,3 +472,58 @@ describe('9. Структура текста, стиль-гайд и детек�
     expect(disabled.some((i) => i.id.startsWith('msc-local-long-'))).toBe(false);
   });
 });
+
+describe('10. Детектор страдательного залога и скрытого исполнителя', () => {
+  it('офлайн ловит возвратный пассив и связки «быть + причастие» и уважает флаг Humanizer', async () => {
+    const passiveText =
+      'Было принято решение, что заявка была рассмотрена вчера, а бонусы начислились автоматически, пока осуществляется доставка.';
+    const issues = await runLocalSpellcheck(passiveText, DEFAULT_LOCAL_OPTS);
+
+    expect(
+      issues.find((i) => i.originalFragment === 'Было принято решение')?.replacements[0]
+    ).toBe('Мы решили');
+    expect(
+      issues.find((i) => i.originalFragment === 'бонусы начислились')?.replacements
+    ).toContain('мы начислили бонусы');
+    expect(
+      issues.find((i) => i.originalFragment === 'осуществляется доставка')?.replacements
+    ).toContain('мы доставляем');
+    expect(
+      issues.some(
+        (i) =>
+          i.id.startsWith('msc-local-hum-passive-aux-participle-') &&
+          i.originalFragment === 'была рассмотрена'
+      )
+    ).toBe(true);
+
+    const disabled = await runLocalSpellcheck(passiveText, {
+      ...DEFAULT_LOCAL_OPTS,
+      enableHumanizerFilter: false,
+    });
+    expect(disabled.filter((i) => i.id.startsWith('msc-local-hum-'))).toEqual([]);
+  });
+
+  it('не даёт ложных срабатываний на естественные возвратные глаголы и прилагательные', async () => {
+    const cleanText =
+      'Я был уверен, что всё было понятно и важно. Она была готова, довольна и заинтересована, а мы быстро разобрались, договорились и обрадовались результату.';
+    const issues = await runLocalSpellcheck(cleanText, DEFAULT_LOCAL_OPTS);
+    const passiveOrHum = issues.filter((i) => i.id.startsWith('msc-local-hum-'));
+    expect(passiveOrHum).toEqual([]);
+  });
+
+  it('добавляет правило про страдательный залог в ИИ-промпты глубокой проверки и «Очеловечить»', () => {
+    const humanizePrompt = buildParaphraseSystemPrompt('humanize');
+    expect(humanizePrompt).toContain('Страдательный залог');
+    expect(humanizePrompt).toContain('бонусы начислились');
+
+    const deepPrompt = buildDeepCheckSystemPrompt(
+      'neutral',
+      { spelling: true, punctuation: true, logic: true, style: true },
+      false,
+      'soft',
+      true
+    );
+    expect(deepPrompt).toContain('страдательный залог');
+    expect(deepPrompt).toContain('бонусы начислились');
+  });
+});

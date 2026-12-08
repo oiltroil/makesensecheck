@@ -15,7 +15,7 @@ import type {
 } from '../../types';
 import type { MscMessage } from '../../types/messages';
 import { DEFAULT_SETTINGS, PROVIDER_META } from '../../core/constants';
-import { getSentenceAtOffset } from '../../core/sentenceSplitter';
+import { getSentenceAtOffset, splitIntoSentences } from '../../core/sentenceSplitter';
 import { stemRussianWord } from '../../core/tautologyDetector';
 import {
   getDisabledDomains,
@@ -1189,18 +1189,41 @@ export const ContentApp: React.FC = () => {
     async (issue: TextIssue): Promise<ParaphraseResult> => {
       const el = activeFieldRef.current;
       const fullContext = el ? getFieldText(el) : undefined;
+      const isPassive = issue.id.startsWith('msc-local-hum-passive-');
+      const isContrast = issue.id.startsWith('msc-local-hum-not-x-but-y-');
+
+      const sentenceSpan =
+        isPassive && fullContext
+          ? splitIntoSentences(fullContext).find(
+              (s) => issue.startOffset >= s.startOffset && issue.startOffset < s.endOffset
+            )
+          : undefined;
+
+      const textToRewrite = sentenceSpan ? sentenceSpan.text : issue.originalFragment;
       const res = await sendRuntimeMessage<ParaphraseResult>({
         type: 'msc:paraphrase',
         requestId: String(++requestSeqRef.current),
-        text: issue.originalFragment,
-        style: 'clearer',
+        text: textToRewrite,
+        style: isPassive || isContrast ? 'humanize' : 'clearer',
         fullContext,
       });
       if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
       if (res.rewritten.trim()) {
         const rep = res.rewritten.trim();
+        const updatedIssue: TextIssue = sentenceSpan
+          ? {
+              ...issue,
+              originalFragment: sentenceSpan.text,
+              startOffset: sentenceSpan.startOffset,
+              endOffset: sentenceSpan.endOffset,
+              replacements: [rep],
+            }
+          : { ...issue, replacements: [rep] };
         setIssues((prev) =>
-          prev.map((i) => (i.id === issue.id ? { ...i, replacements: [rep] } : i))
+          prev.map((i) => (i.id === issue.id ? updatedIssue : i))
+        );
+        setActivePopover((prev) =>
+          prev && prev.issue.id === issue.id ? { ...prev, issue: updatedIssue } : prev
         );
       }
       return res;

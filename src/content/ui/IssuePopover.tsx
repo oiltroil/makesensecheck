@@ -121,6 +121,10 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
 
   const isSingleWord = /^[А-Яа-яЁё-]+$/.test(issue.originalFragment.trim());
   const canAddDictionary = issue.category === 'spelling' && isSingleWord;
+  const isLongSentenceIssue = issue.id.startsWith('msc-local-long-');
+  const isPassiveIssue = issue.id.startsWith('msc-local-hum-passive-');
+  const isContrastIssue = issue.id.startsWith('msc-local-hum-not-x-but-y-');
+  const supportsAiRewrite = isLongSentenceIssue || isPassiveIssue || isContrastIssue;
 
   return (
     <div
@@ -247,8 +251,8 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
           </div>
         )}
 
-        {/* On-demand AI simplify button for offline long-sentence hints */}
-        {effectiveReplacements.length === 0 && issue.id.startsWith('msc-local-long-') && (
+        {/* On-demand AI rewrite button for offline long-sentence, passive-voice and AI-contrast hints */}
+        {effectiveReplacements.length === 0 && supportsAiRewrite && (
           <div className="mb-[14px]">
             <button
               type="button"
@@ -260,12 +264,18 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               {loadingSyns ? (
                 <>
                   <Loader2 className="h-[14px] w-[14px] animate-spin" />
-                  Разбиваем предложение...
+                  {isLongSentenceIssue
+                    ? 'Разбиваем предложение...'
+                    : 'Переписываем активно...'}
                 </>
               ) : (
                 <>
                   <Sparkles className="h-[14px] w-[14px]" />
-                  Разбить и упростить (ИИ)
+                  {isLongSentenceIssue
+                    ? 'Разбить и упростить (ИИ)'
+                    : isPassiveIssue
+                      ? 'Переписать активно (ИИ)'
+                      : 'Переписать живо (ИИ)'}
                 </>
               )}
             </button>
@@ -278,7 +288,10 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
         )}
 
         {/* On-demand AI synonym button for offline tautology/style hints */}
-        {effectiveReplacements.length === 0 && issue.category === 'style' && isSingleWord && (
+        {effectiveReplacements.length === 0 &&
+          !supportsAiRewrite &&
+          issue.category === 'style' &&
+          isSingleWord && (
           <div className="mb-[14px]">
             <button
               type="button"
@@ -332,7 +345,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               </button>
             )}
 
-            {issue.category === 'style' && isSingleWord && (
+            {!supportsAiRewrite && issue.category === 'style' && isSingleWord && (
               <button
                 type="button"
                 title="Снять подсветку со всех повторов этого слова в текущем тексте"
