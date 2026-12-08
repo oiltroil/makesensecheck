@@ -353,18 +353,39 @@ html.dark .icon-moon { display: none; }
 
 .workbench-head {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mascot-bar {
+  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 12px;
+  gap: 10px;
+}
+
+.mascot-peek {
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.mascot-peek .gp-eyes-happy {
+  display: none;
+}
+
+.mascot-peek[data-mood="happy"] .gp-eyes-open {
+  display: none;
+}
+
+.mascot-peek[data-mood="happy"] .gp-eyes-happy {
+  display: block;
 }
 
 .workbench-caption {
   margin: 0;
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--text-subtle);
+  color: var(--text-muted);
 }
 
 .legend {

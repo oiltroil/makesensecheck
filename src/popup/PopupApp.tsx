@@ -5,7 +5,6 @@ import {
   Globe,
   Sparkles,
   Loader2,
-  CheckCircle2,
   AlertTriangle,
   ArrowRight,
   Copy,
@@ -362,7 +361,20 @@ export const PopupApp: React.FC = () => {
       {/* Header */}
       <header className="flex items-center justify-between border-b border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2.5">
-          <BrandLogo size={30} />
+          <BrandLogo
+            size={32}
+            mood={
+              sandboxLoading
+                ? 'thinking'
+                : sandboxError
+                  ? 'error'
+                  : sandboxIssues.length > 0
+                    ? 'alert'
+                    : sandboxMeta || sandboxStructure
+                      ? 'happy'
+                      : 'idle'
+            }
+          />
           <div>
             <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
               MakeSenseCheck
@@ -771,9 +783,9 @@ export const PopupApp: React.FC = () => {
 
           {sandboxMeta && !sandboxError && sandboxIssues.length === 0 && (
             <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <span className="flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="h-4 w-4" />
-                Ошибок и замечаний не найдено
+              <span className="flex items-center gap-2 font-medium">
+                <BrandLogo size={24} variant="mascot" mood="happy" />
+                Ошибок нет, текст чист
               </span>
               <span className="text-[10px] opacity-80">{sandboxMeta}</span>
             </div>

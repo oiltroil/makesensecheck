@@ -9,7 +9,7 @@ Reading this as: utility browser extension and landing page for Russian-language
 - **MOTION: 1 (Restrained)** — Hover/focus transitions and one crisp popover enter transition only; zero loops, pulses, floating blobs, or scroll theatrics; all non-essential motion stops under `prefers-reduced-motion: reduce`.
 
 ## Identity Motif
-- **The Bracket Check `[✓]`**: a matte pine-teal (`#0F766E`) rounded square (`rx=22` on 128px grid, flat matte fill without gradients or gloss) holding clean editorial brackets `[` `]` framing a confident white checkmark. Reads clearly at `16x16` in the Chrome toolbar and evokes proofreading marks rather than a generic SaaS checkmark.
+- **Ginger-and-White Guinea Pig Assistant**: a minimalist bicolor guinea pig (warm ginger `#DE7E3C` / `#C6652B` patches, cream-white blaze `#FAF7F2`, droopy petal ears, rosy nose) seated inside a matte pine-teal (`#0F766E`) rounded square (`rx=26` on 128px grid, flat matte fill without gradients or gloss). Doubles as the browser tab favicon, Chrome extension icon, and live mood-aware assistant in the floating badge, drawer, popup, and landing workbench (`idle`, `thinking` with editorial glasses, `alert`, `happy`, `error`).
 - **1px Hairline Editorial Rules**: crisp flat borders and quiet typographic numbers (`01`, `02`, `03`, `04`) replace floating drop-shadow cards and glowing gradient pills.
 
 ## Color System (2 Core Neutrals + 1 Deliberate Accent)
@@ -65,5 +65,5 @@ All text pairings verified >= 4.5:1 (WCAG AA); control boundaries >= 3.0:1 (WCAG
 - **Color**: Pine teal `#0F766E` + ivory `#F6F7F4` separates MakeSenseCheck from default blue/purple AI tools and prevents clashing with Telegram/Gmail blue links or red/orange/blue/purple error underlines.
 - **Typography**: `Golos Text` is crafted for Cyrillic readability in dense UI and editorial Russian prose.
 - **Layout**: Asymmetric hero + live demo first, hairline-divided editorial capability list (leading with two-level check + structure analysis), horizontal 4-step typographic install strip (`01`-`04`), and product-specific FAQ.
-- **Icon**: Matte `#0F766E` square with crisp white `[✓]` mark communicates text proofreading at `16x16` without gradients or glossy reflections.
+- **Icon & Mascot**: Ginger-and-white guinea pig assistant on matte `#0F766E` tile approved by the product owner (R-22, R-23), giving MakeSenseCheck unmistakable personality at `16x16` favicon size and reactive proofreading feedback across the extension and landing demo.
 - **Spacing**: Tighter mobile register with minimum `44x44px` tap targets on all interactive controls across desktop and mobile breakpoints.

@@ -800,9 +800,11 @@ export const OptionsApp: React.FC = () => {
           {/* First-run Welcome / Onboarding Card */}
           {showWelcome && (
             <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-5 text-slate-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-100">
-              <div className="mb-1.5 flex items-center gap-2 text-base font-bold">
-                <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                Добро пожаловать в MakeSenseCheck
+              <div className="mb-2 flex items-center gap-3">
+                <BrandLogo size={46} variant="mascot" mood="happy" className="shrink-0" />
+                <div className="text-base font-bold">
+                  Добро пожаловать в MakeSenseCheck
+                </div>
               </div>
               <p className="mb-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                 Офлайн-проверка и глубокий разбор через Pollinations уже готовы к работе без VPN и

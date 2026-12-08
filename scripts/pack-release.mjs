@@ -110,11 +110,11 @@ function updateLandingMetadata(version, sizeBytes, sizeFormatted) {
   if (existsSync(docsIndexPath)) {
     let html = readFileSync(docsIndexPath, 'utf8');
     html = html.replace(
-      /(<span[^>]*data-msc-version[^>]*>)[^<]*(<\/span>)/g,
+      /(<(?:span|dd)[^>]*data-msc-version[^>]*>)[^<]*(<\/(?:span|dd)>)/g,
       `$1v${version}$2`
     );
     html = html.replace(
-      /(<span[^>]*data-msc-size[^>]*>)[^<]*(<\/span>)/g,
+      /(<(?:span|dd)[^>]*data-msc-size[^>]*>)[^<]*(<\/(?:span|dd)>)/g,
       `$1${sizeFormatted}$2`
     );
     writeFileSync(docsIndexPath, html, 'utf8');

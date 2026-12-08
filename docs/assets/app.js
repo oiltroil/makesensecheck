@@ -116,6 +116,8 @@
   const editorEl = document.getElementById('demo-editor');
   const counterEl = document.getElementById('demo-badge-counter');
   const statsEl = document.getElementById('demo-stats');
+  const mascotEl = document.getElementById('demo-mascot');
+  const mascotNoteEl = document.getElementById('demo-mascot-note');
   const fixAllBtn = document.getElementById('demo-fix-all');
   const undoBtn = document.getElementById('demo-undo');
   const resetBtn = document.getElementById('demo-reset');
@@ -292,6 +294,19 @@
       const score = Math.min(10, 10 - count * 0.72).toFixed(1);
       statsEl.textContent = count === 0 ? 'Чистота: 10.0/10 · Замечаний нет' : `Чистота: ${score}/10 · Замечаний: ${count}`;
       statsEl.classList.toggle('is-clean', count === 0);
+    }
+
+    if (mascotEl) {
+      mascotEl.setAttribute('data-mood', count === 0 ? 'happy' : 'alert');
+    }
+
+    if (mascotNoteEl) {
+      if (count === 0) {
+        mascotNoteEl.textContent = 'Текст чист, можно отправлять.';
+      } else {
+        const word = count === 1 ? 'замечание' : count < 5 ? 'замечания' : 'замечаний';
+        mascotNoteEl.textContent = `Нашла ${count} ${word}: нажмите на подчёркнутое слово.`;
+      }
     }
   }
 

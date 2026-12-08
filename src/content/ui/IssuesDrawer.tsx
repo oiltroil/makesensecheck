@@ -7,7 +7,6 @@ import {
   BookPlus,
   RotateCw,
   Sparkles,
-  CheckCircle2,
   Undo2,
   Gauge,
   ListTree,
@@ -200,7 +199,17 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between gap-[8px] border-b border-slate-200/80 px-[16px] py-[12px] dark:border-slate-800">
         <div className="flex items-center gap-[10px] min-w-0">
-          <BrandLogo size={24} className="shrink-0" />
+          <BrandLogo
+            size={26}
+            mood={
+              isCheckingDeep || wholeLoading
+                ? 'thinking'
+                : issues.length > 0
+                  ? 'alert'
+                  : 'happy'
+            }
+            className="shrink-0"
+          />
           <div className="flex items-center gap-[8px] min-w-0">
             <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
               MakeSenseCheck
@@ -547,17 +556,17 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
       {/* Issues List */}
       <div className="flex-1 space-y-[10px] overflow-y-auto p-[14px]">
         {filteredIssues.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-[10px] py-[24px] text-center">
-            <CheckCircle2 className="h-[34px] w-[34px] text-emerald-500" />
+          <div className="flex flex-col items-center justify-center gap-[8px] py-[20px] text-center">
+            <BrandLogo size={62} variant="mascot" mood="happy" />
             <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100">
-              Замечаний нет.
+              Текст чист, можно отправлять.
             </div>
             <button
               type="button"
               onClick={onRecheck}
-              className="mt-[4px] inline-flex items-center gap-[6px] rounded-[10px] bg-slate-100 px-[14px] py-[7px] text-[13px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="mt-[4px] inline-flex items-center gap-[6px] rounded-[8px] bg-slate-100 px-[14px] py-[7px] text-[13px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <Sparkles className="h-[14px] w-[14px] text-blue-500" />
+              <Sparkles className="h-[14px] w-[14px] text-blue-600 dark:text-blue-400" />
               Запустить глубокую проверку
             </button>
           </div>

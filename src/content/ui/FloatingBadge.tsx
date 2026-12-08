@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { CheckMode, ProviderId, TextIssue } from '../../types';
 import { PROVIDER_META } from '../../core/constants';
-import { BrandLogo } from '../../shared/BrandLogo';
+import { BrandLogo, type MascotMood } from '../../shared/BrandLogo';
 
 interface FloatingBadgeProps {
   fieldRect: DOMRect | null;
@@ -60,6 +60,15 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
 
   const issueCount = issues.length;
   const isBusy = isCheckingDeep || isCheckingLocal;
+  const badgeMood: MascotMood = isBusy
+    ? 'thinking'
+    : lastError
+      ? 'error'
+      : issueCount > 0
+        ? 'alert'
+        : hasDeepCheckedCurrent
+          ? 'happy'
+          : 'idle';
 
   // Top-right corner alignment right near the upper border of the field/composer box,
   // vertically centered only for single-line narrow inputs.
@@ -237,7 +246,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           isDrawerOpen ? 'ring-2 ring-blue-600/70' : ''
         }`}
       >
-        <BrandLogo size={24} className="shrink-0" />
+        <BrandLogo size={26} mood={badgeMood} className="shrink-0" />
 
         {isBusy ? (
           <span className="flex items-center gap-[6px] text-blue-600 dark:text-blue-400">
