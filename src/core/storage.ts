@@ -25,6 +25,8 @@ function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
       ...(raw.categories ?? {}),
     },
     providers: {
+      github: { ...DEFAULT_SETTINGS.providers.github, ...(raw.providers?.github ?? {}) },
+      mistral: { ...DEFAULT_SETTINGS.providers.mistral, ...(raw.providers?.mistral ?? {}) },
       gemini: geminiCfg,
       ollama: { ...DEFAULT_SETTINGS.providers.ollama, ...(raw.providers?.ollama ?? {}) },
       openrouter: { ...DEFAULT_SETTINGS.providers.openrouter, ...(raw.providers?.openrouter ?? {}) },
@@ -54,6 +56,8 @@ export async function updateSettings(patch: Partial<MscSettings>): Promise<MscSe
     },
     providers: patch.providers
       ? {
+          github: { ...current.providers.github, ...(patch.providers.github ?? {}) },
+          mistral: { ...current.providers.mistral, ...(patch.providers.mistral ?? {}) },
           gemini: { ...current.providers.gemini, ...(patch.providers.gemini ?? {}) },
           ollama: { ...current.providers.ollama, ...(patch.providers.ollama ?? {}) },
           openrouter: { ...current.providers.openrouter, ...(patch.providers.openrouter ?? {}) },

@@ -12,10 +12,12 @@
 
 Второй уровень подключает языковую модель для проверки запятых по Розенталю, логики, стиля, подбора синонимов и перефразирования (включая режим «Очеловечить»). Поддерживаются:
 
-- Google Gemini через Google AI Studio (`gemini-3.5-flash-lite`, `gemini-3.5-flash`)
-- Локальная Ollama (`http://localhost:11434`, `qwen2.5:7b`, `gemma3:4b`, `llama3.1:8b`)
-- OpenRouter (модели с суффиксом `:free`) и Groq
-- Любой OpenAI-совместимый API (LM Studio, vLLM)
+- GitHub Models (`openai/gpt-4.1-mini`, `openai/gpt-4o-mini`, `Llama-3.3-70B`): работает без VPN, русский 5/5
+- Mistral AI (`mistral-small-latest`, `mistral-large-latest`): работает без VPN, быстрый отклик, русский 4–5/5
+- OpenRouter (открытые модели с суффиксом `:free`, например `qwen/qwen3-14b:free`): работает без VPN, русский 4/5
+- Локальная Ollama (`http://localhost:11434`, `qwen2.5:7b`, `gemma3:4b`): без VPN, без интернета и без лимитов
+- Google Gemini (`gemini-3.5-flash-lite`, `gemini-3.5-flash`) и Groq (`openai/gpt-oss-120b`, `qwen/qwen3-32b`): сильный русский, но в РФ требуют VPN
+- Любой OpenAI-совместимый API (LM Studio, DeepSeek API, vLLM)
 
 Если основной провайдер возвращает `429` или не отвечает, запрос автоматически уходит на резервный.
 

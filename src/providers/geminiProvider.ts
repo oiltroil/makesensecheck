@@ -96,6 +96,19 @@ export async function callGeminiJson(
 
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
+    const isGeoBlocked =
+      /location is not supported|user location|region|country|not available in your/i.test(errBody);
+    if (isGeoBlocked || response.status === 403) {
+      throw new ProviderError({
+        provider: 'gemini',
+        code: 'AUTH_ERROR',
+        status: response.status,
+        message:
+          'Google Gemini недоступен из вашего региона (нужен VPN). Без VPN работают GitHub Models, Mistral AI, OpenRouter и Ollama.',
+        details: errBody.slice(0, 300),
+        retryableForFallback: true,
+      });
+    }
     if (response.status === 429) {
       throw new ProviderError({
         provider: 'gemini',
@@ -107,13 +120,13 @@ export async function callGeminiJson(
         retryableForFallback: true,
       });
     }
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       throw new ProviderError({
         provider: 'gemini',
         code: 'AUTH_ERROR',
         status: response.status,
         message:
-          'Ошибка доступа Google Gemini (401/403). Проверьте корректность API-ключа в Google AI Studio или доступность региона.',
+          'Ошибка авторизации Google Gemini (401). Проверьте корректность API-ключа в Google AI Studio.',
         details: errBody.slice(0, 300),
         retryableForFallback: true,
       });
@@ -172,10 +185,22 @@ export async function fetchGeminiModels(apiKeyInput: string): Promise<OllamaMode
       },
     });
     if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      if (
+        resp.status === 403 ||
+        /location is not supported|user location|region|country/i.test(errText)
+      ) {
+        return {
+          ok: false,
+          models: [],
+          error:
+            'Google Gemini недоступен без VPN в вашем регионе. Включите VPN или выберите GitHub Models / Mistral AI / OpenRouter / Ollama.',
+        };
+      }
       return {
         ok: false,
         models: [],
-        error: `Google Gemini API ответил ошибкой HTTP ${resp.status}. Проверьте ключ.`,
+        error: `Google Gemini API ответил ошибкой HTTP ${resp.status}. Проверьте ключ или включите VPN.`,
       };
     }
     const data = (await resp.json()) as {

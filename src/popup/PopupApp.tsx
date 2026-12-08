@@ -32,6 +32,7 @@ import {
   CATEGORY_META,
   DEFAULT_SETTINGS,
   PROVIDER_META,
+  PROVIDER_ORDER,
   TONE_LABELS,
 } from '../core/constants';
 import {
@@ -512,13 +513,12 @@ export const PopupApp: React.FC = () => {
               onChange={(e) => handleProviderChange(e.target.value as ProviderId)}
               className="w-48 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
-              {(['gemini', 'ollama', 'openrouter', 'groq', 'custom'] as ProviderId[]).map(
-                (id) => (
-                  <option key={id} value={id}>
-                    {PROVIDER_META[id].name}
-                  </option>
-                )
-              )}
+              {PROVIDER_ORDER.map((id) => (
+                <option key={id} value={id}>
+                  {PROVIDER_META[id].name}
+                  {PROVIDER_META[id].vpnRequired ? ' · VPN' : ''}
+                </option>
+              ))}
             </select>
           </div>
 

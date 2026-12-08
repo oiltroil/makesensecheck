@@ -22,6 +22,28 @@ export async function callSingleProvider(
   req: LlmJsonRequest
 ): Promise<string> {
   switch (provider) {
+    case 'github':
+      return callOpenAiCompatJson(
+        {
+          provider: 'github',
+          baseUrl: 'https://models.github.ai/inference',
+          apiKey: settings.providers.github.apiKey,
+          model: settings.providers.github.model || 'openai/gpt-4.1-mini',
+          requireApiKey: true,
+        },
+        req
+      );
+    case 'mistral':
+      return callOpenAiCompatJson(
+        {
+          provider: 'mistral',
+          baseUrl: 'https://api.mistral.ai/v1',
+          apiKey: settings.providers.mistral.apiKey,
+          model: settings.providers.mistral.model || 'mistral-small-latest',
+          requireApiKey: true,
+        },
+        req
+      );
     case 'gemini':
       return callGeminiJson(settings.providers.gemini, req);
     case 'ollama':
@@ -32,7 +54,7 @@ export async function callSingleProvider(
           provider: 'openrouter',
           baseUrl: 'https://openrouter.ai/api/v1',
           apiKey: settings.providers.openrouter.apiKey,
-          model: settings.providers.openrouter.model || 'google/gemma-3-27b-it:free',
+          model: settings.providers.openrouter.model || 'qwen/qwen3-14b:free',
           requireApiKey: true,
         },
         req
@@ -43,7 +65,7 @@ export async function callSingleProvider(
           provider: 'groq',
           baseUrl: 'https://api.groq.com/openai/v1',
           apiKey: settings.providers.groq.apiKey,
-          model: settings.providers.groq.model || 'llama-3.3-70b-versatile',
+          model: settings.providers.groq.model || 'openai/gpt-oss-120b',
           requireApiKey: true,
         },
         req
@@ -161,7 +183,11 @@ export async function testProviderConnection(
 ): Promise<ProviderTestResult> {
   const merged: MscSettings = structuredClone(settings);
   if (overrideConfig) {
-    if (provider === 'gemini') {
+    if (provider === 'github') {
+      merged.providers.github = { ...merged.providers.github, ...overrideConfig };
+    } else if (provider === 'mistral') {
+      merged.providers.mistral = { ...merged.providers.mistral, ...overrideConfig };
+    } else if (provider === 'gemini') {
       merged.providers.gemini = { ...merged.providers.gemini, ...overrideConfig };
     } else if (provider === 'ollama') {
       merged.providers.ollama = { ...merged.providers.ollama, ...overrideConfig };

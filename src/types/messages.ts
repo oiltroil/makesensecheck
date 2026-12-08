@@ -56,7 +56,7 @@ export type MscMessage =
     }
   | {
       type: 'msc:openai-models';
-      provider: 'groq' | 'openrouter' | 'custom';
+      provider: 'github' | 'mistral' | 'groq' | 'openrouter' | 'custom';
       baseUrl: string;
       apiKey: string;
     }

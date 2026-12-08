@@ -2,7 +2,14 @@ export type IssueCategory = 'spelling' | 'punctuation' | 'logic' | 'style';
 
 export type IssueSource = 'local' | 'llm';
 
-export type ProviderId = 'gemini' | 'ollama' | 'openrouter' | 'groq' | 'custom';
+export type ProviderId =
+  | 'github'
+  | 'mistral'
+  | 'openrouter'
+  | 'ollama'
+  | 'gemini'
+  | 'groq'
+  | 'custom';
 
 export type FallbackProviderId = ProviderId | 'none';
 
@@ -63,6 +70,16 @@ export interface GroqConfig {
   model: string;
 }
 
+export interface MistralConfig {
+  apiKey: string;
+  model: string;
+}
+
+export interface GithubModelsConfig {
+  apiKey: string;
+  model: string;
+}
+
 export interface CustomProviderConfig {
   baseUrl: string;
   apiKey: string;
@@ -95,6 +112,8 @@ export interface MscSettings {
   enableLayoutFix: boolean;
   tautologyMode: TautologyMode;
   providers: {
+    github: GithubModelsConfig;
+    mistral: MistralConfig;
     gemini: GeminiConfig;
     ollama: OllamaConfig;
     openrouter: OpenRouterConfig;

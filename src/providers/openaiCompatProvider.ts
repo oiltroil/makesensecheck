@@ -2,7 +2,7 @@ import type { OllamaModelsResult, ProviderId } from '../types';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 export interface OpenAiCompatConfig {
-  provider: Extract<ProviderId, 'openrouter' | 'groq' | 'custom'>;
+  provider: Extract<ProviderId, 'github' | 'mistral' | 'openrouter' | 'groq' | 'custom'>;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -11,6 +11,10 @@ export interface OpenAiCompatConfig {
 
 function getProviderDisplayName(provider: OpenAiCompatConfig['provider']): string {
   switch (provider) {
+    case 'github':
+      return 'GitHub Models';
+    case 'mistral':
+      return 'Mistral AI';
     case 'openrouter':
       return 'OpenRouter';
     case 'groq':
@@ -127,11 +131,26 @@ export async function callOpenAiCompatJson(
       });
     }
     if (response.status === 401 || response.status === 403) {
+      let authMsg = `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`;
+      if (config.provider === 'groq' && response.status === 403) {
+        authMsg =
+          'Groq вернул 403: в РФ сервис обычно требует VPN (либо неверный ключ). Без VPN работают GitHub Models, Mistral AI, OpenRouter и Ollama.';
+      } else if (
+        config.provider === 'openrouter' &&
+        response.status === 403 &&
+        /region|country|location|unsupported|provider/i.test(errBody)
+      ) {
+        authMsg =
+          'Эта модель в OpenRouter недоступна без VPN. Выберите открытую модель Qwen, Mistral или Llama (:free).';
+      } else if (config.provider === 'github' && response.status === 403) {
+        authMsg =
+          'GitHub Models вернул 403: проверьте, что у токена GitHub включено право models:read (Models -> Read-only).';
+      }
       throw new ProviderError({
         provider: config.provider,
         code: 'AUTH_ERROR',
         status: response.status,
-        message: `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`,
+        message: authMsg,
         details: errBody.slice(0, 300),
         retryableForFallback: true,
       });
@@ -186,7 +205,7 @@ export async function callOpenAiCompatJson(
 const NON_CHAT_MODEL_RE = /whisper|tts|guard|safeguard|embed|moderation|audio|playai|orpheus|speech|vision-preview/i;
 
 export async function fetchOpenAiCompatModels(
-  provider: 'groq' | 'openrouter' | 'custom',
+  provider: 'github' | 'mistral' | 'groq' | 'openrouter' | 'custom',
   baseUrlInput: string,
   apiKeyInput: string
 ): Promise<OllamaModelsResult> {
@@ -194,29 +213,40 @@ export async function fetchOpenAiCompatModels(
   const apiKey = apiKeyInput.trim();
   const name = getProviderDisplayName(provider);
 
-  if (provider === 'groq' && !apiKey) {
-    return { ok: false, models: [], error: 'Сначала введите API-ключ Groq.' };
+  if ((provider === 'groq' || provider === 'mistral') && !apiKey) {
+    return { ok: false, models: [], error: `Сначала введите API-ключ ${name}.` };
   }
 
-  const endpoint = baseUrl.endsWith('/models') ? baseUrl : `${baseUrl}/models`;
+  const endpoint =
+    provider === 'github'
+      ? 'https://models.github.ai/catalog/models'
+      : baseUrl.endsWith('/models')
+        ? baseUrl
+        : `${baseUrl}/models`;
   const headers: Record<string, string> = {};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   try {
     const resp = await fetch(endpoint, { method: 'GET', headers });
     if (!resp.ok) {
+      const geoHint =
+        provider === 'groq' && resp.status === 403
+          ? ' В РФ для Groq обычно нужен VPN.'
+          : '';
       return {
         ok: false,
         models: [],
-        error: `${name} ответил ошибкой HTTP ${resp.status}. Проверьте ключ и доступ.`,
+        error: `${name} ответил ошибкой HTTP ${resp.status}.${geoHint} Проверьте ключ и доступ.`,
       };
     }
 
-    const data = (await resp.json()) as {
-      data?: Array<{ id?: string; active?: boolean }>;
-    };
+    const raw = (await resp.json()) as
+      | Array<{ id?: string; active?: boolean }>
+      | { data?: Array<{ id?: string; active?: boolean }> };
 
-    let models = (data.data ?? [])
+    const items = Array.isArray(raw) ? raw : (raw.data ?? []);
+
+    let models = items
       .filter((m) => typeof m.id === 'string' && m.id.length > 0 && m.active !== false)
       .map((m) => m.id as string)
       .filter((id) => !NON_CHAT_MODEL_RE.test(id));
@@ -228,9 +258,9 @@ export async function fetchOpenAiCompatModels(
 
     models.sort((a, b) => {
       const score = (id: string) =>
-        /qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
+        /gpt-4\.1-mini|gpt-4o-mini|mistral-large|mistral-small|qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
           ? 0
-          : /gpt-oss|llama-3|gemma|mistral/i.test(id)
+          : /gpt-4|gpt-oss|llama-3|gemma|mistral/i.test(id)
             ? 1
             : 2;
       const diff = score(a) - score(b);

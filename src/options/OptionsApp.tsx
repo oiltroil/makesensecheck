@@ -40,6 +40,7 @@ import {
   DEFAULT_SETTINGS,
   MSC_STORAGE_KEYS,
   PROVIDER_META,
+  PROVIDER_ORDER,
   TONE_LABELS,
 } from '../core/constants';
 import {
@@ -68,11 +69,11 @@ function sendMsg<T>(msg: MscMessage): Promise<T> {
   });
 }
 
-const ALL_PROVIDERS: ProviderId[] = ['gemini', 'ollama', 'openrouter', 'groq', 'custom'];
+const ALL_PROVIDERS: ProviderId[] = PROVIDER_ORDER;
 
 export const OptionsApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('providers');
-  const [selectedProviderTab, setSelectedProviderTab] = useState<ProviderId>('gemini');
+  const [selectedProviderTab, setSelectedProviderTab] = useState<ProviderId>('github');
   const [settings, setSettings] = useState<MscSettings>(DEFAULT_SETTINGS);
   const [dictionary, setDictionary] = useState<string[]>([]);
   const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
@@ -99,6 +100,14 @@ export const OptionsApp: React.FC = () => {
   const [openrouterModels, setOpenrouterModels] = useState<string[]>([]);
   const [loadingOpenrouterModels, setLoadingOpenrouterModels] = useState(false);
   const [openrouterModelsErr, setOpenrouterModelsErr] = useState<string | null>(null);
+
+  const [githubModels, setGithubModels] = useState<string[]>([]);
+  const [loadingGithubModels, setLoadingGithubModels] = useState(false);
+  const [githubModelsErr, setGithubModelsErr] = useState<string | null>(null);
+
+  const [mistralModels, setMistralModels] = useState<string[]>([]);
+  const [loadingMistralModels, setLoadingMistralModels] = useState(false);
+  const [mistralModelsErr, setMistralModelsErr] = useState<string | null>(null);
 
   const [newWord, setNewWord] = useState('');
   const [newDomain, setNewDomain] = useState('');
@@ -132,7 +141,9 @@ export const OptionsApp: React.FC = () => {
       setDictionary(dict);
       setDisabledDomains(doms);
       const hasAnyKey = Boolean(
-        s.providers.gemini.apiKey.trim() ||
+        s.providers.github.apiKey.trim() ||
+          s.providers.mistral.apiKey.trim() ||
+          s.providers.gemini.apiKey.trim() ||
           s.providers.groq.apiKey.trim() ||
           s.providers.openrouter.apiKey.trim()
       );
@@ -345,6 +356,56 @@ export const OptionsApp: React.FC = () => {
       setOpenrouterModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к OpenRouter.');
     } finally {
       setLoadingOpenrouterModels(false);
+    }
+  };
+
+  const handleFetchGithubModels = async () => {
+    setLoadingGithubModels(true);
+    setGithubModelsErr(null);
+    try {
+      const res = await sendMsg<OllamaModelsResult>({
+        type: 'msc:openai-models',
+        provider: 'github',
+        baseUrl: 'https://models.github.ai/inference',
+        apiKey: settings.providers.github.apiKey,
+      });
+      if (res.ok && res.models.length > 0) {
+        setGithubModels(res.models);
+        if (!res.models.includes(settings.providers.github.model)) {
+          updateProviderField('github', 'model', res.models[0]);
+        }
+      } else {
+        setGithubModelsErr(res.error ?? 'Не удалось загрузить каталог GitHub Models.');
+      }
+    } catch (err) {
+      setGithubModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к GitHub Models.');
+    } finally {
+      setLoadingGithubModels(false);
+    }
+  };
+
+  const handleFetchMistralModels = async () => {
+    setLoadingMistralModels(true);
+    setMistralModelsErr(null);
+    try {
+      const res = await sendMsg<OllamaModelsResult>({
+        type: 'msc:openai-models',
+        provider: 'mistral',
+        baseUrl: 'https://api.mistral.ai/v1',
+        apiKey: settings.providers.mistral.apiKey,
+      });
+      if (res.ok && res.models.length > 0) {
+        setMistralModels(res.models);
+        if (!res.models.includes(settings.providers.mistral.model)) {
+          updateProviderField('mistral', 'model', res.models[0]);
+        }
+      } else {
+        setMistralModelsErr(res.error ?? 'Не удалось загрузить список моделей Mistral.');
+      }
+    } catch (err) {
+      setMistralModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Mistral AI.');
+    } finally {
+      setLoadingMistralModels(false);
     }
   };
 
@@ -665,23 +726,23 @@ export const OptionsApp: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTab('providers');
-                    setSelectedProviderTab('gemini');
+                    setSelectedProviderTab('github');
                     void completeOnboarding();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                 >
-                  Подключить бесплатный Gemini
+                  GitHub Models (без VPN)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setActiveTab('providers');
-                    setSelectedProviderTab('groq');
+                    setSelectedProviderTab('mistral');
                     void completeOnboarding();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
                 >
-                  Подключить Groq
+                  Mistral AI (без VPN)
                 </button>
                 <button
                   type="button"
@@ -708,6 +769,148 @@ export const OptionsApp: React.FC = () => {
           {/* TAB 1: PROVIDERS */}
           {activeTab === 'providers' && (
             <>
+              {/* Quick Russian Quality & VPN Model Guide */}
+              <section className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold">Какую модель выбрать</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Краткая градация по качеству русского языка для работы без VPN и с VPN.
+                      Нажмите на строку, чтобы открыть настройки провайдера.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {/* Without VPN */}
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      Работают без VPN
+                    </div>
+                    <div className="space-y-1.5">
+                      {(
+                        [
+                          {
+                            id: 'github' as ProviderId,
+                            title: 'GitHub Models',
+                            model: 'openai/gpt-4.1-mini',
+                            rating: '5/5',
+                            note: 'Лучший русский без VPN',
+                          },
+                          {
+                            id: 'mistral' as ProviderId,
+                            title: 'Mistral AI',
+                            model: 'mistral-small-latest',
+                            rating: '4–5/5',
+                            note: 'Быстрый ответ (~0.5 с), Large = 5/5',
+                          },
+                          {
+                            id: 'openrouter' as ProviderId,
+                            title: 'OpenRouter (:free)',
+                            model: 'qwen/qwen3-14b:free',
+                            rating: '4/5',
+                            note: 'Открытые Qwen / Mistral без Google',
+                          },
+                          {
+                            id: 'ollama' as ProviderId,
+                            title: 'Ollama (локально)',
+                            model: 'qwen2.5:7b',
+                            rating: '4/5',
+                            note: 'На вашем ПК, 0 лимитов и без сети',
+                          },
+                        ]
+                      ).map((row) => (
+                        <button
+                          key={row.id}
+                          type="button"
+                          onClick={() => setSelectedProviderTab(row.id)}
+                          className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors ${
+                            selectedProviderTab === row.id
+                              ? 'border-emerald-400 bg-white shadow-sm dark:border-emerald-600 dark:bg-slate-900'
+                              : 'border-transparent bg-white/75 hover:border-emerald-300 dark:bg-slate-900/60 dark:hover:border-emerald-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                              {row.title}{' '}
+                              <span className="font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                ({row.model})
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                              {row.note}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                            RU {row.rating}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* With VPN */}
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                      <span className="h-2 w-2 rounded-full bg-amber-500" />
+                      Лучший выбор с VPN
+                    </div>
+                    <div className="space-y-1.5">
+                      {(
+                        [
+                          {
+                            id: 'gemini' as ProviderId,
+                            title: 'Google Gemini',
+                            model: 'gemini-3.5-flash / flash-lite',
+                            rating: '5/5',
+                            note: 'Топ пунктуация по Розенталю и большие лимиты',
+                          },
+                          {
+                            id: 'groq' as ProviderId,
+                            title: 'Groq',
+                            model: 'openai/gpt-oss-120b',
+                            rating: '5/5',
+                            note: 'Очень быстрый ответ; также qwen3-32b (4/5)',
+                          },
+                        ]
+                      ).map((row) => (
+                        <button
+                          key={row.id}
+                          type="button"
+                          onClick={() => setSelectedProviderTab(row.id)}
+                          className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors ${
+                            selectedProviderTab === row.id
+                              ? 'border-amber-400 bg-white shadow-sm dark:border-amber-600 dark:bg-slate-900'
+                              : 'border-transparent bg-white/75 hover:border-amber-300 dark:bg-slate-900/60 dark:hover:border-amber-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                              {row.title}{' '}
+                              <span className="font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                ({row.model})
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                              {row.note}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                            RU {row.rating}
+                          </span>
+                        </button>
+                      ))}
+                      <div className="rounded-lg border border-dashed border-amber-300/70 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-900/80 dark:border-amber-800/60 dark:text-amber-200/80">
+                        Удобная связка: основной провайдер <strong>GitHub Models</strong> или{' '}
+                        <strong>Mistral</strong>, а резервный <strong>OpenRouter</strong> или{' '}
+                        <strong>Ollama</strong>. Тогда проверка работает стабильно и без VPN.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
               {/* Primary & Fallback Routing */}
               <section className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                 <h2 className="mb-1 text-base font-bold">Маршрутизация и автоматический резерв</h2>
@@ -732,7 +935,7 @@ export const OptionsApp: React.FC = () => {
                     >
                       {ALL_PROVIDERS.map((id) => (
                         <option key={id} value={id}>
-                          {PROVIDER_META[id].name}
+                          {PROVIDER_META[id].name} · {PROVIDER_META[id].vpnLabel}
                         </option>
                       ))}
                     </select>
@@ -755,7 +958,7 @@ export const OptionsApp: React.FC = () => {
                       <option value="none">Без резерва</option>
                       {ALL_PROVIDERS.filter((id) => id !== settings.primaryProvider).map((id) => (
                         <option key={id} value={id}>
-                          {PROVIDER_META[id].name}
+                          {PROVIDER_META[id].name} · {PROVIDER_META[id].vpnLabel}
                         </option>
                       ))}
                     </select>
@@ -769,18 +972,29 @@ export const OptionsApp: React.FC = () => {
                   {ALL_PROVIDERS.map((id) => {
                     const active = selectedProviderTab === id;
                     const isPrimary = settings.primaryProvider === id;
+                    const meta = PROVIDER_META[id];
                     return (
                       <button
                         key={id}
                         type="button"
                         onClick={() => setSelectedProviderTab(id)}
+                        title={`${meta.name} (${meta.vpnLabel} · ${meta.russianQualityLabel})`}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                           active
                             ? 'bg-blue-600 text-white'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                         }`}
                       >
-                        {PROVIDER_META[id].shortName}
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            active
+                              ? 'bg-white/80'
+                              : meta.vpnRequired
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                          }`}
+                        />
+                        {meta.shortName}
                         {isPrimary && (
                           <span
                             className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
@@ -801,12 +1015,21 @@ export const OptionsApp: React.FC = () => {
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-bold">
                           {PROVIDER_META[selectedProviderTab].name}
                         </h3>
-                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                          {PROVIDER_META[selectedProviderTab].badge}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                            PROVIDER_META[selectedProviderTab].vpnRequired
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          }`}
+                        >
+                          {PROVIDER_META[selectedProviderTab].vpnLabel}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {PROVIDER_META[selectedProviderTab].russianQualityLabel}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -850,6 +1073,248 @@ export const OptionsApp: React.FC = () => {
                             {currentTest.details}
                           </div>
                         )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* GITHUB MODELS FORM */}
+                  {selectedProviderTab === 'github' && (
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">
+                          Персональный токен GitHub (PAT с правом models:read)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showKey.github ? 'text' : 'password'}
+                            value={settings.providers.github.apiKey}
+                            onChange={(e) =>
+                              updateProviderField('github', 'apiKey', e.target.value)
+                            }
+                            placeholder="github_pat_... или ghp_..."
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowKey((p) => ({ ...p, github: !p.github }))
+                            }
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                          >
+                            {showKey.github ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold">Модель GitHub Models</label>
+                          <button
+                            type="button"
+                            onClick={handleFetchGithubModels}
+                            disabled={loadingGithubModels}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${loadingGithubModels ? 'animate-spin' : ''}`}
+                            />
+                            Загрузить доступные модели
+                          </button>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <select
+                            value={
+                              (githubModels.length > 0
+                                ? githubModels.includes(settings.providers.github.model)
+                                : PROVIDER_META.github.defaultModels.some(
+                                    (m) => m.id === settings.providers.github.model
+                                  ))
+                                ? settings.providers.github.model
+                                : '__custom__'
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== '__custom__') {
+                                updateProviderField('github', 'model', e.target.value);
+                              }
+                            }}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          >
+                            {githubModels.length > 0
+                              ? githubModels.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))
+                              : PROVIDER_META.github.defaultModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                            <option value="__custom__">Другая модель...</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={settings.providers.github.model}
+                            onChange={(e) =>
+                              updateProviderField('github', 'model', e.target.value)
+                            }
+                            placeholder="openai/gpt-4.1-mini"
+                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        {githubModelsErr && (
+                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                            {githubModelsErr}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                          Как получить бесплатный токен GitHub Models (работает без VPN):
+                        </div>
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>
+                            Откройте{' '}
+                            <a
+                              href="https://github.com/settings/personal-access-tokens/new"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
+                            >
+                              github.com/settings/personal-access-tokens/new
+                              <ExternalLink className="h-3 w-3" />
+                            </a>{' '}
+                            и войдите в GitHub.
+                          </li>
+                          <li>
+                            Внизу откройте <em>Account permissions</em>, найдите <em>Models</em> и
+                            выберите <em>Read-only</em>.
+                          </li>
+                          <li>
+                            Нажмите «Generate token», скопируйте токен и вставьте выше. Лучший баланс
+                            скорости и русского языка: <code className="rounded bg-white/80 px-1 dark:bg-slate-800">openai/gpt-4.1-mini</code>.
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* MISTRAL AI FORM */}
+                  {selectedProviderTab === 'mistral' && (
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">API-ключ Mistral AI</label>
+                        <div className="relative">
+                          <input
+                            type={showKey.mistral ? 'text' : 'password'}
+                            value={settings.providers.mistral.apiKey}
+                            onChange={(e) =>
+                              updateProviderField('mistral', 'apiKey', e.target.value)
+                            }
+                            placeholder="Ключ с console.mistral.ai"
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowKey((p) => ({ ...p, mistral: !p.mistral }))
+                            }
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                          >
+                            {showKey.mistral ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold">Модель Mistral</label>
+                          <button
+                            type="button"
+                            onClick={handleFetchMistralModels}
+                            disabled={loadingMistralModels}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${loadingMistralModels ? 'animate-spin' : ''}`}
+                            />
+                            Загрузить доступные модели
+                          </button>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <select
+                            value={
+                              (mistralModels.length > 0
+                                ? mistralModels.includes(settings.providers.mistral.model)
+                                : PROVIDER_META.mistral.defaultModels.some(
+                                    (m) => m.id === settings.providers.mistral.model
+                                  ))
+                                ? settings.providers.mistral.model
+                                : '__custom__'
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== '__custom__') {
+                                updateProviderField('mistral', 'model', e.target.value);
+                              }
+                            }}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          >
+                            {mistralModels.length > 0
+                              ? mistralModels.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))
+                              : PROVIDER_META.mistral.defaultModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                            <option value="__custom__">Другая модель...</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={settings.providers.mistral.model}
+                            onChange={(e) =>
+                              updateProviderField('mistral', 'model', e.target.value)
+                            }
+                            placeholder="mistral-small-latest"
+                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        {mistralModelsErr && (
+                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                            {mistralModelsErr}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                          Как получить бесплатный ключ Mistral AI (работает без VPN):
+                        </div>
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>
+                            Откройте{' '}
+                            <a
+                              href="https://console.mistral.ai/api-keys"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
+                            >
+                              console.mistral.ai/api-keys
+                              <ExternalLink className="h-3 w-3" />
+                            </a>{' '}
+                            и выберите бесплатный тариф <em>Experiment</em>.
+                          </li>
+                          <li>
+                            Создайте ключ и вставьте выше. Для быстрых ответов подходит{' '}
+                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">mistral-small-latest</code>,
+                            для максимального качества русского текста{' '}
+                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">mistral-large-latest</code>.
+                          </li>
+                        </ol>
                       </div>
                     </div>
                   )}
