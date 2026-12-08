@@ -5,13 +5,14 @@ export type MascotMood = 'idle' | 'happy' | 'thinking' | 'alert' | 'error';
 interface BrandLogoProps {
   size?: number;
   mood?: MascotMood;
-  variant?: 'tile' | 'mascot';
+  variant?: 'tile' | 'face' | 'mascot';
   className?: string;
 }
 
 /**
  * Minimalist ginger-and-white guinea pig assistant mascot for MakeSenseCheck.
- * - `tile` renders the matte pine-teal icon tile (used in FloatingBadge, headers, toolbar).
+ * - `tile` renders the matte pine-teal icon tile (used in headers, toolbar, favicon).
+ * - `face` renders only the guinea pig face on a transparent background (used in FloatingBadge).
  * - `mascot` renders the transparent guinea pig with tiny paws (used in empty states & onboarding).
  * - `mood` adapts expression cleanly to check state without distracting animations.
  */
@@ -29,7 +30,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 128 128"
+      viewBox={variant === 'face' ? '10 16 108 96' : '0 0 128 128'}
       width={size}
       height={size}
       fill="none"
