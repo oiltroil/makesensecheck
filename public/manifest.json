@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MakeSenseCheck",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "Проверка орфографии, пунктуации, логики и стиля на русском языке",
   "icons": {
     "16": "icons/icon-16.png",
@@ -37,10 +37,9 @@
   ],
   "host_permissions": [
     "https://oiltroil.github.io/*",
+    "https://text.pollinations.ai/*",
     "https://api.z.ai/*",
-    "https://dashscope-intl.aliyuncs.com/*",
     "https://models.github.ai/*",
-    "https://api.mistral.ai/*",
     "https://generativelanguage.googleapis.com/*",
     "https://openrouter.ai/*",
     "https://api.groq.com/*",

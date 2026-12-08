@@ -121,7 +121,7 @@ export const PopupApp: React.FC = () => {
   const activeProviderMeta = PROVIDER_META[settings.primaryProvider];
   const providerConfigured = useMemo(() => {
     const p = settings.primaryProvider;
-    if (p === 'ollama' || p === 'custom') return true;
+    if (p === 'pollinations' || p === 'ollama' || p === 'custom') return true;
     return Boolean(settings.providers[p].apiKey.trim());
   }, [settings]);
 
@@ -550,7 +550,7 @@ export const PopupApp: React.FC = () => {
               onClick={() => chrome.runtime.openOptionsPage()}
               className="flex w-full items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
             >
-              <span>Настройте бесплатный ключ {activeProviderMeta.shortName} или выберите Ollama</span>
+              <span>Настройте бесплатный ключ {activeProviderMeta.shortName} или выберите Pollinations (без ключа)</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" />
             </button>
           )}

@@ -28,8 +28,8 @@ export const DEFAULT_SETTINGS: MscSettings = {
   theme: 'auto',
   tone: 'neutral',
   siteTones: {},
-  primaryProvider: 'zai',
-  fallbackProvider: 'qwen',
+  primaryProvider: 'pollinations',
+  fallbackProvider: 'zai',
   categories: {
     spelling: true,
     punctuation: true,
@@ -43,21 +43,17 @@ export const DEFAULT_SETTINGS: MscSettings = {
   enableLayoutFix: true,
   tautologyMode: 'soft',
   providers: {
+    pollinations: {
+      apiKey: '',
+      model: 'openai-fast',
+    },
     zai: {
       apiKey: '',
       model: 'glm-4.5-flash',
     },
-    qwen: {
-      apiKey: '',
-      model: 'qwen-plus',
-    },
     github: {
       apiKey: '',
       model: 'openai/gpt-4.1-mini',
-    },
-    mistral: {
-      apiKey: '',
-      model: 'mistral-small-latest',
     },
     gemini: {
       apiKey: '',
@@ -85,14 +81,13 @@ export const DEFAULT_SETTINGS: MscSettings = {
 };
 
 export const PROVIDER_ORDER: ProviderId[] = [
+  'pollinations',
   'zai',
-  'qwen',
   'ollama',
   'gemini',
   'groq',
   'github',
   'openrouter',
-  'mistral',
   'custom',
 ];
 
@@ -166,6 +161,23 @@ export interface ProviderMeta {
 }
 
 export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
+  pollinations: {
+    id: 'pollinations',
+    name: 'Pollinations (Без ключа и VPN)',
+    shortName: 'Pollinations',
+    badge: 'Без VPN · Без ключа',
+    vpnRequired: false,
+    vpnLabel: 'Без VPN · Без ключа',
+    russianRating: 5,
+    russianQualityLabel: 'Русский 5/5 (GPT-6 Luna)',
+    recommendedModel: 'openai-fast',
+    description: 'Работает в РФ сразу после установки: без VPN, без регистрации и без обязательного ключа (1 запрос раз в 45 сек без ключа).',
+    requiresKey: false,
+    defaultModels: [
+      { id: 'openai-fast', label: 'openai-fast (Русский 5/5 · GPT-6 Luna, без ключа)' },
+      { id: 'openai', label: 'openai (Русский 5/5 · Автовыбор GPT)' },
+    ],
+  },
   zai: {
     id: 'zai',
     name: 'Z.ai (GLM-Flash · Free)',
@@ -182,25 +194,6 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
       { id: 'glm-4.5-flash', label: 'glm-4.5-flash (Русский 4/5 · Бесплатно без VPN)' },
       { id: 'glm-4.7-flash', label: 'glm-4.7-flash (Русский 4/5 · Новая бесплатная)' },
       { id: 'glm-4-flash', label: 'glm-4-flash (Русский 4/5 · Быстрая бесплатная)' },
-    ],
-  },
-  qwen: {
-    id: 'qwen',
-    name: 'Qwen (Alibaba Cloud)',
-    shortName: 'Qwen',
-    badge: 'Без VPN · Пробный лимит',
-    vpnRequired: false,
-    vpnLabel: 'Без VPN',
-    russianRating: 5,
-    russianQualityLabel: 'Русский 5/5 (Топ без VPN)',
-    recommendedModel: 'qwen-plus',
-    description: 'Официальный API Alibaba Cloud Model Studio (DashScope Intl): сильный русский язык и прямой доступ без VPN.',
-    requiresKey: true,
-    defaultModels: [
-      { id: 'qwen-plus', label: 'qwen-plus (Русский 5/5 · Лучший баланс без VPN)' },
-      { id: 'qwen-turbo', label: 'qwen-turbo (Русский 4/5 · Самая быстрая)' },
-      { id: 'qwen-max', label: 'qwen-max (Русский 5/5 · Макс. качество)' },
-      { id: 'qwen3-32b', label: 'qwen3-32b (Русский 5/5 · Открытая Qwen 3)' },
     ],
   },
   ollama: {
@@ -296,24 +289,6 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
       { id: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B (:free · Русский 4/5)' },
       { id: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1 (:free · Русский 4/5)' },
       { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (:free · Русский 4/5)' },
-    ],
-  },
-  mistral: {
-    id: 'mistral',
-    name: 'Mistral AI (Платный API)',
-    shortName: 'Mistral',
-    badge: 'Без VPN · Платный',
-    vpnRequired: false,
-    vpnLabel: 'Без VPN · Платный',
-    russianRating: 5,
-    russianQualityLabel: 'Русский 5/5 (Large) / 4/5 (Small)',
-    recommendedModel: 'mistral-small-latest',
-    description: 'Прямой API Mistral: работает в РФ без VPN и быстро отвечает, но для вызовов API требуется баланс/подписка.',
-    requiresKey: true,
-    defaultModels: [
-      { id: 'mistral-small-latest', label: 'mistral-small-latest (Русский 4/5 · Быстрая)' },
-      { id: 'mistral-large-latest', label: 'mistral-large-latest (Русский 5/5 · Глубокий разбор)' },
-      { id: 'open-mistral-nemo', label: 'open-mistral-nemo (Русский 4/5 · Лёгкая)' },
     ],
   },
   custom: {

@@ -104,7 +104,7 @@ export async function callGeminiJson(
         code: 'AUTH_ERROR',
         status: response.status,
         message:
-          'Google Gemini недоступен из вашего региона (нужен VPN). Без VPN работают Z.ai (GLM-Flash), Qwen (Alibaba) и Ollama.',
+          'Google Gemini недоступен из вашего региона (нужен VPN). Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.',
         details: errBody.slice(0, 300),
         retryableForFallback: true,
       });
@@ -194,7 +194,7 @@ export async function fetchGeminiModels(apiKeyInput: string): Promise<OllamaMode
           ok: false,
           models: [],
           error:
-            'Google Gemini недоступен без VPN в вашем регионе. Включите VPN или выберите Z.ai (GLM-Flash) / Qwen (Alibaba) / Ollama.',
+            'Google Gemini недоступен без VPN в вашем регионе. Включите VPN или выберите Pollinations / Z.ai (GLM-Flash) / Ollama.',
         };
       }
       return {

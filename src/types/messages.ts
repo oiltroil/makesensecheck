@@ -56,7 +56,7 @@ export type MscMessage =
     }
   | {
       type: 'msc:openai-models';
-      provider: 'zai' | 'qwen' | 'github' | 'mistral' | 'groq' | 'openrouter' | 'custom';
+      provider: 'pollinations' | 'zai' | 'github' | 'groq' | 'openrouter' | 'custom';
       baseUrl: string;
       apiKey: string;
     }

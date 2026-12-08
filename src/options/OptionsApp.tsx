@@ -73,7 +73,7 @@ const ALL_PROVIDERS: ProviderId[] = PROVIDER_ORDER;
 
 export const OptionsApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('providers');
-  const [selectedProviderTab, setSelectedProviderTab] = useState<ProviderId>('zai');
+  const [selectedProviderTab, setSelectedProviderTab] = useState<ProviderId>('pollinations');
   const [settings, setSettings] = useState<MscSettings>(DEFAULT_SETTINGS);
   const [dictionary, setDictionary] = useState<string[]>([]);
   const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
@@ -105,17 +105,13 @@ export const OptionsApp: React.FC = () => {
   const [loadingGithubModels, setLoadingGithubModels] = useState(false);
   const [githubModelsErr, setGithubModelsErr] = useState<string | null>(null);
 
-  const [mistralModels, setMistralModels] = useState<string[]>([]);
-  const [loadingMistralModels, setLoadingMistralModels] = useState(false);
-  const [mistralModelsErr, setMistralModelsErr] = useState<string | null>(null);
+  const [pollinationsModels, setPollinationsModels] = useState<string[]>([]);
+  const [loadingPollinationsModels, setLoadingPollinationsModels] = useState(false);
+  const [pollinationsModelsErr, setPollinationsModelsErr] = useState<string | null>(null);
 
   const [zaiModels, setZaiModels] = useState<string[]>([]);
   const [loadingZaiModels, setLoadingZaiModels] = useState(false);
   const [zaiModelsErr, setZaiModelsErr] = useState<string | null>(null);
-
-  const [qwenModels, setQwenModels] = useState<string[]>([]);
-  const [loadingQwenModels, setLoadingQwenModels] = useState(false);
-  const [qwenModelsErr, setQwenModelsErr] = useState<string | null>(null);
 
   const [newWord, setNewWord] = useState('');
   const [newDomain, setNewDomain] = useState('');
@@ -149,10 +145,9 @@ export const OptionsApp: React.FC = () => {
       setDictionary(dict);
       setDisabledDomains(doms);
       const hasAnyKey = Boolean(
-        s.providers.zai.apiKey.trim() ||
-          s.providers.qwen.apiKey.trim() ||
+        s.providers.pollinations.apiKey.trim() ||
+          s.providers.zai.apiKey.trim() ||
           s.providers.github.apiKey.trim() ||
-          s.providers.mistral.apiKey.trim() ||
           s.providers.gemini.apiKey.trim() ||
           s.providers.groq.apiKey.trim() ||
           s.providers.openrouter.apiKey.trim()
@@ -394,28 +389,30 @@ export const OptionsApp: React.FC = () => {
     }
   };
 
-  const handleFetchMistralModels = async () => {
-    setLoadingMistralModels(true);
-    setMistralModelsErr(null);
+  const handleFetchPollinationsModels = async () => {
+    setLoadingPollinationsModels(true);
+    setPollinationsModelsErr(null);
     try {
       const res = await sendMsg<OllamaModelsResult>({
         type: 'msc:openai-models',
-        provider: 'mistral',
-        baseUrl: 'https://api.mistral.ai/v1',
-        apiKey: settings.providers.mistral.apiKey,
+        provider: 'pollinations',
+        baseUrl: 'https://text.pollinations.ai',
+        apiKey: settings.providers.pollinations.apiKey,
       });
       if (res.ok && res.models.length > 0) {
-        setMistralModels(res.models);
-        if (!res.models.includes(settings.providers.mistral.model)) {
-          updateProviderField('mistral', 'model', res.models[0]);
+        setPollinationsModels(res.models);
+        if (!res.models.includes(settings.providers.pollinations.model)) {
+          updateProviderField('pollinations', 'model', res.models[0]);
         }
       } else {
-        setMistralModelsErr(res.error ?? 'Не удалось загрузить список моделей Mistral.');
+        setPollinationsModelsErr(res.error ?? 'Не удалось загрузить список моделей Pollinations.');
       }
     } catch (err) {
-      setMistralModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Mistral AI.');
+      setPollinationsModelsErr(
+        err instanceof Error ? err.message : 'Ошибка запроса к Pollinations.'
+      );
     } finally {
-      setLoadingMistralModels(false);
+      setLoadingPollinationsModels(false);
     }
   };
 
@@ -441,31 +438,6 @@ export const OptionsApp: React.FC = () => {
       setZaiModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Z.ai.');
     } finally {
       setLoadingZaiModels(false);
-    }
-  };
-
-  const handleFetchQwenModels = async () => {
-    setLoadingQwenModels(true);
-    setQwenModelsErr(null);
-    try {
-      const res = await sendMsg<OllamaModelsResult>({
-        type: 'msc:openai-models',
-        provider: 'qwen',
-        baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-        apiKey: settings.providers.qwen.apiKey,
-      });
-      if (res.ok && res.models.length > 0) {
-        setQwenModels(res.models);
-        if (!res.models.includes(settings.providers.qwen.model)) {
-          updateProviderField('qwen', 'model', res.models[0]);
-        }
-      } else {
-        setQwenModelsErr(res.error ?? 'Не удалось загрузить список моделей Qwen.');
-      }
-    } catch (err) {
-      setQwenModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Qwen (Alibaba).');
-    } finally {
-      setLoadingQwenModels(false);
     }
   };
 
@@ -777,11 +749,22 @@ export const OptionsApp: React.FC = () => {
                 Добро пожаловать в MakeSenseCheck
               </div>
               <p className="mb-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Офлайн-проверка орфографии, типографики, раскладки, канцелярита и ИИ-шаблонов уже
-                работает в полях ввода на всех сайтах. Для проверки запятых по Розенталю, логики,
-                синонимов и кнопки «Очеловечить» можно бесплатно подключить ИИ.
+                Офлайн-проверка и глубокий разбор через Pollinations уже готовы к работе без VPN и
+                без регистрации. Чтобы проверки шли без пауз, ниже можно добавить бесплатный
+                резервный ключ Z.ai или подключить провайдер для работы с VPN.
               </p>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('providers');
+                    setSelectedProviderTab('pollinations');
+                    void completeOnboarding();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Pollinations (без ключа и VPN)
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -789,20 +772,9 @@ export const OptionsApp: React.FC = () => {
                     setSelectedProviderTab('zai');
                     void completeOnboarding();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  Z.ai GLM-Flash (без VPN)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('providers');
-                    setSelectedProviderTab('qwen');
-                    void completeOnboarding();
-                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
                 >
-                  Qwen (без VPN)
+                  Z.ai GLM-Flash (без VPN)
                 </button>
                 <button
                   type="button"
@@ -852,18 +824,18 @@ export const OptionsApp: React.FC = () => {
                       {(
                         [
                           {
+                            id: 'pollinations' as ProviderId,
+                            title: 'Pollinations',
+                            model: 'openai-fast',
+                            rating: '5/5',
+                            note: 'Работает сразу без ключа и регистрации (1 запрос / 45 сек)',
+                          },
+                          {
                             id: 'zai' as ProviderId,
                             title: 'Z.ai (GLM-Flash)',
                             model: 'glm-4.5-flash',
                             rating: '4/5',
-                            note: 'Бесплатно без карты, прямой доступ',
-                          },
-                          {
-                            id: 'qwen' as ProviderId,
-                            title: 'Qwen (Alibaba)',
-                            model: 'qwen-plus',
-                            rating: '5/5',
-                            note: 'Лучший русский без VPN (нужна верификация аккаунта)',
+                            note: 'Бесплатно без карты и телефона, удобен как резерв',
                           },
                           {
                             id: 'ollama' as ProviderId,
@@ -871,13 +843,6 @@ export const OptionsApp: React.FC = () => {
                             model: 'qwen2.5:7b',
                             rating: '4/5',
                             note: 'На вашем ПК, без интернета и лимитов',
-                          },
-                          {
-                            id: 'mistral' as ProviderId,
-                            title: 'Mistral AI',
-                            model: 'mistral-small-latest',
-                            rating: '4–5/5',
-                            note: 'Без VPN и быстро, но API платный',
                           },
                         ]
                       ).map((row) => (
@@ -1146,6 +1111,134 @@ export const OptionsApp: React.FC = () => {
                     </div>
                   )}
 
+                  {/* POLLINATIONS FORM */}
+                  {selectedProviderTab === 'pollinations' && (
+                    <div className="space-y-3.5">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold">Модель Pollinations</label>
+                          <button
+                            type="button"
+                            onClick={handleFetchPollinationsModels}
+                            disabled={loadingPollinationsModels}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${loadingPollinationsModels ? 'animate-spin' : ''}`}
+                            />
+                            Загрузить доступные модели
+                          </button>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <select
+                            value={
+                              (pollinationsModels.length > 0
+                                ? pollinationsModels.includes(settings.providers.pollinations.model)
+                                : PROVIDER_META.pollinations.defaultModels.some(
+                                    (m) => m.id === settings.providers.pollinations.model
+                                  ))
+                                ? settings.providers.pollinations.model
+                                : '__custom__'
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== '__custom__') {
+                                updateProviderField('pollinations', 'model', e.target.value);
+                              }
+                            }}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          >
+                            {pollinationsModels.length > 0
+                              ? pollinationsModels.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))
+                              : PROVIDER_META.pollinations.defaultModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                            <option value="__custom__">Другая модель...</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={settings.providers.pollinations.model}
+                            onChange={(e) =>
+                              updateProviderField('pollinations', 'model', e.target.value)
+                            }
+                            placeholder="openai-fast"
+                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        {pollinationsModelsErr && (
+                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                            {pollinationsModelsErr}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">
+                          API-ключ Pollinations{' '}
+                          <span className="font-normal text-slate-400">(необязательно)</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showKey.pollinations ? 'text' : 'password'}
+                            value={settings.providers.pollinations.apiKey}
+                            onChange={(e) =>
+                              updateProviderField('pollinations', 'apiKey', e.target.value)
+                            }
+                            placeholder="Можно оставить пустым — работает без ключа"
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowKey((p) => ({ ...p, pollinations: !p.pollinations }))
+                            }
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                          >
+                            {showKey.pollinations ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                          Готово к работе без ключа и без VPN:
+                        </div>
+                        <ul className="list-disc space-y-1 pl-4">
+                          <li>
+                            Нажмите «Проверить подключение» выше — модель{' '}
+                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">openai-fast</code>{' '}
+                            отвечает напрямую из РФ с флагом <code className="rounded bg-white/80 px-1 dark:bg-slate-800">private: true</code>.
+                          </li>
+                          <li>
+                            Без ключа действует мягкий лимит (1 запрос раз в 45 секунд). Поставьте{' '}
+                            <strong>Z.ai (GLM-Flash)</strong> резервным провайдером, чтобы частые
+                            проверки переключались на него автоматически, или при желании получите
+                            ключ на{' '}
+                            <a
+                              href="https://enter.pollinations.ai/?ref=text"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
+                            >
+                              enter.pollinations.ai
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                            .
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Z.AI (GLM-FLASH) FORM */}
                   {selectedProviderTab === 'zai' && (
                     <div className="space-y-3.5">
@@ -1257,125 +1350,6 @@ export const OptionsApp: React.FC = () => {
                             <code className="rounded bg-white/80 px-1 dark:bg-slate-800">glm-4.5-flash</code> /{' '}
                             <code className="rounded bg-white/80 px-1 dark:bg-slate-800">glm-4.7-flash</code>{' '}
                             бесплатны и работают в РФ напрямую без VPN.
-                          </li>
-                        </ol>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* QWEN (ALIBABA CLOUD DASHSCOPE) FORM */}
-                  {selectedProviderTab === 'qwen' && (
-                    <div className="space-y-3.5">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold">
-                          API-ключ Alibaba Cloud Model Studio (DashScope Intl)
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showKey.qwen ? 'text' : 'password'}
-                            value={settings.providers.qwen.apiKey}
-                            onChange={(e) =>
-                              updateProviderField('qwen', 'apiKey', e.target.value)
-                            }
-                            placeholder="sk-..."
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowKey((p) => ({ ...p, qwen: !p.qwen }))}
-                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                          >
-                            {showKey.qwen ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="mb-1 flex items-center justify-between">
-                          <label className="text-xs font-semibold">Модель Qwen</label>
-                          <button
-                            type="button"
-                            onClick={handleFetchQwenModels}
-                            disabled={loadingQwenModels}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                          >
-                            <RefreshCw
-                              className={`h-3 w-3 ${loadingQwenModels ? 'animate-spin' : ''}`}
-                            />
-                            Загрузить доступные модели
-                          </button>
-                        </div>
-                        <div className="flex flex-col gap-2 sm:flex-row">
-                          <select
-                            value={
-                              (qwenModels.length > 0
-                                ? qwenModels.includes(settings.providers.qwen.model)
-                                : PROVIDER_META.qwen.defaultModels.some(
-                                    (m) => m.id === settings.providers.qwen.model
-                                  ))
-                                ? settings.providers.qwen.model
-                                : '__custom__'
-                            }
-                            onChange={(e) => {
-                              if (e.target.value !== '__custom__') {
-                                updateProviderField('qwen', 'model', e.target.value);
-                              }
-                            }}
-                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          >
-                            {qwenModels.length > 0
-                              ? qwenModels.map((m) => (
-                                  <option key={m} value={m}>
-                                    {m}
-                                  </option>
-                                ))
-                              : PROVIDER_META.qwen.defaultModels.map((m) => (
-                                  <option key={m.id} value={m.id}>
-                                    {m.label}
-                                  </option>
-                                ))}
-                            <option value="__custom__">Другая модель...</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={settings.providers.qwen.model}
-                            onChange={(e) =>
-                              updateProviderField('qwen', 'model', e.target.value)
-                            }
-                            placeholder="qwen-plus"
-                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          />
-                        </div>
-                        {qwenModelsErr && (
-                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
-                            {qwenModelsErr}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
-                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
-                          Как получить ключ Qwen в Alibaba Cloud Model Studio (работает без VPN):
-                        </div>
-                        <ol className="list-decimal space-y-1 pl-4">
-                          <li>
-                            Откройте{' '}
-                            <a
-                              href="https://modelstudio.console.alibabacloud.com/"
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
-                            >
-                              modelstudio.console.alibabacloud.com
-                              <ExternalLink className="h-3 w-3" />
-                            </a>{' '}
-                            и выберите регион <em>Singapore (International)</em>.
-                          </li>
-                          <li>
-                            Создайте API-ключ в разделе <em>API-KEY</em> и вставьте выше. Новым
-                            аккаунтам выдаётся бесплатная пробная квота (обычно 1 млн токенов на 90
-                            дней); для русского языка лучше всего подходит{' '}
-                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">qwen-plus</code>.
                           </li>
                         </ol>
                       </div>
@@ -1499,125 +1473,6 @@ export const OptionsApp: React.FC = () => {
                           <li>
                             Нажмите «Generate token», скопируйте токен и вставьте выше. Лучший баланс
                             скорости и русского языка: <code className="rounded bg-white/80 px-1 dark:bg-slate-800">openai/gpt-4.1-mini</code>.
-                          </li>
-                        </ol>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* MISTRAL AI FORM */}
-                  {selectedProviderTab === 'mistral' && (
-                    <div className="space-y-3.5">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold">API-ключ Mistral AI</label>
-                        <div className="relative">
-                          <input
-                            type={showKey.mistral ? 'text' : 'password'}
-                            value={settings.providers.mistral.apiKey}
-                            onChange={(e) =>
-                              updateProviderField('mistral', 'apiKey', e.target.value)
-                            }
-                            placeholder="Ключ с console.mistral.ai"
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setShowKey((p) => ({ ...p, mistral: !p.mistral }))
-                            }
-                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                          >
-                            {showKey.mistral ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="mb-1 flex items-center justify-between">
-                          <label className="text-xs font-semibold">Модель Mistral</label>
-                          <button
-                            type="button"
-                            onClick={handleFetchMistralModels}
-                            disabled={loadingMistralModels}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                          >
-                            <RefreshCw
-                              className={`h-3 w-3 ${loadingMistralModels ? 'animate-spin' : ''}`}
-                            />
-                            Загрузить доступные модели
-                          </button>
-                        </div>
-                        <div className="flex flex-col gap-2 sm:flex-row">
-                          <select
-                            value={
-                              (mistralModels.length > 0
-                                ? mistralModels.includes(settings.providers.mistral.model)
-                                : PROVIDER_META.mistral.defaultModels.some(
-                                    (m) => m.id === settings.providers.mistral.model
-                                  ))
-                                ? settings.providers.mistral.model
-                                : '__custom__'
-                            }
-                            onChange={(e) => {
-                              if (e.target.value !== '__custom__') {
-                                updateProviderField('mistral', 'model', e.target.value);
-                              }
-                            }}
-                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          >
-                            {mistralModels.length > 0
-                              ? mistralModels.map((m) => (
-                                  <option key={m} value={m}>
-                                    {m}
-                                  </option>
-                                ))
-                              : PROVIDER_META.mistral.defaultModels.map((m) => (
-                                  <option key={m.id} value={m.id}>
-                                    {m.label}
-                                  </option>
-                                ))}
-                            <option value="__custom__">Другая модель...</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={settings.providers.mistral.model}
-                            onChange={(e) =>
-                              updateProviderField('mistral', 'model', e.target.value)
-                            }
-                            placeholder="mistral-small-latest"
-                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
-                          />
-                        </div>
-                        {mistralModelsErr && (
-                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
-                            {mistralModelsErr}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-                        <div className="mb-1.5 font-semibold text-slate-800 dark:text-slate-200">
-                          Подключение Mistral AI (без VPN, но API требует оплаты):
-                        </div>
-                        <ol className="list-decimal space-y-1 pl-4">
-                          <li>
-                            Откройте{' '}
-                            <a
-                              href="https://console.mistral.ai/api-keys"
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-0.5 font-semibold text-blue-600 underline dark:text-blue-400"
-                            >
-                              console.mistral.ai/api-keys
-                              <ExternalLink className="h-3 w-3" />
-                            </a>{' '}
-                            и активируйте Pay-as-you-go или подписку (без неё API возвращает 402).
-                          </li>
-                          <li>
-                            Создайте ключ и вставьте выше. Для быстрых ответов подходит{' '}
-                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">mistral-small-latest</code>,
-                            для максимального качества русского текста{' '}
-                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">mistral-large-latest</code>.
                           </li>
                         </ol>
                       </div>

@@ -148,6 +148,7 @@ export const ContentApp: React.FC = () => {
   const hoverCloseTimerRef = useRef<number | null>(null);
   const lastMouseMoveTsRef = useRef(0);
   const isPointerInPopoverRef = useRef(false);
+  const suppressAutoCheckUntilRef = useRef(0);
   const requestSeqRef = useRef(0);
   const latestDeepReqRef = useRef(0);
   const latestLocalReqRef = useRef(0);
@@ -173,10 +174,10 @@ export const ContentApp: React.FC = () => {
     ) {
       return settings.fallbackProvider;
     }
-    const candidates: ProviderId[] = ['zai', 'qwen', 'ollama', 'gemini', 'groq', 'github', 'openrouter', 'mistral'];
+    const candidates: ProviderId[] = ['pollinations', 'zai', 'ollama', 'gemini', 'groq', 'github', 'openrouter'];
     for (const id of candidates) {
       if (id === settings.primaryProvider) continue;
-      if (id === 'ollama') return 'ollama';
+      if (id === 'pollinations' || id === 'ollama') return id;
       if (settings.providers[id].apiKey.trim()) return id;
     }
     return null;
@@ -373,7 +374,7 @@ export const ContentApp: React.FC = () => {
 
   // Level 1: Instant offline local spellcheck + layout + punctuation + Glavred + tautology
   const runLocalCheck = useCallback(
-    async (el: EditableElement) => {
+    async (el: EditableElement, preserveLlmIssues = false) => {
       if (!el.isConnected || activeFieldRef.current !== el) return;
       const text = getFieldText(el);
       const reqId = ++requestSeqRef.current;
@@ -397,7 +398,25 @@ export const ContentApp: React.FC = () => {
           return;
         }
         if (getFieldText(el) === text) {
-          setIssues(filterIgnored(el, res.issues ?? []));
+          const freshLocal = filterIgnored(el, res.issues ?? []);
+          if (preserveLlmIssues) {
+            setIssues((prev) => {
+              const keptLlm = prev.filter(
+                (i) => i.source === 'llm' && i.startOffset >= 0 && i.endOffset <= text.length
+              );
+              const nonOverlappingLocal = freshLocal.filter(
+                (loc) =>
+                  !keptLlm.some(
+                    (llm) => loc.startOffset < llm.endOffset && llm.startOffset < loc.endOffset
+                  )
+              );
+              return [...keptLlm, ...nonOverlappingLocal].sort(
+                (a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset
+              );
+            });
+          } else {
+            setIssues(freshLocal);
+          }
         }
       } catch {
         // Extension context might have been reloaded
@@ -530,6 +549,25 @@ export const ContentApp: React.FC = () => {
     setCanUndo(true);
   }, []);
 
+  const markExtensionEdit = useCallback((el: EditableElement) => {
+    // Prevent synthetic input events from our own replacements/undo from triggering a new AI deep check
+    suppressAutoCheckUntilRef.current = performance.now() + 500;
+    if (localTimerRef.current !== null) {
+      window.clearTimeout(localTimerRef.current);
+      localTimerRef.current = null;
+    }
+    if (deepTimerRef.current !== null) {
+      window.clearTimeout(deepTimerRef.current);
+      deepTimerRef.current = null;
+    }
+    latestDeepReqRef.current = ++requestSeqRef.current;
+    setIsCheckingDeep(false);
+    sendRuntimeMessage({
+      type: 'msc:cancel-check',
+      fieldId: getFieldId(el),
+    }).catch(() => {});
+  }, []);
+
   const handleUndo = useCallback(() => {
     const el = activeFieldRef.current;
     if (!el || !el.isConnected) return;
@@ -543,13 +581,18 @@ export const ContentApp: React.FC = () => {
     undoStackByFieldRef.current.set(el, remaining);
     setCanUndo(remaining.length > 0);
 
+    markExtensionEdit(el);
     const restored = restoreFieldTextSnapshot(el, snap.text, snap.cursor);
     if (restored) {
       setActivePopover(null);
       scheduleGeometryRefresh();
-      scheduleChecksForField(el);
+      window.setTimeout(() => {
+        if (activeFieldRef.current === el) {
+          runLocalCheck(el, false);
+        }
+      }, 150);
     }
-  }, [scheduleChecksForField, scheduleGeometryRefresh]);
+  }, [markExtensionEdit, runLocalCheck, scheduleGeometryRefresh]);
 
   const openPopoverForIssue = useCallback((issue: TextIssue) => {
     const rect = issueRectsRef.current.find((r) => r.issueId === issue.id);
@@ -575,6 +618,7 @@ export const ContentApp: React.FC = () => {
       if (!el) return;
 
       pushUndoSnapshot(el);
+      markExtensionEdit(el);
       const applied = replaceTextRange(el, issue.startOffset, issue.endOffset, replacement);
       if (!applied) return;
 
@@ -598,11 +642,11 @@ export const ContentApp: React.FC = () => {
       scheduleGeometryRefresh();
       window.setTimeout(() => {
         if (activeFieldRef.current === el) {
-          runLocalCheck(el);
+          runLocalCheck(el, true);
         }
       }, 150);
     },
-    [handleUndo, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
 
   // Batch "Fix All" (applies non-overlapping replacements from end to start with atomic 1-click Undo)
@@ -629,20 +673,42 @@ export const ContentApp: React.FC = () => {
       if (nonOverlapping.length === 0) return;
 
       pushUndoSnapshot(el);
+      markExtensionEdit(el);
 
       let appliedCount = 0;
-      const appliedIds = new Set<string>();
+      const appliedEdits: Array<{ start: number; end: number; delta: number; id: string }> = [];
       for (const iss of nonOverlapping) {
-        const ok = replaceTextRange(el, iss.startOffset, iss.endOffset, iss.replacements[0]);
+        const rep = iss.replacements[0];
+        const ok = replaceTextRange(el, iss.startOffset, iss.endOffset, rep);
         if (ok) {
           appliedCount++;
-          appliedIds.add(iss.id);
+          appliedEdits.push({
+            start: iss.startOffset,
+            end: iss.endOffset,
+            delta: rep.length - (iss.endOffset - iss.startOffset),
+            id: iss.id,
+          });
         }
       }
 
       if (appliedCount > 0) {
+        const appliedIds = new Set(appliedEdits.map((e) => e.id));
         setActivePopover(null);
-        setIssues((prev) => prev.filter((i) => !appliedIds.has(i.id)));
+        setIssues((prev) =>
+          prev
+            .filter((i) => !appliedIds.has(i.id))
+            .map((i) => {
+              let shift = 0;
+              for (const edit of appliedEdits) {
+                if (edit.end <= i.startOffset) {
+                  shift += edit.delta;
+                }
+              }
+              return shift !== 0
+                ? { ...i, startOffset: i.startOffset + shift, endOffset: i.endOffset + shift }
+                : i;
+            })
+        );
         if (!category) {
           setIsDrawerOpen(false);
         }
@@ -655,12 +721,12 @@ export const ContentApp: React.FC = () => {
         scheduleGeometryRefresh();
         window.setTimeout(() => {
           if (activeFieldRef.current === el) {
-            runLocalCheck(el);
+            runLocalCheck(el, true);
           }
         }, 200);
       }
     },
-    [handleUndo, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
 
   const handleNavigateIssue = useCallback(
@@ -778,6 +844,10 @@ export const ContentApp: React.FC = () => {
         return;
       }
       setSelectionState(null);
+      if (performance.now() < suppressAutoCheckUntilRef.current) {
+        scheduleGeometryRefresh();
+        return;
+      }
       scheduleChecksForField(target);
       scheduleGeometryRefresh();
     };
@@ -1147,16 +1217,35 @@ export const ContentApp: React.FC = () => {
     (replacement: string) => {
       const el = activeFieldRef.current;
       if (!el || !selectionState) return;
+      const { start, end } = selectionState;
       pushUndoSnapshot(el);
-      replaceTextRange(el, selectionState.start, selectionState.end, replacement);
+      markExtensionEdit(el);
+      const applied = replaceTextRange(el, start, end, replacement);
       setSelectionState(null);
+      if (!applied) return;
+
+      const delta = replacement.length - (end - start);
+      setIssues((prev) =>
+        prev
+          .filter((i) => i.endOffset <= start || i.startOffset >= end)
+          .map((i) =>
+            i.startOffset >= end
+              ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
+              : i
+          )
+      );
       showToast('success', 'Фрагмент заменён.', 5000, {
         label: 'Отменить',
         onClick: handleUndo,
       });
-      scheduleChecksForField(el);
+      scheduleGeometryRefresh();
+      window.setTimeout(() => {
+        if (activeFieldRef.current === el) {
+          runLocalCheck(el, true);
+        }
+      }, 150);
     },
-    [handleUndo, pushUndoSnapshot, scheduleChecksForField, selectionState, showToast]
+    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, selectionState, showToast]
   );
 
   const handleRunContextCheck = useCallback(

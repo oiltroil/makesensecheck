@@ -1,11 +1,29 @@
-import type { MscSettings } from '../types';
-import { DEFAULT_SETTINGS, MSC_STORAGE_KEYS } from './constants';
+import type { FallbackProviderId, MscSettings, ProviderId } from '../types';
+import { DEFAULT_SETTINGS, MSC_STORAGE_KEYS, PROVIDER_ORDER } from './constants';
 
 const RETIRED_GEMINI_MODELS = new Set(['gemini-2.5-flash-lite', 'gemini-2.0-flash']);
 const RETIRED_GROQ_MODELS = new Set(['llama-3.1-8b-instant']);
+const VALID_PROVIDERS = new Set<string>(PROVIDER_ORDER);
+
+function normalizePrimaryProvider(raw: unknown): ProviderId {
+  if (typeof raw === 'string' && VALID_PROVIDERS.has(raw)) {
+    return raw as ProviderId;
+  }
+  return DEFAULT_SETTINGS.primaryProvider;
+}
+
+function normalizeFallbackProvider(raw: unknown, primary: ProviderId): FallbackProviderId {
+  if (raw === 'none') return 'none';
+  if (typeof raw === 'string' && VALID_PROVIDERS.has(raw)) {
+    return raw as FallbackProviderId;
+  }
+  return primary === 'zai' ? 'pollinations' : DEFAULT_SETTINGS.fallbackProvider;
+}
 
 function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
   if (!raw) return structuredClone(DEFAULT_SETTINGS);
+  const primaryProvider = normalizePrimaryProvider(raw.primaryProvider);
+  const fallbackProvider = normalizeFallbackProvider(raw.fallbackProvider, primaryProvider);
   const geminiCfg = { ...DEFAULT_SETTINGS.providers.gemini, ...(raw.providers?.gemini ?? {}) };
   if (RETIRED_GEMINI_MODELS.has(geminiCfg.model)) {
     geminiCfg.model = 'gemini-3.5-flash-lite';
@@ -17,6 +35,8 @@ function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
+    primaryProvider,
+    fallbackProvider,
     siteTones: {
       ...(raw.siteTones ?? {}),
     },
@@ -25,10 +45,12 @@ function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
       ...(raw.categories ?? {}),
     },
     providers: {
+      pollinations: {
+        ...DEFAULT_SETTINGS.providers.pollinations,
+        ...(raw.providers?.pollinations ?? {}),
+      },
       zai: { ...DEFAULT_SETTINGS.providers.zai, ...(raw.providers?.zai ?? {}) },
-      qwen: { ...DEFAULT_SETTINGS.providers.qwen, ...(raw.providers?.qwen ?? {}) },
       github: { ...DEFAULT_SETTINGS.providers.github, ...(raw.providers?.github ?? {}) },
-      mistral: { ...DEFAULT_SETTINGS.providers.mistral, ...(raw.providers?.mistral ?? {}) },
       gemini: geminiCfg,
       ollama: { ...DEFAULT_SETTINGS.providers.ollama, ...(raw.providers?.ollama ?? {}) },
       openrouter: { ...DEFAULT_SETTINGS.providers.openrouter, ...(raw.providers?.openrouter ?? {}) },
@@ -58,10 +80,12 @@ export async function updateSettings(patch: Partial<MscSettings>): Promise<MscSe
     },
     providers: patch.providers
       ? {
+          pollinations: {
+            ...current.providers.pollinations,
+            ...(patch.providers.pollinations ?? {}),
+          },
           zai: { ...current.providers.zai, ...(patch.providers.zai ?? {}) },
-          qwen: { ...current.providers.qwen, ...(patch.providers.qwen ?? {}) },
           github: { ...current.providers.github, ...(patch.providers.github ?? {}) },
-          mistral: { ...current.providers.mistral, ...(patch.providers.mistral ?? {}) },
           gemini: { ...current.providers.gemini, ...(patch.providers.gemini ?? {}) },
           ollama: { ...current.providers.ollama, ...(patch.providers.ollama ?? {}) },
           openrouter: { ...current.providers.openrouter, ...(patch.providers.openrouter ?? {}) },

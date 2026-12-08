@@ -22,6 +22,17 @@ export async function callSingleProvider(
   req: LlmJsonRequest
 ): Promise<string> {
   switch (provider) {
+    case 'pollinations':
+      return callOpenAiCompatJson(
+        {
+          provider: 'pollinations',
+          baseUrl: 'https://text.pollinations.ai/openai',
+          apiKey: settings.providers.pollinations.apiKey,
+          model: settings.providers.pollinations.model || 'openai-fast',
+          requireApiKey: false,
+        },
+        req
+      );
     case 'zai':
       return callOpenAiCompatJson(
         {
@@ -33,17 +44,6 @@ export async function callSingleProvider(
         },
         req
       );
-    case 'qwen':
-      return callOpenAiCompatJson(
-        {
-          provider: 'qwen',
-          baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-          apiKey: settings.providers.qwen.apiKey,
-          model: settings.providers.qwen.model || 'qwen-plus',
-          requireApiKey: true,
-        },
-        req
-      );
     case 'github':
       return callOpenAiCompatJson(
         {
@@ -51,17 +51,6 @@ export async function callSingleProvider(
           baseUrl: 'https://models.github.ai/inference',
           apiKey: settings.providers.github.apiKey,
           model: settings.providers.github.model || 'openai/gpt-4.1-mini',
-          requireApiKey: true,
-        },
-        req
-      );
-    case 'mistral':
-      return callOpenAiCompatJson(
-        {
-          provider: 'mistral',
-          baseUrl: 'https://api.mistral.ai/v1',
-          apiKey: settings.providers.mistral.apiKey,
-          model: settings.providers.mistral.model || 'mistral-small-latest',
           requireApiKey: true,
         },
         req
@@ -205,14 +194,12 @@ export async function testProviderConnection(
 ): Promise<ProviderTestResult> {
   const merged: MscSettings = structuredClone(settings);
   if (overrideConfig) {
-    if (provider === 'zai') {
+    if (provider === 'pollinations') {
+      merged.providers.pollinations = { ...merged.providers.pollinations, ...overrideConfig };
+    } else if (provider === 'zai') {
       merged.providers.zai = { ...merged.providers.zai, ...overrideConfig };
-    } else if (provider === 'qwen') {
-      merged.providers.qwen = { ...merged.providers.qwen, ...overrideConfig };
     } else if (provider === 'github') {
       merged.providers.github = { ...merged.providers.github, ...overrideConfig };
-    } else if (provider === 'mistral') {
-      merged.providers.mistral = { ...merged.providers.mistral, ...overrideConfig };
     } else if (provider === 'gemini') {
       merged.providers.gemini = { ...merged.providers.gemini, ...overrideConfig };
     } else if (provider === 'ollama') {
