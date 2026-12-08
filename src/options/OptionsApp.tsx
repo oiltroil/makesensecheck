@@ -863,7 +863,7 @@ export const OptionsApp: React.FC = () => {
                             title: 'Qwen (Alibaba)',
                             model: 'qwen-plus',
                             rating: '5/5',
-                            note: 'Лучший русский без VPN (пробная квота)',
+                            note: 'Лучший русский без VPN (нужна верификация аккаунта)',
                           },
                           {
                             id: 'ollama' as ProviderId,

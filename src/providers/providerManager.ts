@@ -232,7 +232,7 @@ export async function testProviderConnection(
       systemPrompt: 'Ответь строго JSON-объектом {"status":"ok","lang":"ru"}.',
       userPrompt: 'Проверка подключения MakeSenseCheck.',
       temperature: 0,
-      maxTokens: 64,
+      maxTokens: 128,
     });
     const latencyMs = Math.round(performance.now() - startedAt);
     return {

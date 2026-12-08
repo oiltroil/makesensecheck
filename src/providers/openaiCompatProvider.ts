@@ -73,24 +73,27 @@ export async function callOpenAiCompatJson(
     headers['X-Title'] = 'MakeSenseCheck';
   }
 
-  const buildBody = (withJsonFormat: boolean) =>
+  const buildBody = (withJsonFormat: boolean, withDisableThinking: boolean) =>
     JSON.stringify({
       model,
       temperature: req.temperature ?? 0.15,
       max_tokens: req.maxTokens ?? 2048,
       ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {}),
+      ...(withDisableThinking && config.provider === 'zai'
+        ? { thinking: { type: 'disabled' } }
+        : {}),
       messages: [
         { role: 'system', content: req.systemPrompt },
         { role: 'user', content: req.userPrompt },
       ],
     });
 
-  const doFetch = async (withJsonFormat: boolean) => {
+  const doFetch = async (withJsonFormat: boolean, withDisableThinking: boolean) => {
     try {
       return await fetch(endpoint, {
         method: 'POST',
         headers,
-        body: buildBody(withJsonFormat),
+        body: buildBody(withJsonFormat, withDisableThinking),
         signal: req.signal,
       });
     } catch (err) {
@@ -115,13 +118,40 @@ export async function callOpenAiCompatJson(
     }
   };
 
-  let response = await doFetch(true);
+  let useJsonFormat = true;
+  let useDisableThinking = config.provider === 'zai';
+  let response = await doFetch(useJsonFormat, useDisableThinking);
 
-  // Some free / custom models reject response_format: json_object with HTTP 400 -> retry seamlessly without it
+  // Some free / custom models reject response_format or thinking -> retry seamlessly without them
   if (response.status === 400) {
     const preview = await response.clone().text().catch(() => '');
-    if (/response_format|json_object|json/i.test(preview)) {
-      response = await doFetch(false);
+    const dropJson = /response_format|json_object|json/i.test(preview);
+    const dropThinking = useDisableThinking && /thinking/i.test(preview);
+    if (dropJson || dropThinking) {
+      if (dropJson) useJsonFormat = false;
+      if (dropThinking) useDisableThinking = false;
+      response = await doFetch(useJsonFormat, useDisableThinking);
+    }
+  }
+
+  // Z.ai free flash models occasionally return code 1305 (brief high load) -> single gentle retry
+  if (config.provider === 'zai' && response.status === 429 && !req.signal?.aborted) {
+    const preview = await response.clone().text().catch(() => '');
+    if (/1305/.test(preview)) {
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, 1200);
+        req.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+      if (!req.signal?.aborted) {
+        response = await doFetch(useJsonFormat, useDisableThinking);
+      }
     }
   }
 
@@ -297,6 +327,12 @@ export async function fetchOpenAiCompatModels(
       const diff = score(a) - score(b);
       return diff !== 0 ? diff : a.localeCompare(b);
     });
+
+    // Z.ai's /models endpoint often omits its free Flash aliases -> keep them pinned at the top
+    if (provider === 'zai') {
+      const freeZai = ['glm-4.5-flash', 'glm-4.7-flash', 'glm-4-flash'];
+      models = [...freeZai, ...models.filter((id) => !freeZai.includes(id))];
+    }
 
     return { ok: true, models };
   } catch {
