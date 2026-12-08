@@ -22,6 +22,28 @@ export async function callSingleProvider(
   req: LlmJsonRequest
 ): Promise<string> {
   switch (provider) {
+    case 'zai':
+      return callOpenAiCompatJson(
+        {
+          provider: 'zai',
+          baseUrl: 'https://api.z.ai/api/paas/v4',
+          apiKey: settings.providers.zai.apiKey,
+          model: settings.providers.zai.model || 'glm-4.5-flash',
+          requireApiKey: true,
+        },
+        req
+      );
+    case 'qwen':
+      return callOpenAiCompatJson(
+        {
+          provider: 'qwen',
+          baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+          apiKey: settings.providers.qwen.apiKey,
+          model: settings.providers.qwen.model || 'qwen-plus',
+          requireApiKey: true,
+        },
+        req
+      );
     case 'github':
       return callOpenAiCompatJson(
         {
@@ -183,7 +205,11 @@ export async function testProviderConnection(
 ): Promise<ProviderTestResult> {
   const merged: MscSettings = structuredClone(settings);
   if (overrideConfig) {
-    if (provider === 'github') {
+    if (provider === 'zai') {
+      merged.providers.zai = { ...merged.providers.zai, ...overrideConfig };
+    } else if (provider === 'qwen') {
+      merged.providers.qwen = { ...merged.providers.qwen, ...overrideConfig };
+    } else if (provider === 'github') {
       merged.providers.github = { ...merged.providers.github, ...overrideConfig };
     } else if (provider === 'mistral') {
       merged.providers.mistral = { ...merged.providers.mistral, ...overrideConfig };

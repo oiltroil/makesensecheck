@@ -173,7 +173,7 @@ export const ContentApp: React.FC = () => {
     ) {
       return settings.fallbackProvider;
     }
-    const candidates: ProviderId[] = ['github', 'mistral', 'openrouter', 'ollama', 'gemini', 'groq'];
+    const candidates: ProviderId[] = ['zai', 'qwen', 'ollama', 'gemini', 'groq', 'github', 'openrouter', 'mistral'];
     for (const id of candidates) {
       if (id === settings.primaryProvider) continue;
       if (id === 'ollama') return 'ollama';

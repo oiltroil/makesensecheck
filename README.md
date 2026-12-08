@@ -12,12 +12,12 @@
 
 Второй уровень подключает языковую модель для проверки запятых по Розенталю, логики, стиля, подбора синонимов и перефразирования (включая режим «Очеловечить»). Поддерживаются:
 
-- GitHub Models (`openai/gpt-4.1-mini`, `openai/gpt-4o-mini`, `Llama-3.3-70B`): работает без VPN, русский 5/5
-- Mistral AI (`mistral-small-latest`, `mistral-large-latest`): работает без VPN, быстрый отклик, русский 4–5/5
-- OpenRouter (открытые модели с суффиксом `:free`, например `qwen/qwen3-14b:free`): работает без VPN, русский 4/5
+- Z.ai (`glm-4.5-flash`, `glm-4.7-flash`): работает в РФ без VPN, бесплатные модели без карты, русский 4/5
+- Qwen / Alibaba Cloud DashScope Intl (`qwen-plus`, `qwen-turbo`, `qwen3-32b`): работает в РФ без VPN, русский 5/5 (пробная бесплатная квота)
 - Локальная Ollama (`http://localhost:11434`, `qwen2.5:7b`, `gemma3:4b`): без VPN, без интернета и без лимитов
-- Google Gemini (`gemini-3.5-flash-lite`, `gemini-3.5-flash`) и Groq (`openai/gpt-oss-120b`, `qwen/qwen3-32b`): сильный русский, но в РФ требуют VPN
-- Любой OpenAI-совместимый API (LM Studio, DeepSeek API, vLLM)
+- Google Gemini (`gemini-3.5-flash-lite`, `gemini-3.5-flash`), Groq (`openai/gpt-oss-120b`, `qwen/qwen3-32b`), GitHub Models (`openai/gpt-4.1-mini`) и OpenRouter (`:free`): бесплатные тарифы и сильный русский, но в РФ требуют VPN
+- Mistral AI (`mistral-small-latest`, `mistral-large-latest`): работает без VPN, но API платный
+- Любой OpenAI-совместимый API (LM Studio, DeepSeek API, SambaNova, vLLM)
 
 Если основной провайдер возвращает `429` или не отвечает, запрос автоматически уходит на резервный.
 

@@ -3,12 +3,14 @@ export type IssueCategory = 'spelling' | 'punctuation' | 'logic' | 'style';
 export type IssueSource = 'local' | 'llm';
 
 export type ProviderId =
-  | 'github'
-  | 'mistral'
-  | 'openrouter'
+  | 'zai'
+  | 'qwen'
   | 'ollama'
   | 'gemini'
   | 'groq'
+  | 'github'
+  | 'openrouter'
+  | 'mistral'
   | 'custom';
 
 export type FallbackProviderId = ProviderId | 'none';
@@ -80,6 +82,16 @@ export interface GithubModelsConfig {
   model: string;
 }
 
+export interface ZaiConfig {
+  apiKey: string;
+  model: string;
+}
+
+export interface QwenConfig {
+  apiKey: string;
+  model: string;
+}
+
 export interface CustomProviderConfig {
   baseUrl: string;
   apiKey: string;
@@ -112,6 +124,8 @@ export interface MscSettings {
   enableLayoutFix: boolean;
   tautologyMode: TautologyMode;
   providers: {
+    zai: ZaiConfig;
+    qwen: QwenConfig;
     github: GithubModelsConfig;
     mistral: MistralConfig;
     gemini: GeminiConfig;

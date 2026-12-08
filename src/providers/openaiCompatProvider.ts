@@ -2,7 +2,10 @@ import type { OllamaModelsResult, ProviderId } from '../types';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 export interface OpenAiCompatConfig {
-  provider: Extract<ProviderId, 'github' | 'mistral' | 'openrouter' | 'groq' | 'custom'>;
+  provider: Extract<
+    ProviderId,
+    'zai' | 'qwen' | 'github' | 'mistral' | 'openrouter' | 'groq' | 'custom'
+  >;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -11,6 +14,10 @@ export interface OpenAiCompatConfig {
 
 function getProviderDisplayName(provider: OpenAiCompatConfig['provider']): string {
   switch (provider) {
+    case 'zai':
+      return 'Z.ai (GLM)';
+    case 'qwen':
+      return 'Qwen (Alibaba)';
     case 'github':
       return 'GitHub Models';
     case 'mistral':
@@ -134,17 +141,13 @@ export async function callOpenAiCompatJson(
       let authMsg = `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`;
       if (config.provider === 'groq' && response.status === 403) {
         authMsg =
-          'Groq вернул 403: в РФ сервис обычно требует VPN (либо неверный ключ). Без VPN работают GitHub Models, Mistral AI, OpenRouter и Ollama.';
-      } else if (
-        config.provider === 'openrouter' &&
-        response.status === 403 &&
-        /region|country|location|unsupported|provider/i.test(errBody)
-      ) {
+          'Groq вернул 403: в РФ сервис обычно требует VPN (либо неверный ключ). Без VPN работают Z.ai (GLM-Flash), Qwen (Alibaba) и Ollama.';
+      } else if (config.provider === 'openrouter' && response.status === 403) {
         authMsg =
-          'Эта модель в OpenRouter недоступна без VPN. Выберите открытую модель Qwen, Mistral или Llama (:free).';
+          'OpenRouter вернул 403: для запросов из РФ обычно нужен VPN. Без VPN работают Z.ai (GLM-Flash), Qwen (Alibaba) и Ollama.';
       } else if (config.provider === 'github' && response.status === 403) {
         authMsg =
-          'GitHub Models вернул 403: проверьте, что у токена GitHub включено право models:read (Models -> Read-only).';
+          'GitHub Models вернул 403: нужен VPN (для РФ) или проверьте право models:read у токена GitHub.';
       }
       throw new ProviderError({
         provider: config.provider,
@@ -185,11 +188,27 @@ export async function callOpenAiCompatJson(
     });
   }
 
-  const data = (await response.json()) as {
+  const rawRespText = await response.text().catch(() => '');
+  let data: {
     choices?: Array<{
       message?: { content?: string };
     }>;
   };
+  try {
+    data = JSON.parse(rawRespText) as typeof data;
+  } catch {
+    const looksLikeStub = /^\s*ok\s*$/i.test(rawRespText);
+    throw new ProviderError({
+      provider: config.provider,
+      code: 'BAD_RESPONSE',
+      status: response.status,
+      message: looksLikeStub
+        ? `${name} вернул заглушку «OK» вместо ответа API — в РФ для этого провайдера нужен VPN. Без VPN работают Z.ai (GLM-Flash), Qwen (Alibaba) и Ollama.`
+        : `${name} вернул некорректный ответ (не JSON). Проверьте адрес API или VPN.`,
+      details: rawRespText.slice(0, 200),
+      retryableForFallback: true,
+    });
+  }
   const content = data.choices?.[0]?.message?.content;
   if (!content) {
     throw new ProviderError({
@@ -205,7 +224,7 @@ export async function callOpenAiCompatJson(
 const NON_CHAT_MODEL_RE = /whisper|tts|guard|safeguard|embed|moderation|audio|playai|orpheus|speech|vision-preview/i;
 
 export async function fetchOpenAiCompatModels(
-  provider: 'github' | 'mistral' | 'groq' | 'openrouter' | 'custom',
+  provider: 'zai' | 'qwen' | 'github' | 'mistral' | 'groq' | 'openrouter' | 'custom',
   baseUrlInput: string,
   apiKeyInput: string
 ): Promise<OllamaModelsResult> {
@@ -213,7 +232,7 @@ export async function fetchOpenAiCompatModels(
   const apiKey = apiKeyInput.trim();
   const name = getProviderDisplayName(provider);
 
-  if ((provider === 'groq' || provider === 'mistral') && !apiKey) {
+  if ((provider === 'groq' || provider === 'mistral' || provider === 'qwen' || provider === 'zai') && !apiKey) {
     return { ok: false, models: [], error: `Сначала введите API-ключ ${name}.` };
   }
 
@@ -230,8 +249,8 @@ export async function fetchOpenAiCompatModels(
     const resp = await fetch(endpoint, { method: 'GET', headers });
     if (!resp.ok) {
       const geoHint =
-        provider === 'groq' && resp.status === 403
-          ? ' В РФ для Groq обычно нужен VPN.'
+        (provider === 'groq' || provider === 'openrouter') && resp.status === 403
+          ? ' В РФ для этого провайдера обычно нужен VPN.'
           : '';
       return {
         ok: false,
@@ -240,9 +259,21 @@ export async function fetchOpenAiCompatModels(
       };
     }
 
-    const raw = (await resp.json()) as
+    const rawText = await resp.text().catch(() => '');
+    let raw:
       | Array<{ id?: string; active?: boolean }>
       | { data?: Array<{ id?: string; active?: boolean }> };
+    try {
+      raw = JSON.parse(rawText) as typeof raw;
+    } catch {
+      return {
+        ok: false,
+        models: [],
+        error: /^\s*ok\s*$/i.test(rawText)
+          ? `${name} вернул заглушку «OK» (для РФ нужен VPN).`
+          : `${name} вернул не-JSON ответ при загрузке моделей.`,
+      };
+    }
 
     const items = Array.isArray(raw) ? raw : (raw.data ?? []);
 
@@ -258,9 +289,9 @@ export async function fetchOpenAiCompatModels(
 
     models.sort((a, b) => {
       const score = (id: string) =>
-        /gpt-4\.1-mini|gpt-4o-mini|mistral-large|mistral-small|qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
+        /glm-4\.[57]-flash|glm-4-flash|qwen-plus|qwen-turbo|qwen-max|gpt-4\.1-mini|gpt-4o-mini|mistral-large|mistral-small|qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
           ? 0
-          : /gpt-4|gpt-oss|llama-3|gemma|mistral/i.test(id)
+          : /glm|gpt-4|gpt-oss|llama-3|gemma|mistral/i.test(id)
             ? 1
             : 2;
       const diff = score(a) - score(b);

@@ -73,7 +73,7 @@ const ALL_PROVIDERS: ProviderId[] = PROVIDER_ORDER;
 
 export const OptionsApp: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('providers');
-  const [selectedProviderTab, setSelectedProviderTab] = useState<ProviderId>('github');
+  const [selectedProviderTab, setSelectedProviderTab] = useState<ProviderId>('zai');
   const [settings, setSettings] = useState<MscSettings>(DEFAULT_SETTINGS);
   const [dictionary, setDictionary] = useState<string[]>([]);
   const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
@@ -109,6 +109,14 @@ export const OptionsApp: React.FC = () => {
   const [loadingMistralModels, setLoadingMistralModels] = useState(false);
   const [mistralModelsErr, setMistralModelsErr] = useState<string | null>(null);
 
+  const [zaiModels, setZaiModels] = useState<string[]>([]);
+  const [loadingZaiModels, setLoadingZaiModels] = useState(false);
+  const [zaiModelsErr, setZaiModelsErr] = useState<string | null>(null);
+
+  const [qwenModels, setQwenModels] = useState<string[]>([]);
+  const [loadingQwenModels, setLoadingQwenModels] = useState(false);
+  const [qwenModelsErr, setQwenModelsErr] = useState<string | null>(null);
+
   const [newWord, setNewWord] = useState('');
   const [newDomain, setNewDomain] = useState('');
   const [cacheCleared, setCacheCleared] = useState(false);
@@ -141,7 +149,9 @@ export const OptionsApp: React.FC = () => {
       setDictionary(dict);
       setDisabledDomains(doms);
       const hasAnyKey = Boolean(
-        s.providers.github.apiKey.trim() ||
+        s.providers.zai.apiKey.trim() ||
+          s.providers.qwen.apiKey.trim() ||
+          s.providers.github.apiKey.trim() ||
           s.providers.mistral.apiKey.trim() ||
           s.providers.gemini.apiKey.trim() ||
           s.providers.groq.apiKey.trim() ||
@@ -406,6 +416,56 @@ export const OptionsApp: React.FC = () => {
       setMistralModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Mistral AI.');
     } finally {
       setLoadingMistralModels(false);
+    }
+  };
+
+  const handleFetchZaiModels = async () => {
+    setLoadingZaiModels(true);
+    setZaiModelsErr(null);
+    try {
+      const res = await sendMsg<OllamaModelsResult>({
+        type: 'msc:openai-models',
+        provider: 'zai',
+        baseUrl: 'https://api.z.ai/api/paas/v4',
+        apiKey: settings.providers.zai.apiKey,
+      });
+      if (res.ok && res.models.length > 0) {
+        setZaiModels(res.models);
+        if (!res.models.includes(settings.providers.zai.model)) {
+          updateProviderField('zai', 'model', res.models[0]);
+        }
+      } else {
+        setZaiModelsErr(res.error ?? 'Не удалось загрузить список моделей Z.ai.');
+      }
+    } catch (err) {
+      setZaiModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Z.ai.');
+    } finally {
+      setLoadingZaiModels(false);
+    }
+  };
+
+  const handleFetchQwenModels = async () => {
+    setLoadingQwenModels(true);
+    setQwenModelsErr(null);
+    try {
+      const res = await sendMsg<OllamaModelsResult>({
+        type: 'msc:openai-models',
+        provider: 'qwen',
+        baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+        apiKey: settings.providers.qwen.apiKey,
+      });
+      if (res.ok && res.models.length > 0) {
+        setQwenModels(res.models);
+        if (!res.models.includes(settings.providers.qwen.model)) {
+          updateProviderField('qwen', 'model', res.models[0]);
+        }
+      } else {
+        setQwenModelsErr(res.error ?? 'Не удалось загрузить список моделей Qwen.');
+      }
+    } catch (err) {
+      setQwenModelsErr(err instanceof Error ? err.message : 'Ошибка запроса к Qwen (Alibaba).');
+    } finally {
+      setLoadingQwenModels(false);
     }
   };
 
@@ -726,34 +786,34 @@ export const OptionsApp: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTab('providers');
-                    setSelectedProviderTab('github');
+                    setSelectedProviderTab('zai');
                     void completeOnboarding();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
                 >
-                  GitHub Models (без VPN)
+                  Z.ai GLM-Flash (без VPN)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setActiveTab('providers');
-                    setSelectedProviderTab('mistral');
+                    setSelectedProviderTab('qwen');
                     void completeOnboarding();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
                 >
-                  Mistral AI (без VPN)
+                  Qwen (без VPN)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setActiveTab('providers');
-                    setSelectedProviderTab('ollama');
+                    setSelectedProviderTab('gemini');
                     void completeOnboarding();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
                 >
-                  Локальная Ollama
+                  Google Gemini (с VPN)
                 </button>
                 <button
                   type="button"
@@ -786,38 +846,38 @@ export const OptionsApp: React.FC = () => {
                   <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                       <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                      Работают без VPN
+                      Работают без VPN (РФ)
                     </div>
                     <div className="space-y-1.5">
                       {(
                         [
                           {
-                            id: 'github' as ProviderId,
-                            title: 'GitHub Models',
-                            model: 'openai/gpt-4.1-mini',
-                            rating: '5/5',
-                            note: 'Лучший русский без VPN',
-                          },
-                          {
-                            id: 'mistral' as ProviderId,
-                            title: 'Mistral AI',
-                            model: 'mistral-small-latest',
-                            rating: '4–5/5',
-                            note: 'Быстрый ответ (~0.5 с), Large = 5/5',
-                          },
-                          {
-                            id: 'openrouter' as ProviderId,
-                            title: 'OpenRouter (:free)',
-                            model: 'qwen/qwen3-14b:free',
+                            id: 'zai' as ProviderId,
+                            title: 'Z.ai (GLM-Flash)',
+                            model: 'glm-4.5-flash',
                             rating: '4/5',
-                            note: 'Открытые Qwen / Mistral без Google',
+                            note: 'Бесплатно без карты, прямой доступ',
+                          },
+                          {
+                            id: 'qwen' as ProviderId,
+                            title: 'Qwen (Alibaba)',
+                            model: 'qwen-plus',
+                            rating: '5/5',
+                            note: 'Лучший русский без VPN (пробная квота)',
                           },
                           {
                             id: 'ollama' as ProviderId,
                             title: 'Ollama (локально)',
                             model: 'qwen2.5:7b',
                             rating: '4/5',
-                            note: 'На вашем ПК, 0 лимитов и без сети',
+                            note: 'На вашем ПК, без интернета и лимитов',
+                          },
+                          {
+                            id: 'mistral' as ProviderId,
+                            title: 'Mistral AI',
+                            model: 'mistral-small-latest',
+                            rating: '4–5/5',
+                            note: 'Без VPN и быстро, но API платный',
                           },
                         ]
                       ).map((row) => (
@@ -854,7 +914,7 @@ export const OptionsApp: React.FC = () => {
                   <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
                       <span className="h-2 w-2 rounded-full bg-amber-500" />
-                      Лучший выбор с VPN
+                      Бесплатные с VPN
                     </div>
                     <div className="space-y-1.5">
                       {(
@@ -862,9 +922,9 @@ export const OptionsApp: React.FC = () => {
                           {
                             id: 'gemini' as ProviderId,
                             title: 'Google Gemini',
-                            model: 'gemini-3.5-flash / flash-lite',
+                            model: 'gemini-3.5-flash-lite',
                             rating: '5/5',
-                            note: 'Топ пунктуация по Розенталю и большие лимиты',
+                            note: 'Топ пунктуация по Розенталю, большие лимиты',
                           },
                           {
                             id: 'groq' as ProviderId,
@@ -872,6 +932,20 @@ export const OptionsApp: React.FC = () => {
                             model: 'openai/gpt-oss-120b',
                             rating: '5/5',
                             note: 'Очень быстрый ответ; также qwen3-32b (4/5)',
+                          },
+                          {
+                            id: 'github' as ProviderId,
+                            title: 'GitHub Models',
+                            model: 'openai/gpt-4.1-mini',
+                            rating: '5/5',
+                            note: 'Бесплатный GPT-4.1 mini по токену GitHub',
+                          },
+                          {
+                            id: 'openrouter' as ProviderId,
+                            title: 'OpenRouter (:free)',
+                            model: 'qwen/qwen3-14b:free',
+                            rating: '4/5',
+                            note: 'Много бесплатных моделей :free',
                           },
                         ]
                       ).map((row) => (
@@ -901,11 +975,6 @@ export const OptionsApp: React.FC = () => {
                           </span>
                         </button>
                       ))}
-                      <div className="rounded-lg border border-dashed border-amber-300/70 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-900/80 dark:border-amber-800/60 dark:text-amber-200/80">
-                        Удобная связка: основной провайдер <strong>GitHub Models</strong> или{' '}
-                        <strong>Mistral</strong>, а резервный <strong>OpenRouter</strong> или{' '}
-                        <strong>Ollama</strong>. Тогда проверка работает стабильно и без VPN.
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -1077,6 +1146,242 @@ export const OptionsApp: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Z.AI (GLM-FLASH) FORM */}
+                  {selectedProviderTab === 'zai' && (
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">API-ключ Z.ai</label>
+                        <div className="relative">
+                          <input
+                            type={showKey.zai ? 'text' : 'password'}
+                            value={settings.providers.zai.apiKey}
+                            onChange={(e) =>
+                              updateProviderField('zai', 'apiKey', e.target.value)
+                            }
+                            placeholder="Ключ с z.ai"
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowKey((p) => ({ ...p, zai: !p.zai }))}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                          >
+                            {showKey.zai ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold">Модель Z.ai (GLM-Flash)</label>
+                          <button
+                            type="button"
+                            onClick={handleFetchZaiModels}
+                            disabled={loadingZaiModels}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${loadingZaiModels ? 'animate-spin' : ''}`}
+                            />
+                            Загрузить доступные модели
+                          </button>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <select
+                            value={
+                              (zaiModels.length > 0
+                                ? zaiModels.includes(settings.providers.zai.model)
+                                : PROVIDER_META.zai.defaultModels.some(
+                                    (m) => m.id === settings.providers.zai.model
+                                  ))
+                                ? settings.providers.zai.model
+                                : '__custom__'
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== '__custom__') {
+                                updateProviderField('zai', 'model', e.target.value);
+                              }
+                            }}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          >
+                            {zaiModels.length > 0
+                              ? zaiModels.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))
+                              : PROVIDER_META.zai.defaultModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                            <option value="__custom__">Другая модель...</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={settings.providers.zai.model}
+                            onChange={(e) =>
+                              updateProviderField('zai', 'model', e.target.value)
+                            }
+                            placeholder="glm-4.5-flash"
+                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        {zaiModelsErr && (
+                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                            {zaiModelsErr}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                          Как получить бесплатный ключ Z.ai (без карты и без VPN):
+                        </div>
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>
+                            Откройте{' '}
+                            <a
+                              href="https://z.ai/manage-apikey/apikey-list"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
+                            >
+                              z.ai/manage-apikey/apikey-list
+                              <ExternalLink className="h-3 w-3" />
+                            </a>{' '}
+                            и войдите (Google или email).
+                          </li>
+                          <li>
+                            Создайте новый ключ и вставьте его выше. Модели линейки{' '}
+                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">glm-4.5-flash</code> /{' '}
+                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">glm-4.7-flash</code>{' '}
+                            бесплатны и работают в РФ напрямую без VPN.
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* QWEN (ALIBABA CLOUD DASHSCOPE) FORM */}
+                  {selectedProviderTab === 'qwen' && (
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold">
+                          API-ключ Alibaba Cloud Model Studio (DashScope Intl)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showKey.qwen ? 'text' : 'password'}
+                            value={settings.providers.qwen.apiKey}
+                            onChange={(e) =>
+                              updateProviderField('qwen', 'apiKey', e.target.value)
+                            }
+                            placeholder="sk-..."
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowKey((p) => ({ ...p, qwen: !p.qwen }))}
+                            className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                          >
+                            {showKey.qwen ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-xs font-semibold">Модель Qwen</label>
+                          <button
+                            type="button"
+                            onClick={handleFetchQwenModels}
+                            disabled={loadingQwenModels}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${loadingQwenModels ? 'animate-spin' : ''}`}
+                            />
+                            Загрузить доступные модели
+                          </button>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <select
+                            value={
+                              (qwenModels.length > 0
+                                ? qwenModels.includes(settings.providers.qwen.model)
+                                : PROVIDER_META.qwen.defaultModels.some(
+                                    (m) => m.id === settings.providers.qwen.model
+                                  ))
+                                ? settings.providers.qwen.model
+                                : '__custom__'
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== '__custom__') {
+                                updateProviderField('qwen', 'model', e.target.value);
+                              }
+                            }}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          >
+                            {qwenModels.length > 0
+                              ? qwenModels.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))
+                              : PROVIDER_META.qwen.defaultModels.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
+                            <option value="__custom__">Другая модель...</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={settings.providers.qwen.model}
+                            onChange={(e) =>
+                              updateProviderField('qwen', 'model', e.target.value)
+                            }
+                            placeholder="qwen-plus"
+                            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                          />
+                        </div>
+                        {qwenModelsErr && (
+                          <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+                            {qwenModelsErr}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                          Как получить ключ Qwen в Alibaba Cloud Model Studio (работает без VPN):
+                        </div>
+                        <ol className="list-decimal space-y-1 pl-4">
+                          <li>
+                            Откройте{' '}
+                            <a
+                              href="https://modelstudio.console.alibabacloud.com/"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
+                            >
+                              modelstudio.console.alibabacloud.com
+                              <ExternalLink className="h-3 w-3" />
+                            </a>{' '}
+                            и выберите регион <em>Singapore (International)</em>.
+                          </li>
+                          <li>
+                            Создайте API-ключ в разделе <em>API-KEY</em> и вставьте выше. Новым
+                            аккаунтам выдаётся бесплатная пробная квота (обычно 1 млн токенов на 90
+                            дней); для русского языка лучше всего подходит{' '}
+                            <code className="rounded bg-white/80 px-1 dark:bg-slate-800">qwen-plus</code>.
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
                   {/* GITHUB MODELS FORM */}
                   {selectedProviderTab === 'github' && (
                     <div className="space-y-3.5">
@@ -1169,9 +1474,9 @@ export const OptionsApp: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
-                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
-                          Как получить бесплатный токен GitHub Models (работает без VPN):
+                      <div className="rounded-xl border border-blue-200/70 bg-blue-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-blue-800 dark:text-blue-300">
+                          Как получить бесплатный токен GitHub Models (в РФ нужен VPN):
                         </div>
                         <ol className="list-decimal space-y-1 pl-4">
                           <li>
@@ -1290,9 +1595,9 @@ export const OptionsApp: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-300">
-                        <div className="mb-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
-                          Как получить бесплатный ключ Mistral AI (работает без VPN):
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+                        <div className="mb-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                          Подключение Mistral AI (без VPN, но API требует оплаты):
                         </div>
                         <ol className="list-decimal space-y-1 pl-4">
                           <li>
@@ -1301,12 +1606,12 @@ export const OptionsApp: React.FC = () => {
                               href="https://console.mistral.ai/api-keys"
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 underline dark:text-emerald-400"
+                              className="inline-flex items-center gap-0.5 font-semibold text-blue-600 underline dark:text-blue-400"
                             >
                               console.mistral.ai/api-keys
                               <ExternalLink className="h-3 w-3" />
                             </a>{' '}
-                            и выберите бесплатный тариф <em>Experiment</em>.
+                            и активируйте Pay-as-you-go или подписку (без неё API возвращает 402).
                           </li>
                           <li>
                             Создайте ключ и вставьте выше. Для быстрых ответов подходит{' '}

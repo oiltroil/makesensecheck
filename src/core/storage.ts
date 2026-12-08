@@ -25,6 +25,8 @@ function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
       ...(raw.categories ?? {}),
     },
     providers: {
+      zai: { ...DEFAULT_SETTINGS.providers.zai, ...(raw.providers?.zai ?? {}) },
+      qwen: { ...DEFAULT_SETTINGS.providers.qwen, ...(raw.providers?.qwen ?? {}) },
       github: { ...DEFAULT_SETTINGS.providers.github, ...(raw.providers?.github ?? {}) },
       mistral: { ...DEFAULT_SETTINGS.providers.mistral, ...(raw.providers?.mistral ?? {}) },
       gemini: geminiCfg,
@@ -56,6 +58,8 @@ export async function updateSettings(patch: Partial<MscSettings>): Promise<MscSe
     },
     providers: patch.providers
       ? {
+          zai: { ...current.providers.zai, ...(patch.providers.zai ?? {}) },
+          qwen: { ...current.providers.qwen, ...(patch.providers.qwen ?? {}) },
           github: { ...current.providers.github, ...(patch.providers.github ?? {}) },
           mistral: { ...current.providers.mistral, ...(patch.providers.mistral ?? {}) },
           gemini: { ...current.providers.gemini, ...(patch.providers.gemini ?? {}) },
