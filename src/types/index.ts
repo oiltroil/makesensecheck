@@ -161,3 +161,17 @@ export interface OllamaModelsResult {
   models: string[];
   error?: string;
 }
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  sizeFormatted?: string;
+  updatedAt?: string;
+  downloadUrl: string;
+  releaseUrl: string;
+  installGuideUrl: string;
+  checkedAt: number;
+  dismissedVersion?: string;
+  error?: string;
+}

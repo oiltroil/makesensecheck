@@ -10,6 +10,8 @@ export const MSC_STORAGE_KEYS = {
   SETTINGS: 'msc_settings',
   CUSTOM_DICTIONARY: 'msc_custom_dictionary',
   DISABLED_DOMAINS: 'msc_disabled_domains',
+  UPDATE_STATE: 'msc_update_state',
+  ONBOARDING_DONE: 'msc_onboarding_done',
 } as const;
 
 export const MSC_SHADOW_HOST_ID = 'msc-shadow-host';

@@ -32,6 +32,7 @@ import type {
   TautologyMode,
   TextTone,
   ThemeMode,
+  UpdateCheckResult,
 } from '../types';
 import type { MscMessage } from '../types/messages';
 import {
@@ -103,20 +104,82 @@ export const OptionsApp: React.FC = () => {
   const [newDomain, setNewDomain] = useState('');
   const [cacheCleared, setCacheCleared] = useState(false);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
+
+  const currentVersion = (() => {
+    try {
+      return chrome.runtime.getManifest().version || '1.2.0';
+    } catch {
+      return '1.2.0';
+    }
+  })();
 
   useDocumentThemeSync(settings.theme);
 
   useEffect(() => {
-    Promise.all([getSettings(), getCustomDictionary(), getDisabledDomains()]).then(
-      ([s, dict, doms]) => {
-        setSettings(s);
-        setSelectedProviderTab(s.primaryProvider);
-        setDictionary(dict);
-        setDisabledDomains(doms);
-        setLoaded(true);
-      }
-    );
+    const isWelcomeUrl = new URLSearchParams(window.location.search).get('welcome') === '1';
+    Promise.all([
+      getSettings(),
+      getCustomDictionary(),
+      getDisabledDomains(),
+      chrome.storage.local.get(MSC_STORAGE_KEYS.ONBOARDING_DONE),
+    ]).then(([s, dict, doms, onboardingData]) => {
+      setSettings(s);
+      setSelectedProviderTab(s.primaryProvider);
+      setDictionary(dict);
+      setDisabledDomains(doms);
+      const hasAnyKey = Boolean(
+        s.providers.gemini.apiKey.trim() ||
+          s.providers.groq.apiKey.trim() ||
+          s.providers.openrouter.apiKey.trim()
+      );
+      const onboardingDone = Boolean(onboardingData[MSC_STORAGE_KEYS.ONBOARDING_DONE]);
+      setShowWelcome(isWelcomeUrl || (!onboardingDone && !hasAnyKey));
+      setLoaded(true);
+    });
+
+    sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: false })
+      .then((info) => {
+        if (info && typeof info.hasUpdate === 'boolean') {
+          setUpdateInfo(info);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const completeOnboarding = async (modeOverride?: 'manual') => {
+    setShowWelcome(false);
+    await chrome.storage.local.set({ [MSC_STORAGE_KEYS.ONBOARDING_DONE]: true }).catch(() => {});
+    if (modeOverride) {
+      await persist({ ...settings, mode: modeOverride });
+    }
+    if (window.location.search.includes('welcome=1')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  };
+
+  const handleManualUpdateCheck = async () => {
+    setCheckingUpdate(true);
+    setUpdateNotice(null);
+    try {
+      const info = await sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: true });
+      setUpdateInfo(info);
+      if (info.error) {
+        setUpdateNotice('Не удалось связаться с сервером обновлений.');
+      } else if (info.hasUpdate) {
+        setUpdateNotice(`Доступна новая версия v${info.latestVersion}.`);
+      } else {
+        setUpdateNotice(`Установлена актуальная версия v${info.currentVersion}.`);
+      }
+    } catch {
+      setUpdateNotice('Не удалось проверить обновления.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const persist = async (next: MscSettings) => {
     setSettings(next);
@@ -515,10 +578,133 @@ export const OptionsApp: React.FC = () => {
               кэширует проверенные предложения, чтобы экономить бесплатные лимиты API.
             </p>
           </div>
+
+          <div className="mt-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                Версия v{currentVersion}
+              </span>
+              {updateInfo?.hasUpdate && (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  v{updateInfo.latestVersion}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={handleManualUpdateCheck}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-blue-400"
+            >
+              <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              {checkingUpdate ? 'Проверяем...' : 'Проверить обновления'}
+            </button>
+            {updateNotice && (
+              <p className="mt-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                {updateNotice}
+              </p>
+            )}
+          </div>
         </nav>
 
         {/* Tab Panel */}
         <div className="space-y-5">
+          {/* Update available banner */}
+          {updateInfo?.hasUpdate && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3.5 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+              <div className="flex items-center gap-2.5">
+                <Download className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <div className="font-bold">
+                    Вышла новая версия MakeSenseCheck v{updateInfo.latestVersion}
+                    {updateInfo.sizeFormatted ? ` (${updateInfo.sizeFormatted})` : ''}
+                  </div>
+                  <div className="text-[11px] opacity-85">
+                    Скачайте свежий ZIP, распакуйте с заменой в папку расширения и нажмите «Обновить»
+                    на странице chrome://extensions.
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={updateInfo.downloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Скачать ZIP
+                </a>
+                <a
+                  href={updateInfo.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-300/80 bg-white/80 px-3 py-1.5 font-semibold text-emerald-800 hover:bg-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                >
+                  Что нового
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </section>
+          )}
+
+          {/* First-run Welcome / Onboarding Card */}
+          {showWelcome && (
+            <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-5 text-slate-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-100">
+              <div className="mb-1.5 flex items-center gap-2 text-base font-bold">
+                <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                Добро пожаловать в MakeSenseCheck
+              </div>
+              <p className="mb-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                Офлайн-проверка орфографии, типографики, раскладки, канцелярита и ИИ-шаблонов уже
+                работает в полях ввода на всех сайтах. Для проверки запятых по Розенталю, логики,
+                синонимов и кнопки «Очеловечить» можно бесплатно подключить ИИ.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('providers');
+                    setSelectedProviderTab('gemini');
+                    void completeOnboarding();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Подключить бесплатный Gemini
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('providers');
+                    setSelectedProviderTab('groq');
+                    void completeOnboarding();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                >
+                  Подключить Groq
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('providers');
+                    setSelectedProviderTab('ollama');
+                    void completeOnboarding();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                >
+                  Локальная Ollama
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void completeOnboarding('manual')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  Остаться только офлайн
+                </button>
+              </div>
+            </section>
+          )}
+
           {/* TAB 1: PROVIDERS */}
           {activeTab === 'providers' && (
             <>

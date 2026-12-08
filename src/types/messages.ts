@@ -7,6 +7,7 @@ import type {
   ProviderTestResult,
   SynonymsResult,
   TextTone,
+  UpdateCheckResult,
 } from './index';
 
 export type MscMessage =
@@ -79,6 +80,14 @@ export type MscMessage =
   | {
       type: 'msc:context-check';
       text: string;
+    }
+  | {
+      type: 'msc:check-update';
+      force?: boolean;
+    }
+  | {
+      type: 'msc:dismiss-update';
+      version: string;
     };
 
 export interface MscResponseMap {
@@ -97,4 +106,6 @@ export interface MscResponseMap {
   'msc:switch-provider': { ok: boolean };
   'msc:trigger-deep-check': { ok: boolean };
   'msc:context-check': { ok: boolean };
+  'msc:check-update': UpdateCheckResult;
+  'msc:dismiss-update': { ok: boolean };
 }

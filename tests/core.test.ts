@@ -9,6 +9,7 @@ import { buildDeepCheckSystemPrompt, buildParaphraseSystemPrompt } from '../src/
 import { splitIntoSentences } from '../src/core/sentenceSplitter';
 import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
 import { computeTextStatistics } from '../src/core/textStats';
+import { compareSemver } from '../src/core/updateChecker';
 import { parseCheckResponseJson, parseParaphraseJson, parseSynonymsJson } from '../src/providers/jsonParser';
 
 const DEFAULT_LOCAL_OPTS: LocalCheckOptions = {
@@ -387,5 +388,16 @@ describe('7. Встроенный фильтр и режим Humanizer', () => {
     );
     expect(deepWithHum).toContain('шаблоны ИИ-текста');
     expect(deepWithoutHum).not.toContain('шаблоны ИИ-текста');
+  });
+});
+
+describe('8. Сравнение версий для проверки обновлений', () => {
+  it('корректно сравнивает semver-версии с префиксом v и без него', () => {
+    expect(compareSemver('1.2.0', '1.1.0')).toBe(1);
+    expect(compareSemver('v1.2.1', '1.2.0')).toBe(1);
+    expect(compareSemver('2.0.0', '1.9.9')).toBe(1);
+    expect(compareSemver('1.2.0', 'v1.2.0')).toBe(0);
+    expect(compareSemver('1.1.9', '1.2.0')).toBe(-1);
+    expect(compareSemver('1.10.0', '1.2.0')).toBe(1);
   });
 });

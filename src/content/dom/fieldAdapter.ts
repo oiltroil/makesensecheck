@@ -432,9 +432,14 @@ export function replaceTextRange(
     return true;
   }
 
-  // ContentEditable replacement
+  // ContentEditable replacement (hardened for Lexical, Slate, ProseMirror, Draft.js, Gmail, Telegram Web)
   const range = createContentEditableRange(el, startOffset, endOffset);
   if (!range) return false;
+
+  const beforeText = getFieldText(el);
+  const expectedText =
+    beforeText.slice(0, startOffset) + replacement + beforeText.slice(endOffset);
+  if (beforeText === expectedText) return true;
 
   el.focus();
   const sel = window.getSelection();
@@ -443,33 +448,66 @@ export function replaceTextRange(
     sel.addRange(range);
   }
 
+  // Stage 1: Native execCommand('insertText') triggers browser-authentic beforeinput/input events
+  // and integrates cleanly with ProseMirror, Draft.js, TipTap, Gmail, Telegram Web, and Undo stack.
+  let replaced = false;
   try {
-    el.dispatchEvent(
-      new InputEvent('beforeinput', {
+    document.execCommand('insertText', false, replacement);
+    replaced = getFieldText(el) !== beforeText;
+  } catch {
+    replaced = false;
+  }
+
+  // Stage 2: For strict Lexical / Slate / Notion / Discord editors that ignore execCommand,
+  // dispatch a cancelable beforeinput with insertReplacementText and check whether the editor handled it.
+  if (!replaced) {
+    const retryRange = createContentEditableRange(el, startOffset, endOffset);
+    if (retryRange && sel) {
+      sel.removeAllRanges();
+      sel.addRange(retryRange);
+    }
+    try {
+      const beforeInputEv = new InputEvent('beforeinput', {
         bubbles: true,
         cancelable: true,
         inputType: 'insertReplacementText',
         data: replacement,
-      })
-    );
-  } catch {
-    // Ignore
+      });
+      el.dispatchEvent(beforeInputEv);
+      replaced = getFieldText(el) !== beforeText;
+    } catch {
+      replaced = false;
+    }
   }
 
-  // Prefer execCommand('insertText') because it natively integrates with
-  // Draft.js, ProseMirror, Slate, TipTap, Gmail, Telegram Web & keeps Undo stack intact.
-  const beforeText = getFieldText(el);
-  let replacedViaCommand = false;
-  try {
-    replacedViaCommand = document.execCommand('insertText', false, replacement);
-  } catch {
-    replacedViaCommand = false;
+  // Stage 3: Synthetic plain-text ClipboardEvent('paste') — widely supported by Slate, Lexical, Discord, Notion.
+  if (!replaced) {
+    const retryRange = createContentEditableRange(el, startOffset, endOffset);
+    if (retryRange && sel) {
+      sel.removeAllRanges();
+      sel.addRange(retryRange);
+    }
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', replacement);
+      const pasteEv = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      el.dispatchEvent(pasteEv);
+      replaced = getFieldText(el) !== beforeText;
+    } catch {
+      replaced = false;
+    }
   }
 
-  if (!replacedViaCommand || getFieldText(el) === beforeText) {
-    range.deleteContents();
+  // Stage 4: Last-resort direct DOM mutation for plain contenteditable divs
+  if (!replaced) {
+    const fallbackRange = createContentEditableRange(el, startOffset, endOffset) ?? range;
+    fallbackRange.deleteContents();
     const textNode = document.createTextNode(replacement);
-    range.insertNode(textNode);
+    fallbackRange.insertNode(textNode);
     if (sel) {
       const afterRange = document.createRange();
       afterRange.setStartAfter(textNode);

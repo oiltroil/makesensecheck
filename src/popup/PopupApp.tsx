@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Zap,
   Undo2,
+  Download,
+  X,
 } from 'lucide-react';
 import type {
   CheckResult,
@@ -23,6 +25,7 @@ import type {
   ProviderId,
   TextIssue,
   TextTone,
+  UpdateCheckResult,
 } from '../types';
 import type { MscMessage } from '../types/messages';
 import {
@@ -74,6 +77,7 @@ export const PopupApp: React.FC = () => {
   const [sandboxNotice, setSandboxNotice] = useState<string | null>(null);
   const [sandboxMeta, setSandboxMeta] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useDocumentThemeSync(settings.theme);
 
@@ -82,6 +86,14 @@ export const PopupApp: React.FC = () => {
       setSettings(s);
       setDisabledDomains(d);
     });
+
+    sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: false })
+      .then((info) => {
+        if (info && typeof info.hasUpdate === 'boolean') {
+          setUpdateInfo(info);
+        }
+      })
+      .catch(() => {});
 
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const urlStr = tabs[0]?.url;
@@ -353,6 +365,51 @@ export const PopupApp: React.FC = () => {
       </header>
 
       <main className="flex-1 space-y-3 p-3.5">
+        {/* Silent update banner (shown only when a newer release exists and is not dismissed) */}
+        {updateInfo?.hasUpdate &&
+          updateInfo.dismissedVersion !== updateInfo.latestVersion && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Download className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="truncate font-semibold">
+                  Доступна v{updateInfo.latestVersion}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={updateInfo.downloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-700"
+                >
+                  Скачать ZIP
+                </a>
+                <a
+                  href={updateInfo.releaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium underline hover:text-emerald-700 dark:hover:text-emerald-100"
+                >
+                  Что нового
+                </a>
+                <button
+                  type="button"
+                  title="Скрыть уведомление для этой версии"
+                  onClick={() => {
+                    const ver = updateInfo.latestVersion;
+                    setUpdateInfo((prev) =>
+                      prev ? { ...prev, dismissedVersion: ver } : prev
+                    );
+                    void sendMsg({ type: 'msc:dismiss-update', version: ver }).catch(() => {});
+                  }}
+                  className="rounded p-0.5 text-emerald-700/70 hover:bg-emerald-200/60 hover:text-emerald-900 dark:text-emerald-300/70 dark:hover:bg-emerald-900/60"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
         {/* Site toggle & per-site tone */}
         {currentHost && (
           <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">

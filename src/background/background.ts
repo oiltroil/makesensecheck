@@ -33,6 +33,8 @@ import {
   getSettings,
   updateSettings,
 } from '../core/storage';
+import { MSC_STORAGE_KEYS } from '../core/constants';
+import { checkForExtensionUpdate, dismissUpdateVersion } from '../core/updateChecker';
 import {
   parseCheckResponseJson,
   parseParaphraseJson,
@@ -631,6 +633,13 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         await updateSettings({ primaryProvider: rawMsg.provider });
         return { ok: true };
 
+      case 'msc:check-update':
+        return checkForExtensionUpdate(Boolean(rawMsg.force));
+
+      case 'msc:dismiss-update':
+        await dismissUpdateVersion(rawMsg.version);
+        return { ok: true };
+
       default:
         return { ok: false };
     }
@@ -681,12 +690,28 @@ function registerContextMenu(): void {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   registerContextMenu();
+  void checkForExtensionUpdate(false).catch(() => {});
+
+  if (details.reason === 'install') {
+    chrome.storage.local
+      .get(MSC_STORAGE_KEYS.ONBOARDING_DONE)
+      .then((data) => {
+        if (!data[MSC_STORAGE_KEYS.ONBOARDING_DONE]) {
+          return chrome.tabs.create({
+            url: chrome.runtime.getURL('options.html?welcome=1'),
+          });
+        }
+        return undefined;
+      })
+      .catch(() => {});
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {
   registerContextMenu();
+  void checkForExtensionUpdate(false).catch(() => {});
 });
 
 // Pre-warm offline Russian dictionary (nspell + dictionary-ru) on SW boot
