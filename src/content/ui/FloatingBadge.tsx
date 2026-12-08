@@ -133,6 +133,8 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
     }, 240);
   };
 
+  const openTooltipUpward = window.innerHeight - top < 240 && top > 180;
+
   return (
     <div
       style={{ top: `${top}px`, right: `${right}px` }}
@@ -140,64 +142,70 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
       onMouseLeave={handleLeave}
       className="pointer-events-auto fixed z-[2147483646] flex items-center gap-1.5 select-none"
     >
-      {/* Inline hover / smart error action card to the left of the badge */}
+      {/* Floating hover / smart error action card anchored absolutely so the badge never shifts */}
       {hovered && !isDrawerOpen && (
         <div
-          onMouseDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          className={`msc-animate-in max-w-[320px] rounded-[14px] border px-[14px] py-[10px] text-[13.5px] font-medium leading-[1.4] shadow-msc-card backdrop-blur-md ${
-            lastError
-              ? 'border-amber-400/50 bg-slate-950/95 text-amber-100'
-              : isSurfaceDark
-                ? 'border-white/15 bg-slate-900/90 text-slate-100'
-                : 'border-slate-200/90 bg-white/95 text-slate-700'
+          className={`pointer-events-auto absolute right-full pr-[8px] ${
+            openTooltipUpward ? 'bottom-0' : 'top-0'
           }`}
         >
-          <div>{statusText}</div>
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            className={`msc-animate-in w-max max-w-[min(320px,calc(100vw-160px))] max-h-[calc(100vh-24px)] overflow-y-auto rounded-[14px] border px-[14px] py-[10px] text-[13.5px] font-medium leading-[1.4] shadow-msc-card backdrop-blur-md ${
+              lastError
+                ? 'border-amber-400/50 bg-slate-950/95 text-amber-100'
+                : isSurfaceDark
+                  ? 'border-white/15 bg-slate-900/90 text-slate-100'
+                  : 'border-slate-200/90 bg-white/95 text-slate-700'
+            }`}
+          >
+            <div>{statusText}</div>
 
-          {lastError && (
-            <div className="mt-[8px] flex flex-wrap items-center gap-[6px] border-t border-white/10 pt-[8px]">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onTriggerDeepCheck();
-                }}
-                className="inline-flex items-center gap-[5px] rounded-[8px] bg-amber-500 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-amber-600"
-              >
-                <RotateCw className="h-[13px] w-[13px]" />
-                Повторить
-              </button>
-
-              {quickSwitchProvider && (
+            {lastError && (
+              <div className="mt-[8px] flex flex-wrap items-center gap-[6px] border-t border-white/10 pt-[8px]">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onQuickSwitchProvider(quickSwitchProvider);
+                    onTriggerDeepCheck();
                   }}
-                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-blue-600 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-blue-700"
+                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-amber-500 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-amber-600"
                 >
-                  <ArrowRightLeft className="h-[13px] w-[13px]" />
-                  На {PROVIDER_META[quickSwitchProvider].shortName}
+                  <RotateCw className="h-[13px] w-[13px]" />
+                  Повторить
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenOptions();
-                }}
-                className="inline-flex items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12.5px] font-semibold text-slate-200 hover:bg-white/20"
-              >
-                <Settings className="h-[13px] w-[13px]" />
-                Настройки
-              </button>
-            </div>
-          )}
+                {quickSwitchProvider && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onQuickSwitchProvider(quickSwitchProvider);
+                    }}
+                    className="inline-flex items-center gap-[5px] rounded-[8px] bg-blue-600 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-blue-700"
+                  >
+                    <ArrowRightLeft className="h-[13px] w-[13px]" />
+                    На {PROVIDER_META[quickSwitchProvider].shortName}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenOptions();
+                  }}
+                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12.5px] font-semibold text-slate-200 hover:bg-white/20"
+                >
+                  <Settings className="h-[13px] w-[13px]" />
+                  Настройки
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
