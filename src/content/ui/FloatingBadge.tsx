@@ -78,12 +78,12 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   const right = Math.max(8, viewportW - fieldRect.right + 10);
 
   const severityBadgeClass = issues.some((i) => i.category === 'spelling')
-    ? 'bg-red-500 text-white shadow-[0_0_10px_rgba(239,68,68,0.55)]'
+    ? 'bg-red-600 text-white'
     : issues.some((i) => i.category === 'punctuation')
-      ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.55)]'
+      ? 'bg-orange-600 text-white'
       : issues.some((i) => i.category === 'logic')
-        ? 'bg-blue-500 text-white shadow-[0_0_10px_rgba(59,130,246,0.55)]'
-        : 'bg-violet-500 text-white shadow-[0_0_10px_rgba(139,92,246,0.55)]';
+        ? 'bg-blue-600 text-white'
+        : 'bg-violet-600 text-white';
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -104,8 +104,8 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   };
 
   const glassClass = isSurfaceDark
-    ? 'border-white/15 bg-slate-900/40 text-slate-100 hover:bg-slate-900/75 hover:border-blue-400/70'
-    : 'border-slate-900/10 bg-white/40 text-slate-800 hover:bg-white/75 hover:border-blue-500/60';
+    ? 'border-slate-700 bg-slate-900/90 text-slate-100 hover:bg-slate-900 hover:border-blue-400'
+    : 'border-slate-300 bg-white/90 text-slate-800 hover:bg-white hover:border-blue-600';
 
   const statusText = isCheckingDeep
     ? 'Глубокий анализ текста...'
@@ -154,12 +154,12 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
               e.preventDefault();
               e.stopPropagation();
             }}
-            className={`msc-animate-in w-max max-w-[min(320px,calc(100vw-160px))] max-h-[calc(100vh-24px)] overflow-y-auto rounded-[14px] border px-[14px] py-[10px] text-[13.5px] font-medium leading-[1.4] shadow-msc-card backdrop-blur-md ${
+            className={`msc-animate-in w-max max-w-[min(320px,calc(100vw-160px))] max-h-[calc(100vh-24px)] overflow-y-auto rounded-[10px] border px-[14px] py-[10px] text-[13.5px] font-medium leading-[1.4] shadow-msc-card ${
               lastError
-                ? 'border-amber-400/50 bg-slate-950/95 text-amber-100'
+                ? 'border-amber-500/60 bg-slate-950 text-amber-100'
                 : isSurfaceDark
-                  ? 'border-white/15 bg-slate-900/90 text-slate-100'
-                  : 'border-slate-200/90 bg-white/95 text-slate-700'
+                  ? 'border-slate-700 bg-slate-900 text-slate-100'
+                  : 'border-slate-300 bg-white text-slate-800'
             }`}
           >
             <div>{statusText}</div>
@@ -220,7 +220,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
             e.stopPropagation();
             onTriggerDeepCheck();
           }}
-          className={`flex h-[36px] w-[36px] items-center justify-center rounded-full border shadow-msc-badge backdrop-blur-md transition-all hover:scale-105 ${glassClass}`}
+          className={`flex h-[36px] w-[36px] items-center justify-center rounded-full border shadow-msc-badge transition-colors ${glassClass}`}
         >
           <Sparkles className="h-[16px] w-[16px] text-blue-500 dark:text-blue-400" />
         </button>
@@ -233,20 +233,20 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         aria-label={statusText}
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleClick}
-        className={`group flex h-[36px] items-center gap-[8px] rounded-full border pl-[6px] pr-[10px] text-[13px] font-semibold shadow-msc-badge backdrop-blur-md transition-all duration-150 hover:scale-[1.03] ${glassClass} ${
-          isDrawerOpen ? 'ring-2 ring-blue-500/70' : ''
+        className={`group flex h-[36px] items-center gap-[8px] rounded-full border pl-[6px] pr-[10px] text-[13px] font-semibold shadow-msc-badge backdrop-blur-sm transition-colors duration-150 ${glassClass} ${
+          isDrawerOpen ? 'ring-2 ring-blue-600/70' : ''
         }`}
       >
-        <BrandLogo size={24} className="shrink-0 drop-shadow-sm" />
+        <BrandLogo size={24} className="shrink-0" />
 
         {isBusy ? (
-          <span className="flex items-center gap-[6px] text-blue-500 dark:text-blue-400">
+          <span className="flex items-center gap-[6px] text-blue-600 dark:text-blue-400">
             <Loader2 className="h-[16px] w-[16px] animate-spin" />
             <span className="text-[13px] font-semibold">Анализ</span>
           </span>
         ) : lastError ? (
           <span className="flex items-center gap-[6px]">
-            <span className="inline-flex h-[24px] items-center gap-[4px] rounded-full bg-amber-500 px-[8px] text-[12px] font-bold text-white shadow-[0_0_10px_rgba(245,158,11,0.55)]">
+            <span className="inline-flex h-[24px] items-center gap-[4px] rounded-full bg-amber-600 px-[8px] text-[12px] font-bold text-white">
               <AlertTriangle className="h-[14px] w-[14px] stroke-[2.5]" />
               <span>Ошибка</span>
             </span>
@@ -259,7 +259,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
             )}
           </span>
         ) : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0 ? (
-          <span className="inline-flex h-[24px] items-center gap-[4px] rounded-full bg-blue-600/90 px-[10px] text-[12.5px] font-bold text-white shadow-sm">
+          <span className="inline-flex h-[24px] items-center gap-[4px] rounded-full bg-blue-600 px-[10px] text-[12.5px] font-bold text-white">
             <Sparkles className="h-[14px] w-[14px]" />
             Проверить
           </span>
@@ -270,7 +270,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
             {issueCount}
           </span>
         ) : (
-          <span className="inline-flex h-[24px] w-[24px] items-center justify-center rounded-full bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)]">
+          <span className="inline-flex h-[24px] w-[24px] items-center justify-center rounded-full bg-emerald-600 text-white">
             <Check className="h-[14px] w-[14px] stroke-[3]" />
           </span>
         )}

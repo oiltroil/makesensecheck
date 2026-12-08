@@ -128,7 +128,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onMouseDown={(e) => e.stopPropagation()}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[14px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
       {/* Top color accent bar */}
       <div className="h-[4px] w-full shrink-0" style={{ backgroundColor: meta.color }} />
@@ -232,8 +232,8 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 onClick={() => onApplyReplacement(issue, rep)}
                 className={
                   idx === 0
-                    ? 'inline-flex items-center gap-[6px] rounded-[10px] bg-blue-600 px-[12px] py-[7px] text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 active:scale-[0.98]'
-                    : 'rounded-[10px] border border-slate-200 bg-slate-50 px-[12px] py-[7px] text-[13.5px] font-medium text-slate-800 transition-colors hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-blue-500 dark:hover:bg-slate-700'
+                    ? 'inline-flex items-center gap-[6px] rounded-[6px] bg-blue-600 px-[12px] py-[7px] text-[13.5px] font-semibold text-white transition-colors hover:bg-blue-700'
+                    : 'rounded-[6px] border border-slate-300 bg-slate-50 px-[12px] py-[7px] text-[13.5px] font-medium text-slate-800 transition-colors hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-blue-400 dark:hover:bg-slate-700'
                 }
               >
                 <span>{rep}</span>

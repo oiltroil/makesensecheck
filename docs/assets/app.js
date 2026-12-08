@@ -39,10 +39,10 @@
 
   // --- 3. Interactive MakeSenseCheck Live Demo (all 4 error categories) ---
   const CATEGORY_META = {
-    spelling: { label: 'Орфография и опечатки', color: '#EF4444' },
-    punctuation: { label: 'Пунктуация и грамматика', color: '#F97316' },
-    logic: { label: 'Логика и «Главред»', color: '#3B82F6' },
-    style: { label: 'Стилистика и тавтология', color: '#8B5CF6' },
+    spelling: { label: 'Орфография и опечатки', color: '#DC2626' },
+    punctuation: { label: 'Пунктуация и грамматика', color: '#EA580C' },
+    logic: { label: 'Логика и «Главред»', color: '#2563EB' },
+    style: { label: 'Стилистика и тавтология', color: '#7C3AED' },
   };
 
   const INITIAL_SEGMENTS = [

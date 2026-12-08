@@ -241,7 +241,7 @@ export async function callOpenAiCompatJson(
       code: 'BAD_RESPONSE',
       status: response.status,
       message: looksLikeStub
-        ? `${name} вернул заглушку «OK» вместо ответа API — в РФ для этого провайдера нужен VPN. Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.`
+        ? `${name} вернул заглушку «OK» вместо ответа API: в РФ для этого провайдера нужен VPN. Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.`
         : `${name} вернул некорректный ответ (не JSON). Проверьте адрес API или VPN.`,
       details: rawRespText.slice(0, 200),
       retryableForFallback: true,

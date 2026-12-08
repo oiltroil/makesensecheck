@@ -128,7 +128,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[14px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
       {/* Compact trigger bar when not expanded */}
       {!isExpanded && selection.mode === 'word' && (

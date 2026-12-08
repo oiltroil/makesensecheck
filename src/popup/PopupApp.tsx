@@ -748,7 +748,7 @@ export const PopupApp: React.FC = () => {
                   {sandboxStructure.problems.map((p, idx) => (
                     <li key={idx}>
                       <strong>{p.problem}</strong>
-                      {p.advice ? ` — ${p.advice}` : ''}
+                      {p.advice ? `: ${p.advice}` : ''}
                     </li>
                   ))}
                 </ul>

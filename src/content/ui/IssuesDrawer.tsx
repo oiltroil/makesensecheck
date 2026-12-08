@@ -195,7 +195,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[16px] border border-slate-200 bg-white/95 text-[14px] leading-[1.45] text-slate-900 shadow-msc-card backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[14px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-[8px] border-b border-slate-200/80 px-[16px] py-[12px] dark:border-slate-800">
@@ -379,7 +379,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                       <span className="font-semibold text-blue-700 dark:text-blue-300">
                         {idx + 1}. {p.problem}
                       </span>
-                      {p.advice ? ` — ${p.advice}` : ''}
+                      {p.advice ? `: ${p.advice}` : ''}
                     </li>
                   ))}
                 </ul>
@@ -566,13 +566,16 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             const meta = CATEGORY_META[issue.category];
             const isSingleWord = /^[А-Яа-яЁё-]+$/.test(issue.originalFragment.trim());
             return (
-              <div
+              <article
                 key={issue.id}
-                onClick={() => onFocusIssue(issue)}
-                className="cursor-pointer rounded-[12px] border border-slate-200 bg-white p-[12px] transition-colors hover:border-blue-400 dark:border-slate-700/80 dark:bg-slate-800/80 dark:hover:border-blue-500"
+                className="rounded-[8px] border border-slate-200 bg-white p-[12px] transition-colors hover:border-blue-600 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-blue-400"
               >
                 <div className="mb-[6px] flex items-center justify-between gap-[8px]">
-                  <div className="flex items-center gap-[7px] min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onFocusIssue(issue)}
+                    className="flex items-center gap-[7px] min-w-0 rounded-[4px] text-left hover:text-blue-600 dark:hover:text-blue-400"
+                  >
                     <span
                       className="h-[9px] w-[9px] shrink-0 rounded-full"
                       style={{ backgroundColor: meta.color }}
@@ -580,7 +583,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                     <span className="truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">
                       {meta.shortLabel}
                     </span>
-                  </div>
+                  </button>
                   <div className="flex items-center gap-[4px] shrink-0">
                     {issue.category === 'spelling' && isSingleWord && (
                       <button
@@ -639,8 +642,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                         }}
                         className={
                           idx === 0
-                            ? 'rounded-[8px] bg-blue-600 px-[11px] py-[5px] text-[13px] font-semibold text-white hover:bg-blue-700'
-                            : 'rounded-[8px] border border-slate-200 bg-slate-50 px-[11px] py-[5px] text-[13px] font-medium text-slate-700 hover:border-blue-400 dark:border-slate-600 dark:bg-slate-700/70 dark:text-slate-100'
+                            ? 'rounded-[6px] bg-blue-600 px-[11px] py-[5px] text-[13px] font-semibold text-white hover:bg-blue-700'
+                            : 'rounded-[6px] border border-slate-300 bg-slate-50 px-[11px] py-[5px] text-[13px] font-medium text-slate-700 hover:border-blue-600 dark:border-slate-600 dark:bg-slate-700/70 dark:text-slate-100'
                         }
                       >
                         {rep}
@@ -648,7 +651,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                     ))}
                   </div>
                 )}
-              </div>
+              </article>
             );
           })
         )}

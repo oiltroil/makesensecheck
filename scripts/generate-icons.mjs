@@ -7,28 +7,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(__dirname, '../public/icons');
 mkdirSync(outDir, { recursive: true });
 
-// Minimalist SVG brand icon: rounded squircle with high-contrast border
-// and stylized sense-checkmark + clarity dot, legible on both light & dark themes.
+// Chistovik brand icon: matte pine-teal tile (#0F766E) with editorial brackets [ ]
+// framing a crisp proofreading checkmark, legible at 16x16 on both light and dark toolbars.
 const svgSource = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
-  <defs>
-    <linearGradient id="msc-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="55%" stop-color="#4F46E5"/>
-      <stop offset="100%" stop-color="#7C3AED"/>
-    </linearGradient>
-    <linearGradient id="msc-sheen" x1="20" y1="10" x2="108" y2="96" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#msc-bg)"/>
-  <rect x="8" y="8" width="112" height="112" rx="26" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="4"/>
-  <rect x="10" y="10" width="108" height="54" rx="24" fill="url(#msc-sheen)"/>
-  <!-- Stylized M/Sense checkmark -->
-  <path d="M31 66.5L52.5 87.5L97 41" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Meaning spark dot -->
-  <circle cx="96" cy="86" r="8.5" fill="#34D399"/>
-  <circle cx="96" cy="86" r="8.5" stroke="#FFFFFF" stroke-width="2.5" stroke-opacity="0.85"/>
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="#0F766E"/>
+  <rect x="9.5" y="9.5" width="109" height="109" rx="20.5" stroke="#0B5D56" stroke-width="3"/>
+  <path d="M39 34H28V94H39" stroke="#B8EBE2" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M89 34H100V94H89" stroke="#B8EBE2" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M44 66L58 80L85 48" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
 `;
 
@@ -127,64 +113,53 @@ function blendOver(dst, src) {
 }
 
 function sampleIcon(u, v) {
-  // Coordinates in 0..128 design space
   const x = u * 128;
   const y = v * 128;
   const cx = x - 64;
   const cy = y - 64;
 
-  // Base rounded square: half-size 58, corner radius 28
-  const dBox = sdRoundedBox(cx, cy, 58, 58, 28);
+  // Matte pine-teal tile: half-size 56, corner radius 22
+  const dBox = sdRoundedBox(cx, cy, 56, 56, 22);
   let col = [0, 0, 0, 0];
 
   if (dBox < 1.5) {
     const alpha = 1 - smoothstep(-0.7, 0.7, dBox);
-    const t = clamp(((x - 12) * 0.65 + (y - 8) * 0.75) / 145, 0, 1);
-    // Gradient: #2563EB -> #4F46E5 -> #7C3AED
-    let r, g, b;
-    if (t < 0.55) {
-      const k = t / 0.55;
-      r = 37 + (79 - 37) * k;
-      g = 99 + (70 - 99) * k;
-      b = 235 + (229 - 235) * k;
-    } else {
-      const k = (t - 0.55) / 0.45;
-      r = 79 + (124 - 79) * k;
-      g = 70 + (58 - 70) * k;
-      b = 229 + (237 - 229) * k;
-    }
-    col = [r / 255, g / 255, b / 255, alpha];
+    // Flat matte #0F766E
+    col = [15 / 255, 118 / 255, 110 / 255, alpha];
 
-    // Subtle top sheen
-    if (y < 68) {
-      const sheenA = clamp((1 - y / 68) * 0.22, 0, 0.22) * alpha;
-      col = blendOver(col, [1, 1, 1, sheenA]);
-    }
-
-    // Light crisp inner border for dark/light toolbar contrast
-    const borderDist = Math.abs(dBox + 3.2) - 1.8;
-    const borderA = (1 - smoothstep(-0.7, 0.7, borderDist)) * 0.32 * alpha;
+    // Subtle crisp inner edge #0B5D56 for contrast on both light & dark chrome toolbars
+    const borderDist = Math.abs(dBox + 1.5) - 1.5;
+    const borderA = (1 - smoothstep(-0.7, 0.7, borderDist)) * alpha;
     if (borderA > 0) {
-      col = blendOver(col, [1, 1, 1, borderA]);
+      col = blendOver(col, [11 / 255, 93 / 255, 86 / 255, borderA]);
     }
   }
 
-  // Stylized bold white checkmark (31,66.5 -> 52.5,87.5 -> 97,41), radius 6.6
-  const dSeg1 = sdSegment(x, y, 31, 66.5, 52.5, 87.5);
-  const dSeg2 = sdSegment(x, y, 52.5, 87.5, 97, 41);
-  const dCheck = Math.min(dSeg1, dSeg2) - 6.7;
+  // Editorial brackets [ ] in #B8EBE2 (stroke radius 4.25)
+  const dLeftBracket = Math.min(
+    sdSegment(x, y, 39, 34, 28, 34),
+    sdSegment(x, y, 28, 34, 28, 94),
+    sdSegment(x, y, 28, 94, 39, 94)
+  ) - 4.25;
+  const dRightBracket = Math.min(
+    sdSegment(x, y, 89, 34, 100, 34),
+    sdSegment(x, y, 100, 34, 100, 94),
+    sdSegment(x, y, 100, 94, 89, 94)
+  ) - 4.25;
+  const dBrackets = Math.min(dLeftBracket, dRightBracket);
+  if (dBrackets < 1.5) {
+    const brA = 1 - smoothstep(-0.75, 0.75, dBrackets);
+    col = blendOver(col, [184 / 255, 235 / 255, 226 / 255, brA]);
+  }
+
+  // Proofreading checkmark centered inside brackets: (44,66 -> 58,80 -> 85,48), stroke radius 6.0
+  const dCheck = Math.min(
+    sdSegment(x, y, 44, 66, 58, 80),
+    sdSegment(x, y, 58, 80, 85, 48)
+  ) - 6.0;
   if (dCheck < 1.5) {
     const checkA = 1 - smoothstep(-0.75, 0.75, dCheck);
     col = blendOver(col, [1, 1, 1, checkA]);
-  }
-
-  // Clarity emerald accent dot at (96, 86), radius 8.8
-  const dDot = Math.hypot(x - 96, y - 86) - 8.8;
-  if (dDot < 2.2) {
-    const rimA = 1 - smoothstep(-0.7, 0.7, dDot - 1.5);
-    col = blendOver(col, [1, 1, 1, rimA * 0.9]);
-    const dotA = 1 - smoothstep(-0.7, 0.7, dDot);
-    col = blendOver(col, [52 / 255, 211 / 255, 153 / 255, dotA]);
   }
 
   return col;
