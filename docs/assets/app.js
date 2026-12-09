@@ -37,7 +37,7 @@
     });
   }
 
-  // --- 3. Interactive MakeSenseCheck Live Demo (all 4 error categories) ---
+  // --- 3. Interactive MakeSenseCheck Live Demo (2 real Russian scenarios, 4 categories) ---
   const CATEGORY_META = {
     spelling: { label: 'Орфография и опечатки', color: '#DC2626' },
     punctuation: { label: 'Пунктуация и грамматика', color: '#EA580C' },
@@ -45,82 +45,135 @@
     style: { label: 'Стилистика и тавтология', color: '#7C3AED' },
   };
 
-  const INITIAL_SEGMENTS = [
-    {
-      type: 'issue',
-      id: 'demo-punct',
-      category: 'punctuation',
-      source: 'ИИ',
-      original: 'Мы к сожалению',
-      replacements: ['Мы, к сожалению,'],
-      explanation: 'Вводное слово «к сожалению» выделяется запятыми с двух сторон (нормы Розенталя).',
-      state: 'open',
-      applied: null,
-    },
-    { type: 'text', text: ' не успели сразу ' },
-    {
-      type: 'issue',
-      id: 'demo-spell',
-      category: 'spelling',
-      source: 'Офлайн',
-      original: 'разобратся',
-      replacements: ['разобраться'],
-      explanation: 'Глагол отвечает на вопрос «что сделать?», поэтому в инфинитиве нужен мягкий знак.',
-      state: 'open',
-      applied: null,
-    },
-    { type: 'text', text: ' с вашим заказом. Сейчас нужно ' },
-    {
-      type: 'issue',
-      id: 'demo-logic-1',
-      category: 'logic',
-      source: 'Офлайн',
-      original: 'осуществить проверку статуса',
-      replacements: ['проверить статус'],
-      explanation: 'Канцеляризм: вместо двух слов лучше использовать один глагол.',
-      state: 'open',
-      applied: null,
-    },
-    { type: 'text', text: ' заказа ' },
-    {
-      type: 'issue',
-      id: 'demo-logic-2',
-      category: 'logic',
-      source: 'Офлайн',
-      original: 'более подробнее',
-      replacements: ['подробнее', 'более подробно'],
-      explanation: 'Двойная сравнительная степень: выберите один грамотный вариант.',
-      state: 'open',
-      applied: null,
-    },
-    { type: 'text', text: ', чтобы по вашему ' },
-    {
-      type: 'issue',
-      id: 'demo-style',
-      category: 'style',
-      source: 'ИИ',
-      original: 'заказу',
-      replacements: ['обращению', 'покупке', 'заявке'],
-      explanation: 'Тавтология: слово «заказ» повторяется 3 раза рядом. Замените точным синонимом в дательном падеже.',
-      state: 'open',
-      applied: null,
-    },
-    { type: 'text', text: ' ' },
-    {
-      type: 'issue',
-      id: 'demo-passive',
-      category: 'style',
-      source: 'Офлайн',
-      original: 'бонусы начислились',
-      replacements: ['мы начислили бонусы', 'бонусы пришли'],
-      explanation: 'Страдательный залог прячет исполнителя (частый ИИ-шаблон): лучше прямо назвать, кто начислил бонусы, или написать «бонусы пришли».',
-      state: 'open',
-      applied: null,
-    },
-    { type: 'text', text: ' без задержки.' },
-  ];
+  const SCENARIOS = {
+    support: [
+      {
+        type: 'issue',
+        id: 'demo-punct',
+        category: 'punctuation',
+        source: 'ИИ',
+        original: 'Мы к сожалению',
+        replacements: ['Мы, к сожалению,'],
+        explanation: 'Вводное слово «к сожалению» выделяется запятыми с двух сторон (нормы Розенталя).',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' не успели сразу ' },
+      {
+        type: 'issue',
+        id: 'demo-spell',
+        category: 'spelling',
+        source: 'Офлайн',
+        original: 'разобратся',
+        replacements: ['разобраться'],
+        explanation: 'Глагол отвечает на вопрос «что сделать?», поэтому в инфинитиве нужен мягкий знак.',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' с вашим заказом. Сейчас нужно ' },
+      {
+        type: 'issue',
+        id: 'demo-logic-1',
+        category: 'logic',
+        source: 'Офлайн',
+        original: 'осуществить проверку статуса',
+        replacements: ['проверить статус'],
+        explanation: 'Канцеляризм: вместо двух слов лучше использовать один глагол.',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' заказа ' },
+      {
+        type: 'issue',
+        id: 'demo-logic-2',
+        category: 'logic',
+        source: 'Офлайн',
+        original: 'более подробнее',
+        replacements: ['подробнее', 'более подробно'],
+        explanation: 'Двойная сравнительная степень: выберите один грамотный вариант.',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ', чтобы по вашему ' },
+      {
+        type: 'issue',
+        id: 'demo-style',
+        category: 'style',
+        source: 'ИИ',
+        original: 'заказу',
+        replacements: ['обращению', 'покупке', 'заявке'],
+        explanation: 'Тавтология: слово «заказ» повторяется 3 раза рядом. Замените точным синонимом в дательном падеже.',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' ' },
+      {
+        type: 'issue',
+        id: 'demo-passive',
+        category: 'style',
+        source: 'Офлайн',
+        original: 'бонусы начислились',
+        replacements: ['мы начислили бонусы', 'бонусы пришли'],
+        explanation: 'Страдательный залог прячет исполнителя (частый ИИ-шаблон): лучше прямо назвать, кто начислил бонусы, или написать «бонусы пришли».',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' без задержки.' },
+    ],
+    chat: [
+      {
+        type: 'issue',
+        id: 'chat-layout',
+        category: 'spelling',
+        source: 'Офлайн',
+        original: 'Ghbdtn',
+        replacements: ['Привет'],
+        explanation: 'Ошибочная раскладка QWERTY вместо ЙЦУКЕН: переведено в кириллицу офлайн.',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ', коллеги! ' },
+      {
+        type: 'issue',
+        id: 'chat-glavred',
+        category: 'logic',
+        source: 'Офлайн',
+        original: 'В настоящее время',
+        replacements: ['Сейчас'],
+        explanation: 'Канцеляризм: в живом чате короче и яснее «Сейчас».',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' ' },
+      {
+        type: 'issue',
+        id: 'chat-passive',
+        category: 'style',
+        source: 'Офлайн',
+        original: 'было принято решение',
+        replacements: ['мы решили', 'приняли решение'],
+        explanation: 'Страдательный залог прячет исполнителя: лучше прямо назвать, кто принял решение.',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' перенести ' },
+      {
+        type: 'issue',
+        id: 'chat-punct',
+        category: 'punctuation',
+        source: 'ИИ',
+        original: 'релиз хотя',
+        replacements: ['релиз, хотя'],
+        explanation: 'Перед подчинительным союзом «хотя» ставится запятая (нормы Розенталя).',
+        state: 'open',
+        applied: null,
+      },
+      { type: 'text', text: ' тесты почти готовы.' },
+    ],
+  };
 
-  let segments = cloneSegments(INITIAL_SEGMENTS);
+  let currentScenario = 'support';
+  let segments = cloneSegments(SCENARIOS[currentScenario]);
   let historyStack = [];
   let activeIssueId = null;
 
@@ -134,6 +187,7 @@
   const undoBtn = document.getElementById('demo-undo');
   const resetBtn = document.getElementById('demo-reset');
   const badgeBtn = document.getElementById('demo-badge');
+  const scenarioTabs = Array.from(document.querySelectorAll('.scenario-tab'));
 
   const popoverEl = document.getElementById('demo-popover');
   const popAccent = document.getElementById('popover-accent');
@@ -273,6 +327,7 @@
 
     const open = getOpenIssues();
     const count = open.length;
+    const mood = count === 0 ? 'happy' : 'alert';
 
     if (counterEl) {
       if (count === 0) {
@@ -283,14 +338,18 @@
         counterEl.textContent = String(count);
         counterEl.classList.remove('is-clean');
         const priorityColor = open.some((i) => i.category === 'spelling')
-          ? '#EF4444'
+          ? '#DC2626'
           : open.some((i) => i.category === 'punctuation')
-            ? '#F97316'
+            ? '#EA580C'
             : open.some((i) => i.category === 'logic')
-              ? '#3B82F6'
-              : '#8B5CF6';
+              ? '#2563EB'
+              : '#7C3AED';
         counterEl.style.background = priorityColor;
       }
+    }
+
+    if (badgeBtn) {
+      badgeBtn.setAttribute('data-mood', mood);
     }
 
     if (fixAllBtn) {
@@ -309,7 +368,7 @@
     }
 
     if (mascotEl) {
-      mascotEl.setAttribute('data-mood', count === 0 ? 'happy' : 'alert');
+      mascotEl.setAttribute('data-mood', mood);
     }
 
     if (mascotNoteEl) {
@@ -321,6 +380,23 @@
       }
     }
   }
+
+  scenarioTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const next = tab.getAttribute('data-scenario');
+      if (!next || !SCENARIOS[next] || next === currentScenario) return;
+      currentScenario = next;
+      segments = cloneSegments(SCENARIOS[currentScenario]);
+      historyStack = [];
+      hidePopover();
+      scenarioTabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      renderDemo();
+    });
+  });
 
   if (fixAllBtn) {
     fixAllBtn.addEventListener('click', () => {
@@ -359,7 +435,7 @@
 
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
-      segments = cloneSegments(INITIAL_SEGMENTS);
+      segments = cloneSegments(SCENARIOS[currentScenario]);
       historyStack = [];
       hidePopover();
       renderDemo();
@@ -393,7 +469,210 @@
 
   renderDemo();
 
-  // --- 4. Sync release-meta.json if served over HTTP ---
+  // --- 4. Interactive Guinea Pig Mood Showcase (all 5 real extension moods) ---
+  const MOOD_ORDER = ['idle', 'thinking', 'alert', 'happy', 'error'];
+  const MOOD_DATA = {
+    idle: {
+      code: 'idle',
+      trigger: 'Поле пустое или пауза',
+      title: 'Спокойно ждёт ваш текст',
+      desc: 'Когда вы ещё не начали печатать или поставили паузу, морская свинка тихо сидит в углу поля ввода и не отвлекает от работы.',
+      indicator: '•',
+      pillText: 'Готова',
+    },
+    thinking: {
+      code: 'thinking',
+      trigger: 'Глубокая проверка ИИ',
+      title: 'Надевает редакционные очки',
+      desc: 'Пока нейросеть разбирает запятые по Розенталю, логику и стиль абзаца, свинка в очках показывает, что проверка уже идёт.',
+      indicator: '...',
+      pillText: 'Проверяю',
+    },
+    alert: {
+      code: 'alert',
+      trigger: 'Найдены ошибки или правки',
+      title: 'Насторожила правое ушко',
+      desc: 'Если в тексте нашлись опечатки, канцелярит или страдательный залог, свинка приподнимает ушко, а рядом появляется счётчик замечаний.',
+      indicator: '6',
+      pillText: '6 замечаний',
+    },
+    happy: {
+      code: 'happy',
+      trigger: 'Ошибок нет',
+      title: 'Жмурится от чистого текста',
+      desc: 'После исправления всех замечаний глаза складываются в довольные дуги, а на плашке загорается зелёная галочка.',
+      indicator: '✓',
+      pillText: 'Текст чист',
+    },
+    error: {
+      code: 'error',
+      trigger: 'Провайдер ИИ недоступен',
+      title: 'Хмурит бровки при сбое сети',
+      desc: 'Если у основного провайдера закончился лимит или пропала сеть, свинка предупредит о сбое и предложит переключиться на резерв. Офлайн-проверка продолжает работать.',
+      indicator: '!',
+      pillText: 'Нет связи с ИИ',
+    },
+  };
+
+  function buildThumbSvg(mood) {
+    const uid = `thumb-gp-${mood}`;
+    return `
+      <svg viewBox="10 16 108 96" width="32" height="29" fill="none" aria-hidden="true">
+        <defs>
+          <clipPath id="${uid}">
+            <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
+          </clipPath>
+        </defs>
+        <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#C6652B"/>
+        <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#A64E1E"/>
+        <g class="gp-ear-right-group">
+          <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#C6652B"/>
+          <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#A64E1E"/>
+        </g>
+        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#FAF7F2"/>
+        <g clip-path="url(#${uid})">
+          <ellipse cx="32" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+          <ellipse cx="96" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+          <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
+        </g>
+        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
+        <g class="gp-eyes-open">
+          <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
+          <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
+          <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
+          <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
+        </g>
+        <g class="gp-eyes-happy">
+          <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.4" stroke-linecap="round"/>
+          <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.4" stroke-linecap="round"/>
+        </g>
+        <g class="gp-glasses" stroke="#0F766E" stroke-width="3.6" fill="none">
+          <circle cx="45.5" cy="61" r="11.5"/>
+          <circle cx="82.5" cy="61" r="11.5"/>
+          <path d="M57 61H71" stroke-linecap="round"/>
+        </g>
+        <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.6" fill="none" stroke-linecap="round">
+          <path d="M39 50L50 53"/>
+          <path d="M89 50L78 53"/>
+        </g>
+        <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#D97A73"/>
+        <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
+      </svg>`;
+  }
+
+  document.querySelectorAll('.mood-thumb[data-mood]').forEach((el) => {
+    const mood = el.getAttribute('data-mood');
+    if (mood && MOOD_DATA[mood]) {
+      el.innerHTML = buildThumbSvg(mood);
+    }
+  });
+
+  const moodStagePanel = document.getElementById('mood-stage-panel');
+  const moodMascotSvg = document.getElementById('mood-mascot-svg');
+  const moodLivePill = document.getElementById('mood-live-pill');
+  const moodStageCode = document.getElementById('mood-stage-code');
+  const moodStageTrigger = document.getElementById('mood-stage-trigger');
+  const moodStageTitle = document.getElementById('mood-stage-title');
+  const moodStageDesc = document.getElementById('mood-stage-desc');
+  const moodPillIndicator = document.getElementById('mood-pill-indicator');
+  const moodPillText = document.getElementById('mood-pill-text');
+  const moodNextBtn = document.getElementById('mood-next-btn');
+  const moodTabs = Array.from(document.querySelectorAll('.mood-tab[data-mood-select]'));
+
+  let activeMood = 'thinking';
+
+  function selectMood(mood, focusTab = false) {
+    const info = MOOD_DATA[mood];
+    if (!info) return;
+    activeMood = mood;
+
+    if (moodStagePanel) {
+      moodStagePanel.setAttribute('data-mood', mood);
+      moodStagePanel.setAttribute('aria-labelledby', `mood-tab-${mood}`);
+    }
+    if (moodMascotSvg) moodMascotSvg.setAttribute('data-mood', mood);
+    if (moodLivePill) moodLivePill.setAttribute('data-mood', mood);
+    if (moodStageCode) moodStageCode.textContent = info.code;
+    if (moodStageTrigger) moodStageTrigger.textContent = info.trigger;
+    if (moodStageTitle) moodStageTitle.textContent = info.title;
+    if (moodStageDesc) moodStageDesc.textContent = info.desc;
+    if (moodPillIndicator) moodPillIndicator.textContent = info.indicator;
+    if (moodPillText) moodPillText.textContent = info.pillText;
+
+    moodTabs.forEach((tab) => {
+      const isSelected = tab.getAttribute('data-mood-select') === mood;
+      tab.classList.toggle('is-active', isSelected);
+      tab.setAttribute('aria-selected', String(isSelected));
+      tab.setAttribute('tabindex', isSelected ? '0' : '-1');
+      if (isSelected && focusTab) {
+        tab.focus();
+      }
+    });
+  }
+
+  moodTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const mood = tab.getAttribute('data-mood-select');
+      if (mood) selectMood(mood);
+    });
+
+    tab.addEventListener('keydown', (e) => {
+      const idx = MOOD_ORDER.indexOf(activeMood);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        selectMood(MOOD_ORDER[(idx + 1) % MOOD_ORDER.length], true);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        selectMood(MOOD_ORDER[(idx - 1 + MOOD_ORDER.length) % MOOD_ORDER.length], true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        selectMood(MOOD_ORDER[0], true);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        selectMood(MOOD_ORDER[MOOD_ORDER.length - 1], true);
+      }
+    });
+  });
+
+  if (moodNextBtn) {
+    moodNextBtn.addEventListener('click', () => {
+      const idx = MOOD_ORDER.indexOf(activeMood);
+      selectMood(MOOD_ORDER[(idx + 1) % MOOD_ORDER.length]);
+    });
+  }
+
+  selectMood('thinking');
+
+  // --- 5. Progressive One-Shot Scroll Reveal (MOTION 2, respects prefers-reduced-motion) ---
+  const prefersReducedMotion =
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const revealEls = Array.from(document.querySelectorAll('.reveal-section'));
+  if (!prefersReducedMotion && 'IntersectionObserver' in window && revealEls.length > 0) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08 }
+    );
+
+    revealEls.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.92) {
+        el.classList.add('is-visible');
+      } else {
+        el.classList.add('is-reveal-ready');
+        observer.observe(el);
+      }
+    });
+  }
+
+  // --- 6. Sync release-meta.json if served over HTTP ---
   fetch('./release-meta.json')
     .then((r) => (r.ok ? r.json() : null))
     .then((meta) => {
@@ -403,9 +682,9 @@
           el.textContent = `v${meta.version}`;
         });
       }
-      if (meta.sizeFormatted) {
+      if (meta.zipSizeKb) {
         document.querySelectorAll('[data-msc-size]').forEach((el) => {
-          el.textContent = meta.sizeFormatted;
+          el.textContent = `${meta.zipSizeKb} КБ`;
         });
       }
     })
