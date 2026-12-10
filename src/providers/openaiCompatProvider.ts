@@ -160,11 +160,15 @@ export async function callOpenAiCompatJson(
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
     if (response.status === 429) {
+      const rateMsg =
+        config.provider === 'pollinations'
+          ? 'Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами. Подождите немного или подключите бесплатный Z.ai в настройках.'
+          : `Офлайн-проверка продолжает работать. Превышен бесплатный лимит ${name} (429): подождите немного или переключитесь на резервный провайдер.`;
       throw new ProviderError({
         provider: config.provider,
         code: 'RATE_LIMIT',
         status: 429,
-        message: `Превышен бесплатный лимит ${name} (429). Подождите немного или переключитесь на резервный провайдер.`,
+        message: rateMsg,
         details: errBody.slice(0, 300),
         retryableForFallback: true,
       });
@@ -195,7 +199,7 @@ export async function callOpenAiCompatJson(
       if (config.provider === 'pollinations') {
         const retryMatch = /Retry after\s+(\d+s)/i.exec(errBody);
         const waitHint = retryMatch ? ` Повторите через ${retryMatch[1]}` : ' Подождите немного';
-        limitMsg = `Пауза бесплатного лимита Pollinations (без ключа доступен 1 запрос раз в 45 сек).${waitHint} или переключитесь на Z.ai.`;
+        limitMsg = `Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами.${waitHint} или подключите бесплатный Z.ai в настройках.`;
       }
       throw new ProviderError({
         provider: config.provider,

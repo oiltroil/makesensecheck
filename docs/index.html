@@ -11,10 +11,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <!-- Favicon (relative paths with version param so Chrome drops cached icons) -->
-  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=1.7.2" />
-  <link rel="icon" type="image/png" sizes="48x48" href="./assets/icons/icon-48.png?v=1.7.2" />
-  <link rel="icon" type="image/png" sizes="16x16" href="./assets/icons/icon-16.png?v=1.7.2" />
-  <link rel="apple-touch-icon" sizes="128x128" href="./assets/icons/icon-128.png?v=1.7.2" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=1.8.0" />
+  <link rel="icon" type="image/png" sizes="48x48" href="./assets/icons/icon-48.png?v=1.8.0" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./assets/icons/icon-16.png?v=1.8.0" />
+  <link rel="apple-touch-icon" sizes="128x128" href="./assets/icons/icon-128.png?v=1.8.0" />
 
   <!-- Open Graph / Telegram preview -->
   <meta property="og:type" content="website" />
@@ -53,7 +53,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a href="#top" class="brand" aria-label="MakeSenseCheck, к началу страницы">
-        <img src="./assets/icons/icon.svg?v=1.7.2" alt="" width="30" height="30" class="brand-icon" fetchpriority="high" />
+        <img src="./assets/icons/icon.svg?v=1.8.0" alt="" width="30" height="30" class="brand-icon" fetchpriority="high" />
         <span class="brand-name">MakeSenseCheck</span>
       </a>
 
@@ -123,7 +123,7 @@
           </p>
 
           <div class="hero-cta">
-            <a href="./makesensecheck.zip" download="makesensecheck.zip" class="btn btn-primary" id="download-btn">
+            <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary" id="download-btn">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
@@ -140,11 +140,11 @@
           <dl class="hero-meta" aria-label="Сведения о релизе">
             <div class="meta-item">
               <dt>Версия</dt>
-              <dd data-msc-version>v1.7.2</dd>
+              <dd data-msc-version>v1.8.0</dd>
             </div>
             <div class="meta-item">
               <dt>Архив</dt>
-              <dd data-msc-size>810 КБ</dd>
+              <dd data-msc-size>820 КБ</dd>
             </div>
             <div class="meta-item">
               <dt>Браузеры</dt>
@@ -577,8 +577,9 @@
         <div class="capabilities-lead">
           <h2 class="section-title">Два уровня проверки и разбор структуры</h2>
           <p class="section-desc">
-            Офлайн-словарь, типографика, раскладка QWERTY в ЙЦУКЕН, канцелярит, страдательный залог
-            и детектор перегруженных фраз срабатывают локально без запросов в сеть.
+            Офлайн-уровень работает без интернета за 0 мс: словарь, -тся/-ться, предлоги и ловушки
+            («в течении дня», «по приезду», «одеть куртку»), частые запятые, случайный CAPS LOCK,
+            раскладка QWERTY в ЙЦУКЕН целыми фразами (Alt+Shift+L), канцелярит и пассивный залог.
           </p>
           <p class="section-desc">
             Когда нужна сложная пунктуация по Розенталю, оценка логики всего письма или режим
@@ -588,7 +589,7 @@
           <div class="tier-spec">
             <div class="tier-spec-col">
               <span class="tier-label">Уровень 1 · Офлайн</span>
-              <p>Словарь <code>nspell</code>, опечатки, раскладка, Главред, пассивный залог и ИИ-штампы прямо в Service Worker.</p>
+              <p>Словарь <code>nspell</code>, -тся/-ться, предлоги, базовые запятые, раскладка фраз, Главред, пассивный залог и ИИ-штампы прямо в Service Worker.</p>
             </div>
             <div class="tier-spec-col">
               <span class="tier-label">Уровень 2 · ИИ-модель</span>
@@ -663,7 +664,7 @@
             <span class="step-index" aria-hidden="true">01</span>
             <h3>Скачайте и распакуйте</h3>
             <p>
-              Загрузите <a href="./makesensecheck.zip" download="makesensecheck.zip" class="inline-link">makesensecheck.zip</a>
+              Загрузите <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="inline-link">makesensecheck.zip</a>
               и распакуйте в постоянную папку, например <code>Документы\MakeSenseCheck</code>.
               После установки папку не удаляйте.
             </p>
@@ -760,9 +761,9 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="./assets/icons/icon.svg?v=1.7.2" alt="" width="24" height="24" />
+        <img src="./assets/icons/icon.svg?v=1.8.0" alt="" width="24" height="24" />
         <span class="footer-title">MakeSenseCheck</span>
-        <span class="footer-ver" data-msc-version>v1.7.2</span>
+        <span class="footer-ver" data-msc-version>v1.8.0</span>
         <span class="footer-slogan">Морской свинке нужна компания, а тексту — второй взгляд.</span>
       </div>
 

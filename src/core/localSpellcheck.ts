@@ -3,6 +3,7 @@ import type { TautologyMode, TextIssue } from '../types';
 import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck } from './layoutDetector';
+import { runRussianGrammarCheck } from './russianGrammarRules';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
@@ -372,6 +373,7 @@ export interface LocalCheckOptions {
   enableStyle: boolean;
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
+  enableAutoDash?: boolean;
   enableGlavredFilter: boolean;
   enableHumanizerFilter?: boolean;
   enableLongSentenceHint?: boolean;
@@ -398,6 +400,19 @@ export async function runLocalSpellcheck(
 
   const hasCyrillic = /[А-Яа-яЁё]/.test(text);
   const hasLatin = /[A-Za-z]/.test(text);
+
+  // --- PART A0: High-Precision Offline Russian Grammar, Confusables & Commas (0 ms, 0 API tokens) ---
+  if (hasCyrillic) {
+    const grammarIssues = runRussianGrammarCheck(text, mask, {
+      enableSpelling: options.enableSpelling,
+      enablePunctuation: options.enablePunctuation && options.enableLocalPunctuation,
+      enableLogic: options.enableLogic,
+      enableStyle: options.enableStyle,
+    });
+    issues.push(...grammarIssues);
+  }
+  const grammarCovers = (start: number, end: number) =>
+    issues.some((ex) => start < ex.endOffset && ex.startOffset < end);
 
   // --- PART A: Offline Russian Spelling & Layout Fix (nspell + dictionary-ru) ---
   if (options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
@@ -525,8 +540,8 @@ export async function runLocalSpellcheck(
         }
       }
 
-      // Main nspell dictionary check
-      if (!isCorrectRussianWord(checker, word, customSet)) {
+      // Main nspell dictionary check (skip if already covered by contextual grammar rule)
+      if (!grammarCovers(start, end) && !isCorrectRussianWord(checker, word, customSet)) {
         const rawSuggestions = checker.suggest(lower);
         const suggestions = Array.from(
           new Set(rawSuggestions.slice(0, 4).map((s) => matchWordCase(word, s)))
@@ -671,19 +686,127 @@ export async function runLocalSpellcheck(
         });
       }
 
-      // B5. Hyphen with spaces instead of Russian em-dash: " - " -> " — "
-      const hyphenAsDash = /([А-Яа-яЁё0-9»)]) - ([А-Яа-яЁё0-9«(])/g;
-      while ((m = hyphenAsDash.exec(text)) !== null) {
-        const start = m.index + m[1].length;
-        const end = start + 3; // " - "
+      // B5. Hyphen with spaces instead of Russian em-dash: " - " -> " — " (can be toggled off)
+      if (options.enableAutoDash ?? true) {
+        const hyphenAsDash = /([А-Яа-яЁё0-9»)]) - ([А-Яа-яЁё0-9«(])/g;
+        while ((m = hyphenAsDash.exec(text)) !== null) {
+          const start = m.index + m[1].length;
+          const end = start + 3; // " - "
+          if (isMasked(start, end)) continue;
+          issues.push({
+            id: `msc-local-p-dash-${start}`,
+            category: 'punctuation',
+            originalFragment: ' - ',
+            contextSnippet: getContextSnippet(text, m.index, m.index + m[0].length),
+            replacements: [' — '],
+            explanation: 'В русском тексте между словами вместо дефиса используется длинное тире (—).',
+            startOffset: start,
+            endOffset: end,
+            source: 'local',
+          });
+        }
+      }
+
+      // B7. Stray spaces inside parentheses or guillemets: "( слово )" -> "(слово)", "« слово »" -> "«слово»"
+      const innerSpaceBrackets = /(\([ \t]+|[ \t]+\)|«[ \t]+|[ \t]+»)/g;
+      while ((m = innerSpaceBrackets.exec(text)) !== null) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (isMasked(start, end) || overlapsPunct(start, end)) continue;
+        const fixed = m[0].replace(/[ \t]+/g, '');
+        punctRanges.push([start, end]);
+        issues.push({
+          id: `msc-local-p-brsp-${start}`,
+          category: 'punctuation',
+          originalFragment: m[0],
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [fixed],
+          explanation: 'Внутри скобок и кавычек лишние пробелы не ставятся.',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B8. Missing space before opening parenthesis after a Russian word: "слово(детали)" -> "слово (детали)"
+      const missingSpaceBeforeParen = /([а-яё]{2,})\(([А-Яа-яЁё])/g;
+      while ((m = missingSpaceBeforeParen.exec(text)) !== null) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (isMasked(start, end) || overlapsPunct(start, end)) continue;
+        punctRanges.push([start, end]);
+        issues.push({
+          id: `msc-local-p-paren-${start}`,
+          category: 'punctuation',
+          originalFragment: m[0],
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [`${m[1]} (${m[2]}`],
+          explanation: 'Перед открывающей скобкой нужен пробел.',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B9. Excessive punctuation spam: "!!!!" -> "!", "????" -> "?"
+      const spamPunct = /([!?])\1{3,}/g;
+      while ((m = spamPunct.exec(text)) !== null) {
+        const start = m.index;
+        const end = start + m[0].length;
         if (isMasked(start, end)) continue;
         issues.push({
-          id: `msc-local-p-dash-${start}`,
+          id: `msc-local-p-spam-${start}`,
+          category: 'style',
+          originalFragment: m[0],
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [m[1]],
+          explanation: 'Слишком много повторяющихся знаков подряд: достаточно одного.',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B10. Number glued directly to Russian unit: "500руб" -> "500 руб", "15мин" -> "15 мин"
+      const gluedUnit = /(?<![A-Za-zА-Яа-яЁё0-9])(\d+)(руб\.?|тыс\.?|млн\.?|млрд\.?|км|см|мм|кг|гр|мин\.?|сек\.?|дн\.?)(?![А-Яа-яЁёA-Za-z0-9])/gi;
+      while ((m = gluedUnit.exec(text)) !== null) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (isMasked(start, end)) continue;
+        issues.push({
+          id: `msc-local-p-unit-${start}`,
           category: 'punctuation',
-          originalFragment: ' - ',
-          contextSnippet: getContextSnippet(text, m.index, m.index + m[0].length),
-          replacements: [' — '],
-          explanation: 'В русском тексте между словами вместо дефиса используется длинное тире (—).',
+          originalFragment: m[0],
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [`${m[1]} ${m[2]}`],
+          explanation: 'Между числом и единицей измерения ставится пробел.',
+          startOffset: start,
+          endOffset: end,
+          source: 'local',
+        });
+      }
+
+      // B11. Accidental CAPS LOCK phrase (3+ consecutive Cyrillic words in ALL CAPS, >= 14 chars)
+      const capsPhrase = /(?<![А-Яа-яЁё])([А-ЯЁ]{2,}(?:[ \t]+[А-ЯЁ]{2,}){2,})(?![А-Яа-яЁё])/g;
+      while ((m = capsPhrase.exec(text)) !== null) {
+        const frag = m[1];
+        if (frag.length < 14) continue;
+        const words = frag.split(/[ \t]+/);
+        // Skip sequences of short abbreviations (like "ООО РФ МГУ")
+        const longWords = words.filter((w) => w.length >= 4);
+        if (longWords.length < 2) continue;
+        const start = m.index;
+        const end = start + frag.length;
+        if (isMasked(start, end)) continue;
+        const lower = frag.toLowerCase();
+        const sentenceCased = lower[0].toUpperCase() + lower.slice(1);
+        issues.push({
+          id: `msc-local-caps-${start}`,
+          category: 'style',
+          originalFragment: frag,
+          contextSnippet: getContextSnippet(text, start, end),
+          replacements: [sentenceCased, lower],
+          explanation: 'Похоже, случайно включён Caps Lock: текст капсом воспринимается как крик.',
           startOffset: start,
           endOffset: end,
           source: 'local',

@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Статистика скачиваний · MakeSenseCheck</title>
+  <meta name="robots" content="noindex, nofollow" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=1.8.0" />
+  <link rel="icon" type="image/png" sizes="48x48" href="./assets/icons/icon-48.png?v=1.8.0" />
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('msc_site_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <style>
+    .stats-page {
+      padding: 48px 0 72px;
+    }
+
+    .stats-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .stats-title {
+      margin: 0 0 8px;
+      font-size: clamp(1.75rem, 3vw, 2.35rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+
+    .stats-sub {
+      margin: 0;
+      color: var(--ink-muted);
+      max-width: 62ch;
+      font-size: 0.96rem;
+    }
+
+    .stats-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+
+    .kpi-label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+    }
+
+    .kpi-value {
+      display: block;
+      font-size: clamp(1.6rem, 2.8vw, 2.15rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      line-height: 1.1;
+    }
+
+    .kpi-hint {
+      display: block;
+      margin-top: 6px;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+
+    .stats-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      margin-bottom: 22px;
+    }
+
+    .stats-panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .stats-panel-head h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .stats-updated {
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stats-table-wrap {
+      overflow-x: auto;
+    }
+
+    .stats-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    .stats-table th,
+    .stats-table td {
+      padding: 12px 20px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .stats-table th {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      background: var(--surface-alt);
+    }
+
+    .stats-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .stats-num {
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+
+    .stats-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+    }
+
+    .stats-badge-latest {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: rgba(13, 148, 136, 0.14);
+      color: var(--accent);
+    }
+
+    .stats-state {
+      padding: 28px 20px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 0.92rem;
+    }
+
+    .stats-error {
+      color: #b91c1c;
+    }
+
+    html.dark .stats-error {
+      color: #fca5a5;
+    }
+
+    .stats-note {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      font-size: 0.88rem;
+      line-height: 1.6;
+      color: var(--ink-muted);
+    }
+
+    .stats-note strong {
+      color: var(--ink);
+    }
+
+    .stats-note ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+    }
+
+    .stats-note li {
+      margin-bottom: 4px;
+    }
+
+    @media (max-width: 820px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 480px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .stats-table th,
+      .stats-table td {
+        padding: 10px 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand" aria-label="Вернуться на главную MakeSenseCheck">
+        <img src="./assets/icons/icon.svg?v=1.8.0" alt="" width="30" height="30" class="brand-icon" />
+        <span class="brand-name">MakeSenseCheck</span>
+      </a>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          id="theme-toggle"
+          class="icon-btn"
+          aria-label="Переключить светлую или тёмную тему"
+          title="Переключить тему"
+        >
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+
+        <a href="./index.html" class="github-btn">
+          <span>На главную</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="stats-page">
+    <div class="container">
+      <div class="stats-head">
+        <div>
+          <h1 class="stats-title">Статистика скачиваний MakeSenseCheck</h1>
+          <p class="stats-sub">
+            Живые данные из GitHub Releases API: учитываются все скачивания архива с сайта, из
+            уведомлений об обновлении внутри расширения и со страницы релизов.
+          </p>
+        </div>
+
+        <div class="stats-actions">
+          <button type="button" id="refresh-stats-btn" class="btn btn-secondary">
+            Обновить данные
+          </button>
+          <a
+            href="https://github.com/oiltroil/makesensecheck/graphs/traffic"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-primary"
+          >
+            Трафик в GitHub
+          </a>
+        </div>
+      </div>
+
+      <section class="kpi-grid" aria-label="Сводные показатели">
+        <div class="kpi-card">
+          <span class="kpi-label">Всего скачиваний ZIP</span>
+          <span class="kpi-value" id="kpi-total">...</span>
+          <span class="kpi-hint" id="kpi-releases-count">По всем релизам</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Последний релиз</span>
+          <span class="kpi-value" id="kpi-latest">...</span>
+          <span class="kpi-hint" id="kpi-latest-tag">Ожидание данных</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Звёзды на GitHub</span>
+          <span class="kpi-value" id="kpi-stars">...</span>
+          <span class="kpi-hint">oiltroil/makesensecheck</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-label">Форки</span>
+          <span class="kpi-value" id="kpi-forks">...</span>
+          <span class="kpi-hint" id="kpi-watchers">Подписчики и копии</span>
+        </div>
+      </section>
+
+      <section class="stats-panel" aria-labelledby="releases-heading">
+        <div class="stats-panel-head">
+          <h2 id="releases-heading">Скачивания по версиям</h2>
+          <span class="stats-updated" id="stats-updated">Загрузка...</span>
+        </div>
+
+        <div id="stats-status" class="stats-state" role="status" aria-live="polite">
+          Загружаем счётчики из GitHub API...
+        </div>
+
+        <div class="stats-table-wrap" id="stats-table-wrap" hidden>
+          <table class="stats-table">
+            <thead>
+              <tr>
+                <th>Версия</th>
+                <th>Дата выхода</th>
+                <th>Файл</th>
+                <th>Скачивания</th>
+                <th>Размер</th>
+              </tr>
+            </thead>
+            <tbody id="stats-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="stats-note">
+        <strong>Как считается статистика без сторонних трекеров:</strong>
+        <ul>
+          <li>
+            Кнопки «Скачать архив (.zip)» на лендинге и баннер обновления внутри расширения ведут на
+            <code>releases/latest/download/makesensecheck.zip</code>, поэтому GitHub автоматически
+            считает каждое скачивание без cookies и рекламных скриптов.
+          </li>
+          <li>
+            Уникальных посетителей репозитория и источники переходов за 14 дней можно смотреть в
+            закрытом разделе автора: <strong>GitHub → Insights → Traffic</strong> (кнопка «Трафик в
+            GitHub» выше).
+          </li>
+          <li>
+            Если в браузере временно упёрлись в анонимный лимит GitHub API (60 запросов в час с одного
+            IP), данные обновятся через несколько минут.
+          </li>
+        </ul>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/icons/icon.svg?v=1.8.0" alt="" width="24" height="24" />
+        <span class="footer-title">MakeSenseCheck</span>
+        <span class="footer-slogan">Морской свинке нужна компания, а тексту — второй взгляд.</span>
+      </div>
+      <div class="footer-links">
+        <a href="./index.html">Главная</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/oiltroil/makesensecheck/releases" target="_blank" rel="noopener noreferrer">Релизы</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var REPO = 'oiltroil/makesensecheck';
+      var themeBtn = document.getElementById('theme-toggle');
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          var isDark = document.documentElement.classList.toggle('dark');
+          try {
+            localStorage.setItem('msc_site_theme', isDark ? 'dark' : 'light');
+          } catch (e) {}
+        });
+      }
+
+      var kpiTotal = document.getElementById('kpi-total');
+      var kpiReleasesCount = document.getElementById('kpi-releases-count');
+      var kpiLatest = document.getElementById('kpi-latest');
+      var kpiLatestTag = document.getElementById('kpi-latest-tag');
+      var kpiStars = document.getElementById('kpi-stars');
+      var kpiForks = document.getElementById('kpi-forks');
+      var statsUpdated = document.getElementById('stats-updated');
+      var statsStatus = document.getElementById('stats-status');
+      var statsTableWrap = document.getElementById('stats-table-wrap');
+      var statsTbody = document.getElementById('stats-tbody');
+      var refreshBtn = document.getElementById('refresh-stats-btn');
+
+      var nf = new Intl.NumberFormat('ru-RU');
+
+      function formatDate(iso) {
+        if (!iso) return '-';
+        try {
+          return new Date(iso).toLocaleDateString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+          });
+        } catch (e) {
+          return iso.slice(0, 10);
+        }
+      }
+
+      function formatBytes(bytes) {
+        if (typeof bytes !== 'number' || bytes <= 0) return '-';
+        if (bytes >= 1024 * 1024) {
+          return (bytes / (1024 * 1024)).toFixed(2).replace('.', ',') + ' МБ';
+        }
+        return Math.max(1, Math.round(bytes / 1024)) + ' КБ';
+      }
+
+      function clearChildren(el) {
+        while (el.firstChild) el.removeChild(el.firstChild);
+      }
+
+      function setLoadingState() {
+        statsStatus.hidden = false;
+        statsStatus.className = 'stats-state';
+        statsStatus.textContent = 'Загружаем счётчики из GitHub API...';
+        statsTableWrap.hidden = true;
+        if (refreshBtn) refreshBtn.disabled = true;
+      }
+
+      function setErrorState(message) {
+        statsStatus.hidden = false;
+        statsStatus.className = 'stats-state stats-error';
+        clearChildren(statsStatus);
+        var p = document.createElement('p');
+        p.style.margin = '0 0 12px';
+        p.textContent = message;
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-secondary';
+        retry.textContent = 'Повторить';
+        retry.addEventListener('click', loadStats);
+        statsStatus.appendChild(p);
+        statsStatus.appendChild(retry);
+        statsTableWrap.hidden = true;
+        statsUpdated.textContent = 'Ошибка загрузки';
+      }
+
+      async function loadStats() {
+        setLoadingState();
+        try {
+          var responses = await Promise.all([
+            fetch('https://api.github.com/repos/' + REPO, {
+              headers: { Accept: 'application/vnd.github+json' },
+            }),
+            fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=30', {
+              headers: { Accept: 'application/vnd.github+json' },
+            }),
+          ]);
+
+          if (!responses[0].ok || !responses[1].ok) {
+            var code = !responses[0].ok ? responses[0].status : responses[1].status;
+            throw new Error(
+              code === 403
+                ? 'Достигнут временный лимит GitHub API (60 запросов в час). Попробуйте через пару минут.'
+                : 'GitHub API вернул HTTP ' + code + '.'
+            );
+          }
+
+          var repo = await responses[0].json();
+          var releases = await responses[1].json();
+          if (!Array.isArray(releases)) releases = [];
+
+          var totalDownloads = 0;
+          var rows = [];
+          for (var i = 0; i < releases.length; i++) {
+            var rel = releases[i];
+            var assets = Array.isArray(rel.assets) ? rel.assets : [];
+            if (assets.length === 0) {
+              rows.push({
+                tag: rel.tag_name || 'без тега',
+                url: rel.html_url || '#',
+                publishedAt: rel.published_at || rel.created_at,
+                assetName: 'нет архива',
+                downloads: 0,
+                size: 0,
+                isLatest: i === 0,
+              });
+              continue;
+            }
+            for (var j = 0; j < assets.length; j++) {
+              var asset = assets[j];
+              var count = typeof asset.download_count === 'number' ? asset.download_count : 0;
+              totalDownloads += count;
+              rows.push({
+                tag: rel.tag_name || 'без тега',
+                url: rel.html_url || '#',
+                publishedAt: rel.published_at || rel.created_at,
+                assetName: asset.name || 'makesensecheck.zip',
+                downloads: count,
+                size: asset.size || 0,
+                isLatest: i === 0 && j === 0,
+              });
+            }
+          }
+
+          kpiTotal.textContent = nf.format(totalDownloads);
+          kpiReleasesCount.textContent = 'Релизов: ' + releases.length;
+
+          if (releases.length > 0) {
+            var latestAssets = Array.isArray(releases[0].assets) ? releases[0].assets : [];
+            var latestSum = latestAssets.reduce(function (acc, a) {
+              return acc + (typeof a.download_count === 'number' ? a.download_count : 0);
+            }, 0);
+            kpiLatest.textContent = nf.format(latestSum);
+            kpiLatestTag.textContent = releases[0].tag_name + ' · от ' + formatDate(releases[0].published_at);
+          } else {
+            kpiLatest.textContent = '0';
+            kpiLatestTag.textContent = 'Релизов пока нет';
+          }
+
+          kpiStars.textContent = nf.format(repo.stargazers_count || 0);
+          kpiForks.textContent = nf.format(repo.forks_count || 0);
+
+          clearChildren(statsTbody);
+          if (rows.length === 0) {
+            statsStatus.hidden = false;
+            statsStatus.className = 'stats-state';
+            statsStatus.textContent = 'Опубликованных релизов пока нет.';
+            statsTableWrap.hidden = true;
+          } else {
+            rows.forEach(function (row) {
+              var tr = document.createElement('tr');
+
+              var tdTag = document.createElement('td');
+              var link = document.createElement('a');
+              link.href = row.url;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              link.className = 'inline-link stats-tag';
+              link.textContent = row.tag;
+              tdTag.appendChild(link);
+              if (row.isLatest) {
+                var badge = document.createElement('span');
+                badge.className = 'stats-badge-latest';
+                badge.style.marginLeft = '8px';
+                badge.textContent = 'актуальный';
+                tdTag.appendChild(badge);
+              }
+              tr.appendChild(tdTag);
+
+              var tdDate = document.createElement('td');
+              tdDate.textContent = formatDate(row.publishedAt);
+              tr.appendChild(tdDate);
+
+              var tdFile = document.createElement('td');
+              var code = document.createElement('code');
+              code.textContent = row.assetName;
+              tdFile.appendChild(code);
+              tr.appendChild(tdFile);
+
+              var tdDl = document.createElement('td');
+              tdDl.className = 'stats-num';
+              tdDl.textContent = nf.format(row.downloads);
+              tr.appendChild(tdDl);
+
+              var tdSize = document.createElement('td');
+              tdSize.textContent = formatBytes(row.size);
+              tr.appendChild(tdSize);
+
+              statsTbody.appendChild(tr);
+            });
+
+            statsStatus.hidden = true;
+            statsTableWrap.hidden = false;
+          }
+
+          statsUpdated.textContent =
+            'Обновлено: ' +
+            new Date().toLocaleTimeString('ru-RU', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            });
+        } catch (err) {
+          setErrorState(err && err.message ? err.message : 'Не удалось загрузить статистику.');
+        } finally {
+          if (refreshBtn) refreshBtn.disabled = false;
+        }
+      }
+
+      if (refreshBtn) {
+        refreshBtn.addEventListener('click', loadStats);
+      }
+
+      loadStats();
+    })();
+  </script>
+</body>
+</html>

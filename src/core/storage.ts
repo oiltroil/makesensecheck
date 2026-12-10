@@ -1,4 +1,10 @@
-import type { FallbackProviderId, MscSettings, ProviderId } from '../types';
+import type {
+  FallbackProviderId,
+  IssueCategory,
+  MscSettings,
+  ProviderId,
+  WeeklyStats,
+} from '../types';
 import { DEFAULT_SETTINGS, MSC_STORAGE_KEYS, PROVIDER_ORDER } from './constants';
 
 const RETIRED_GEMINI_MODELS = new Set(['gemini-2.5-flash-lite', 'gemini-2.0-flash']);
@@ -184,10 +190,78 @@ export function isDomainInList(hostname: string, disabledDomains: string[]): boo
   return disabledDomains.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
+export function getCurrentIsoWeekKey(now: Date = new Date()): string {
+  const utc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const day = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((utc.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function createEmptyWeeklyStats(weekKey = getCurrentIsoWeekKey()): WeeklyStats {
+  return {
+    weekKey,
+    fixesApplied: 0,
+    cleanChecks: 0,
+    byCategory: {
+      spelling: 0,
+      punctuation: 0,
+      logic: 0,
+      style: 0,
+    },
+  };
+}
+
+function normalizeWeeklyStats(raw: unknown, currentWeek = getCurrentIsoWeekKey()): WeeklyStats {
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyWeeklyStats(currentWeek);
+  }
+  const obj = raw as Partial<WeeklyStats>;
+  if (obj.weekKey !== currentWeek) {
+    return createEmptyWeeklyStats(currentWeek);
+  }
+  return {
+    weekKey: currentWeek,
+    fixesApplied: typeof obj.fixesApplied === 'number' && obj.fixesApplied >= 0 ? obj.fixesApplied : 0,
+    cleanChecks: typeof obj.cleanChecks === 'number' && obj.cleanChecks >= 0 ? obj.cleanChecks : 0,
+    byCategory: {
+      spelling: typeof obj.byCategory?.spelling === 'number' ? obj.byCategory.spelling : 0,
+      punctuation: typeof obj.byCategory?.punctuation === 'number' ? obj.byCategory.punctuation : 0,
+      logic: typeof obj.byCategory?.logic === 'number' ? obj.byCategory.logic : 0,
+      style: typeof obj.byCategory?.style === 'number' ? obj.byCategory.style : 0,
+    },
+  };
+}
+
+export async function getWeeklyStats(): Promise<WeeklyStats> {
+  const data = await chrome.storage.local.get(MSC_STORAGE_KEYS.WEEKLY_STATS);
+  return normalizeWeeklyStats(data[MSC_STORAGE_KEYS.WEEKLY_STATS]);
+}
+
+export async function recordWeeklyFixes(
+  categories: IssueCategory[],
+  becameClean = false
+): Promise<WeeklyStats> {
+  const current = await getWeeklyStats();
+  const next: WeeklyStats = {
+    weekKey: current.weekKey,
+    fixesApplied: current.fixesApplied + categories.length,
+    cleanChecks: current.cleanChecks + (becameClean ? 1 : 0),
+    byCategory: { ...current.byCategory },
+  };
+  for (const cat of categories) {
+    next.byCategory[cat] = (next.byCategory[cat] ?? 0) + 1;
+  }
+  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.WEEKLY_STATS]: next });
+  return next;
+}
+
 export function subscribeStorageChanges(callbacks: {
   onSettingsChange?: (settings: MscSettings) => void;
   onDictionaryChange?: (words: string[]) => void;
   onDisabledDomainsChange?: (domains: string[]) => void;
+  onWeeklyStatsChange?: (stats: WeeklyStats) => void;
 }): () => void {
   const listener = (
     changes: Record<string, chrome.storage.StorageChange>,
@@ -206,6 +280,11 @@ export function subscribeStorageChanges(callbacks: {
     if (changes[MSC_STORAGE_KEYS.DISABLED_DOMAINS] && callbacks.onDisabledDomainsChange) {
       const val = changes[MSC_STORAGE_KEYS.DISABLED_DOMAINS].newValue;
       callbacks.onDisabledDomainsChange(Array.isArray(val) ? val : []);
+    }
+    if (changes[MSC_STORAGE_KEYS.WEEKLY_STATS] && callbacks.onWeeklyStatsChange) {
+      callbacks.onWeeklyStatsChange(
+        normalizeWeeklyStats(changes[MSC_STORAGE_KEYS.WEEKLY_STATS].newValue)
+      );
     }
   };
 

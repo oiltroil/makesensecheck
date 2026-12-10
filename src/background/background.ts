@@ -196,6 +196,7 @@ function buildLocalCheckOptions(settings: MscSettings, customDictionary: string[
     enableStyle: settings.categories.style,
     enableYoification: settings.enableYoification,
     enableLocalPunctuation: settings.enableLocalPunctuation,
+    enableAutoDash: settings.enableAutoDash ?? true,
     enableGlavredFilter: settings.enableGlavredFilter ?? true,
     enableHumanizerFilter: settings.enableHumanizerFilter ?? true,
     enableLongSentenceHint: settings.enableLongSentenceHint ?? true,

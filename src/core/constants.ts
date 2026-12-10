@@ -12,6 +12,7 @@ export const MSC_STORAGE_KEYS = {
   DISABLED_DOMAINS: 'msc_disabled_domains',
   UPDATE_STATE: 'msc_update_state',
   ONBOARDING_DONE: 'msc_onboarding_done',
+  WEEKLY_STATS: 'msc_weekly_stats',
 } as const;
 
 export const MSC_SHADOW_HOST_ID = 'msc-shadow-host';
@@ -38,6 +39,7 @@ export const DEFAULT_SETTINGS: MscSettings = {
   },
   enableYoification: false,
   enableLocalPunctuation: true,
+  enableAutoDash: true,
   enableGlavredFilter: true,
   enableHumanizerFilter: true,
   enableLongSentenceHint: true,

@@ -4,7 +4,8 @@ import { MSC_STORAGE_KEYS } from './constants';
 export const RELEASE_META_URL = 'https://oiltroil.github.io/makesensecheck/release-meta.json';
 export const RELEASES_PAGE_URL = 'https://github.com/oiltroil/makesensecheck/releases/latest';
 export const LANDING_INSTALL_URL = 'https://oiltroil.github.io/makesensecheck/#install';
-export const DIRECT_ZIP_URL = 'https://oiltroil.github.io/makesensecheck/makesensecheck.zip';
+export const DIRECT_ZIP_URL =
+  'https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip';
 export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface StoredUpdateState {

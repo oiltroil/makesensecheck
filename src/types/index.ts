@@ -113,6 +113,7 @@ export interface MscSettings {
   categories: EnabledCategories;
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
+  enableAutoDash?: boolean;
   enableGlavredFilter: boolean;
   enableHumanizerFilter: boolean;
   enableLongSentenceHint: boolean;
@@ -224,4 +225,11 @@ export interface UpdateCheckResult {
   checkedAt: number;
   dismissedVersion?: string;
   error?: string;
+}
+
+export interface WeeklyStats {
+  weekKey: string;
+  fixesApplied: number;
+  cleanChecks: number;
+  byCategory: Record<IssueCategory, number>;
 }

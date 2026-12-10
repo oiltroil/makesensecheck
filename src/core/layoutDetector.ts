@@ -44,6 +44,36 @@ function convertQwertyToRussian(token: string): string | null {
   return out;
 }
 
+const RU_TO_QWERTY: Record<string, string> = Object.fromEntries(
+  Object.entries(QWERTY_TO_RU).map(([k, v]) => [v, k])
+);
+
+/**
+ * Converts a user-selected phrase between QWERTY and ЙЦУКЕН layouts
+ * (used by the manual Alt+Shift+L hotkey).
+ */
+export function convertTextLayout(input: string): string | null {
+  if (!input.trim()) return null;
+  const latinCount = (input.match(/[A-Za-z]/g) ?? []).length;
+  const cyrCount = (input.match(/[А-Яа-яЁё]/g) ?? []).length;
+  if (latinCount === 0 && cyrCount === 0) return null;
+
+  const map = latinCount >= cyrCount ? QWERTY_TO_RU : RU_TO_QWERTY;
+  let out = '';
+  let changed = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    const mapped = map[ch];
+    if (mapped) {
+      out += mapped;
+      changed = true;
+    } else {
+      out += ch;
+    }
+  }
+  return changed && out !== input ? out : null;
+}
+
 /**
  * Checks whether a Latin token looks strongly like mistyped Russian on a QWERTY keyboard
  * rather than natural English prose.
@@ -138,5 +168,46 @@ export function runLayoutMistakeCheck(
     }
   }
 
-  return issues;
+  if (issues.length <= 1) {
+    return issues;
+  }
+
+  // Merge consecutive wrong-layout words separated only by spaces / simple punctuation
+  // into a single 1-click full-phrase fix (e.g., "Ghbdtn, rfr ltkf" -> "Привет, как дела")
+  const merged: TextIssue[] = [];
+  let cur = { ...issues[0] };
+  let mergedCount = 1;
+
+  for (let i = 1; i < issues.length; i++) {
+    const next = issues[i];
+    const between = text.slice(cur.endOffset, next.startOffset);
+    if (/^[ \t,;:!?-]+$/.test(between) && between.length <= 4) {
+      cur = {
+        ...cur,
+        endOffset: next.endOffset,
+        originalFragment: text.slice(cur.startOffset, next.endOffset),
+        replacements: [`${cur.replacements[0]}${between}${next.replacements[0]}`],
+      };
+      mergedCount++;
+    } else {
+      if (mergedCount > 1) {
+        cur.explanation = `Похоже, вся фраза (${mergedCount} сл.) набрана в английской раскладке: замените в один клик на «${cur.replacements[0]}».`;
+        cur.contextSnippet = text
+          .slice(Math.max(0, cur.startOffset - 20), Math.min(text.length, cur.endOffset + 20))
+          .trim();
+      }
+      merged.push(cur);
+      cur = { ...next };
+      mergedCount = 1;
+    }
+  }
+  if (mergedCount > 1) {
+    cur.explanation = `Похоже, вся фраза (${mergedCount} сл.) набрана в английской раскладке: замените в один клик на «${cur.replacements[0]}».`;
+    cur.contextSnippet = text
+      .slice(Math.max(0, cur.startOffset - 20), Math.min(text.length, cur.endOffset + 20))
+      .trim();
+  }
+  merged.push(cur);
+
+  return merged;
 }

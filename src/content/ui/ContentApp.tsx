@@ -16,11 +16,13 @@ import type {
 import type { MscMessage } from '../../types/messages';
 import { DEFAULT_SETTINGS, PROVIDER_META } from '../../core/constants';
 import { getSentenceAtOffset, splitIntoSentences } from '../../core/sentenceSplitter';
+import { convertTextLayout } from '../../core/layoutDetector';
 import { stemRussianWord } from '../../core/tautologyDetector';
 import {
   getDisabledDomains,
   getSettings,
   isDomainInList,
+  recordWeeklyFixes,
   resolveEffectiveTone,
   subscribeStorageChanges,
 } from '../../core/storage';
@@ -630,6 +632,8 @@ export const ContentApp: React.FC = () => {
       if (!applied) return;
 
       const delta = replacement.length - (issue.endOffset - issue.startOffset);
+      const remainingCount = issuesRef.current.filter((i) => i.id !== issue.id).length;
+      void recordWeeklyFixes([issue.category], remainingCount === 0).catch(() => {});
       setActivePopover(null);
       setIssues((prev) =>
         prev
@@ -700,6 +704,11 @@ export const ContentApp: React.FC = () => {
 
       if (appliedCount > 0) {
         const appliedIds = new Set(appliedEdits.map((e) => e.id));
+        const appliedCats = nonOverlapping
+          .filter((i) => appliedIds.has(i.id))
+          .map((i) => i.category);
+        const remainingCount = issuesRef.current.filter((i) => !appliedIds.has(i.id)).length;
+        void recordWeeklyFixes(appliedCats, remainingCount === 0).catch(() => {});
         setActivePopover(null);
         setIssues((prev) =>
           prev
@@ -735,6 +744,79 @@ export const ContentApp: React.FC = () => {
     },
     [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
+
+  const handleQuickLayoutFix = useCallback((): boolean => {
+    const el = activeFieldRef.current;
+    if (!el || !el.isConnected) return false;
+
+    const layoutIssues = issuesRef.current
+      .filter((i) => i.id.startsWith('msc-local-layout-') && i.replacements.length > 0)
+      .sort((a, b) => b.startOffset - a.startOffset);
+
+    if (layoutIssues.length > 0) {
+      pushUndoSnapshot(el);
+      markExtensionEdit(el);
+
+      let appliedCount = 0;
+      const appliedIds = new Set<string>();
+      for (const iss of layoutIssues) {
+        if (replaceTextRange(el, iss.startOffset, iss.endOffset, iss.replacements[0])) {
+          appliedCount++;
+          appliedIds.add(iss.id);
+        }
+      }
+      if (appliedCount > 0) {
+        const remaining = issuesRef.current.filter((i) => !appliedIds.has(i.id));
+        void recordWeeklyFixes(
+          Array.from({ length: appliedCount }, () => 'spelling' as IssueCategory),
+          remaining.length === 0
+        ).catch(() => {});
+        setActivePopover(null);
+        setIssues(remaining);
+        showToast(
+          'success',
+          appliedCount === 1
+            ? `Раскладка исправлена: «${layoutIssues[0].replacements[0]}».`
+            : `Раскладка исправлена (${appliedCount}).`,
+          5000,
+          { label: 'Отменить', onClick: handleUndo }
+        );
+        scheduleGeometryRefresh();
+        window.setTimeout(() => {
+          if (activeFieldRef.current === el) {
+            runLocalCheck(el, true);
+          }
+        }, 150);
+        return true;
+      }
+    }
+
+    const sel = getFieldSelection(el);
+    if (sel && sel.text.trim().length > 0) {
+      const converted = convertTextLayout(sel.text);
+      if (converted) {
+        pushUndoSnapshot(el);
+        markExtensionEdit(el);
+        if (replaceTextRange(el, sel.start, sel.end, converted)) {
+          void recordWeeklyFixes(['spelling'], false).catch(() => {});
+          setSelectionState(null);
+          showToast('success', 'Раскладка выделенного текста переключена.', 4500, {
+            label: 'Отменить',
+            onClick: handleUndo,
+          });
+          scheduleGeometryRefresh();
+          window.setTimeout(() => {
+            if (activeFieldRef.current === el) {
+              runLocalCheck(el, true);
+            }
+          }, 150);
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }, [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]);
 
   const handleNavigateIssue = useCallback(
     (delta: -1 | 1) => {
@@ -837,15 +919,23 @@ export const ContentApp: React.FC = () => {
       }
     };
 
+    const getDeepEventTarget = (e: Event): EventTarget | null => {
+      if (typeof e.composedPath === 'function') {
+        const path = e.composedPath();
+        if (path.length > 0) return path[0];
+      }
+      return e.target;
+    };
+
     const onFocusIn = (e: FocusEvent) => {
-      const target = resolveEditableTarget(e.target);
+      const target = resolveEditableTarget(getDeepEventTarget(e));
       if (target) {
         attachField(target);
       }
     };
 
     const onInput = (e: Event) => {
-      const target = resolveEditableTarget(e.target);
+      const target = resolveEditableTarget(getDeepEventTarget(e));
       if (!target) return;
       if (activeFieldRef.current !== target) {
         attachField(target);
@@ -861,6 +951,17 @@ export const ContentApp: React.FC = () => {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.altKey &&
+        e.shiftKey &&
+        (e.code === 'KeyL' || e.key.toLowerCase() === 'l' || e.key.toLowerCase() === 'д')
+      ) {
+        if (handleQuickLayoutFix()) {
+          e.preventDefault();
+        }
+        return;
+      }
+
       if (
         e.altKey &&
         e.shiftKey &&
@@ -1024,6 +1125,7 @@ export const ContentApp: React.FC = () => {
     detachActiveField,
     handleApplyReplacement,
     handleNavigateIssue,
+    handleQuickLayoutFix,
     inspectSelection,
     runDeepCheck,
     scheduleChecksForField,

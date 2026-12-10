@@ -89,8 +89,16 @@ export function isTextInputElement(
 export function resolveEditableTarget(node: EventTarget | null): EditableElement | null {
   if (!(node instanceof Element)) return null;
 
-  // Never attach to MakeSenseCheck's own Shadow DOM host
+  // Never attach to MakeSenseCheck's own Shadow DOM host or anything inside it
   if (node.id === 'msc-shadow-host' || node.closest('#msc-shadow-host')) {
+    return null;
+  }
+  const rootNode = node.getRootNode?.();
+  if (
+    rootNode instanceof ShadowRoot &&
+    rootNode.host instanceof Element &&
+    rootNode.host.id === 'msc-shadow-host'
+  ) {
     return null;
   }
 

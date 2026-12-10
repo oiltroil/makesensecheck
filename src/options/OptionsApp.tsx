@@ -2337,15 +2337,16 @@ export const OptionsApp: React.FC = () => {
                     />
                   </label>
 
-                  {/* Offline Mini-Punctuation & Typography */}
+                  {/* Offline Mini-Punctuation, Grammar & Typography */}
                   <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
                     <div className="pl-6">
                       <div className="text-sm font-semibold">
-                        Офлайн мини-пунктуация и типографика (0 мс, 0 запросов)
+                        Офлайн-грамматика, запятые и типографика (0 мс, 0 запросов)
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Находит пробелы перед знаками препинания, пропущенные пробелы после запятых,
-                        двойные пробелы, дефис вместо тире и прямые кавычки вместо «ёлочек».
+                        Ловит -тся/-ться, предлоги и ловушки («в течении дня», «на счет», «по
+                        приезду», «одеть куртку»), запятые перед «но/что/чтобы» и вводные слова,
+                        случайный CAPS LOCK, лишние пробелы, «500руб» и прямые кавычки.
                       </div>
                     </div>
                     <input
@@ -2355,6 +2356,30 @@ export const OptionsApp: React.FC = () => {
                         persist({
                           ...settings,
                           enableLocalPunctuation: e.target.checked,
+                        })
+                      }
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
+                  {/* Optional Auto-Dash (hyphen with spaces -> em dash) */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Замена дефиса на типографское тире ( - → — )
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Подсказывает заменить дефис с пробелами на длинное тире. Отключите, если в
+                        чатах и заметках вы предпочитаете обходиться без длинного тире.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableAutoDash ?? true}
+                      onChange={(e) =>
+                        persist({
+                          ...settings,
+                          enableAutoDash: e.target.checked,
                         })
                       }
                       className="mt-1 h-4 w-4 accent-blue-600"
@@ -2442,11 +2467,15 @@ export const OptionsApp: React.FC = () => {
                         Исправление ошибочной раскладки QWERTY → ЙЦУКЕН (офлайн, 0 мс)
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
-                        Ловит случайно набранные в английской раскладке русские слова вроде{' '}
-                        <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">ghbdtn</code>{' '}
-                        («привет») или{' '}
-                        <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">cgfcb,j</code>{' '}
-                        («спасибо»), не трогая обычный английский и код.
+                        Ловит случайно набранные в английской раскладке слова и целые фразы вроде{' '}
+                        <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">
+                          Ghbdtn, rfr ltkf
+                        </code>{' '}
+                        («Привет, как дела») в 1 клик или по клавише{' '}
+                        <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">
+                          Alt+Shift+L
+                        </code>
+                        , не трогая обычный английский и код.
                       </div>
                     </div>
                     <input
@@ -2552,6 +2581,14 @@ export const OptionsApp: React.FC = () => {
                       {
                         label: 'Посты и тексты',
                         text: 'Живой естественный язык, конкретные факты вместо общих фраз, чередуй короткие и средние предложения, без ИИ-шаблонов.',
+                      },
+                      {
+                        label: 'Студент: курсовая / диплом',
+                        text: 'Научный стиль без разговорных оборотов и воды. Сохраняй точные термины, проверяй логику связок между абзацами и чёткость выводов.',
+                      },
+                      {
+                        label: 'Отклики на hh.ru / резюме',
+                        text: 'Короткий живой отклик без клише вроде «стрессоустойчив, быстро обучаюсь». Конкретный опыт, цифры, польза для задачи компании и один вежливый вопрос в конце.',
                       },
                     ] as const
                   ).map((tpl) => (

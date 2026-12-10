@@ -17,6 +17,7 @@ import {
   Download,
   X,
   ListTree,
+  Share2,
 } from 'lucide-react';
 import type {
   CheckResult,
@@ -27,6 +28,7 @@ import type {
   TextIssue,
   TextTone,
   UpdateCheckResult,
+  WeeklyStats,
 } from '../types';
 import type { MscMessage } from '../types/messages';
 import {
@@ -37,10 +39,13 @@ import {
   TONE_LABELS,
 } from '../core/constants';
 import {
+  createEmptyWeeklyStats,
   getDisabledDomains,
   getSettings,
+  getWeeklyStats,
   isDomainInList,
   normalizeHostname,
+  recordWeeklyFixes,
   setDomainDisabled,
   setSiteTone,
   subscribeStorageChanges,
@@ -80,14 +85,17 @@ export const PopupApp: React.FC = () => {
   const [sandboxStructure, setSandboxStructure] = useState<StructureAnalysisResult | null>(null);
   const [sandboxMeta, setSandboxMeta] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [weeklyStats, setWeeklyStats] = useState<WeeklyStats>(() => createEmptyWeeklyStats());
 
   useDocumentThemeSync(settings.theme);
 
   useEffect(() => {
-    Promise.all([getSettings(), getDisabledDomains()]).then(([s, d]) => {
+    Promise.all([getSettings(), getDisabledDomains(), getWeeklyStats()]).then(([s, d, w]) => {
       setSettings(s);
       setDisabledDomains(d);
+      setWeeklyStats(w);
     });
 
     sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: false })
@@ -112,6 +120,7 @@ export const PopupApp: React.FC = () => {
     return subscribeStorageChanges({
       onSettingsChange: setSettings,
       onDisabledDomainsChange: setDisabledDomains,
+      onWeeklyStatsChange: setWeeklyStats,
     });
   }, []);
 
@@ -176,8 +185,15 @@ export const PopupApp: React.FC = () => {
         appliedIds.add(iss.id);
       }
     }
+    const remaining = sandboxIssues.filter((i) => !appliedIds.has(i.id));
+    if (appliedIds.size > 0) {
+      const cats = sandboxIssues
+        .filter((i) => appliedIds.has(i.id))
+        .map((i) => i.category);
+      void recordWeeklyFixes(cats, remaining.length === 0).catch(() => {});
+    }
     setSandboxText(text);
-    setSandboxIssues((prev) => prev.filter((i) => !appliedIds.has(i.id)));
+    setSandboxIssues(remaining);
   };
 
   const runSandboxCheck = async (mode: 'local' | 'deep') => {
@@ -337,16 +353,30 @@ export const PopupApp: React.FC = () => {
       replacement +
       sandboxText.slice(issue.endOffset);
     const delta = replacement.length - (issue.endOffset - issue.startOffset);
+    const remaining = sandboxIssues.filter((i) => i.id !== issue.id);
+    void recordWeeklyFixes([issue.category], remaining.length === 0).catch(() => {});
     setSandboxText(nextText);
-    setSandboxIssues((prev) =>
-      prev
-        .filter((i) => i.id !== issue.id)
-        .map((i) =>
-          i.startOffset >= issue.endOffset
-            ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
-            : i
-        )
+    setSandboxIssues(
+      remaining.map((i) =>
+        i.startOffset >= issue.endOffset
+          ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
+          : i
+      )
     );
+  };
+
+  const handleShareWeekly = async () => {
+    const shareText =
+      weeklyStats.fixesApplied > 0
+        ? `Морской свинке нужна компания, а тексту — второй взгляд. За эту неделю MakeSenseCheck поймал у меня ${weeklyStats.fixesApplied} правок в браузере: https://oiltroil.github.io/makesensecheck/`
+        : 'Морской свинке нужна компания, а тексту — второй взгляд. Проверяю русский текст прямо в браузере с MakeSenseCheck: https://oiltroil.github.io/makesensecheck/';
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setSharedCopied(true);
+      setTimeout(() => setSharedCopied(false), 1800);
+    } catch {
+      // Clipboard denied
+    }
   };
 
   const handleCopySandbox = async () => {
@@ -856,10 +886,52 @@ export const PopupApp: React.FC = () => {
             </div>
           )}
         </section>
+        {/* Weekly guinea pig stats (100% local in chrome.storage.local) */}
+        <section className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandLogo
+              size={28}
+              variant="mascot"
+              mood={weeklyStats.fixesApplied > 0 ? 'happy' : 'idle'}
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                {weeklyStats.fixesApplied > 0
+                  ? `За неделю: ${weeklyStats.fixesApplied} правок`
+                  : 'Свинка на страже текста'}
+              </div>
+              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {weeklyStats.cleanChecks > 0
+                  ? `Чистых текстов: ${weeklyStats.cleanChecks} · хранится только у вас`
+                  : 'Офлайн-проверка 0 мс: -тся/-ться, запятые, раскладка'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleShareWeekly}
+            title="Скопировать ссылку и результат за неделю"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-blue-400"
+          >
+            {sharedCopied ? (
+              <>
+                <Check className="h-3 w-3 text-emerald-500" />
+                Скопировано
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3 w-3" />
+                Поделиться
+              </>
+            )}
+          </button>
+        </section>
       </main>
 
       <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-        <span>Горячая клавиша: Alt+Shift+R</span>
+        <span title="Alt+Shift+R: глубокая проверка, Alt+Shift+L: раскладка">
+          Alt+Shift+R · Alt+Shift+L
+        </span>
         <button
           type="button"
           onClick={() => chrome.runtime.openOptionsPage()}

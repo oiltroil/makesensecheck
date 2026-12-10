@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TextIssue } from '../src/types';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
+import { convertTextLayout } from '../src/core/layoutDetector';
 import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
 import { hashString, LruCache } from '../src/core/lruCache';
 import {
@@ -11,6 +12,7 @@ import {
   buildStructureSystemPrompt,
 } from '../src/core/prompts';
 import { splitIntoSentences } from '../src/core/sentenceSplitter';
+import { getCurrentIsoWeekKey } from '../src/core/storage';
 import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
 import { computeTextStatistics } from '../src/core/textStats';
 import { compareSemver } from '../src/core/updateChecker';
@@ -525,5 +527,107 @@ describe('10. Детектор страдательного залога и ск
     );
     expect(deepPrompt).toContain('страдательный залог');
     expect(deepPrompt).toContain('бонусы начислились');
+  });
+});
+
+describe('11. Максимальный офлайн-движок v1.8.0', () => {
+  it('офлайн ловит -тся/-ться после триггеров инфинитива и обратную ошибку с «он/она»', async () => {
+    const text = 'Нам нужно разобратся с этим вопросом, а он учиться в университете.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    const infIssue = issues.find((i) => i.originalFragment === 'разобратся');
+    expect(infIssue?.replacements).toContain('разобраться');
+
+    const thirdIssue = issues.find((i) => i.originalFragment === 'учиться');
+    expect(thirdIssue?.replacements).toContain('учится');
+
+    // Clean check: zero false positives on correct forms
+    const clean = 'Нам нужно разобраться с задачей, и он учится отлично.';
+    const cleanIssues = await runLocalSpellcheck(clean, DEFAULT_LOCAL_OPTS);
+    expect(cleanIssues.filter((i) => i.id.startsWith('msc-local-gram-tsya-'))).toEqual([]);
+  });
+
+  it('офлайн ловит контекстные предлоги, падежи и ловушки речи без ложных срабатываний', async () => {
+    const text =
+      'В течении дня мы договорились на счет заказа, по приезду проверили согласно договора, и я решил одеть куртку. Вообщем, врятли придти получится.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    expect(issues.find((i) => i.originalFragment.toLowerCase() === 'в течении')?.replacements[0]).toBe(
+      'В течение'
+    );
+    expect(issues.find((i) => i.originalFragment.toLowerCase() === 'на счет')?.replacements[0]).toBe(
+      'насчёт'
+    );
+    expect(issues.find((i) => i.originalFragment.toLowerCase() === 'по приезду')?.replacements[0]).toBe(
+      'по приезде'
+    );
+    expect(
+      issues.find((i) => i.originalFragment.toLowerCase() === 'согласно договора')?.replacements[0]
+    ).toBe('согласно договору');
+    expect(
+      issues.find((i) => i.originalFragment.toLowerCase() === 'одеть куртку')?.replacements[0]
+    ).toBe('надеть куртку');
+    expect(issues.find((i) => i.originalFragment.toLowerCase() === 'вообщем')?.replacements[0]).toBe(
+      'В общем'
+    );
+    expect(issues.find((i) => i.originalFragment.toLowerCase() === 'врятли')?.replacements[0]).toBe(
+      'вряд ли'
+    );
+    expect(issues.find((i) => i.originalFragment.toLowerCase() === 'придти')?.replacements[0]).toBe(
+      'прийти'
+    );
+
+    // Zero false positives on literal river / bank account / dress a child
+    const literalClean =
+      'В течении реки много поворотов. Переведите деньги на счёт в банке. Пора одеть ребёнка перед прогулкой.';
+    const literalIssues = await runLocalSpellcheck(literalClean, DEFAULT_LOCAL_OPTS);
+    expect(literalIssues.filter((i) => i.id.startsWith('msc-local-gram-'))).toEqual([]);
+  });
+
+  it('офлайн ловит частые запятые перед «но/что/чтобы» и вводные слова', async () => {
+    const text =
+      'Он сказал что мы успеем но потом передумал. Мы к сожалению не смогли прийти вовремя.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    expect(issues.some((i) => i.originalFragment === 'сказал что' && i.replacements[0] === 'сказал, что')).toBe(true);
+    expect(issues.some((i) => i.originalFragment === 'успеем но' && i.replacements[0] === 'успеем, но')).toBe(true);
+    expect(
+      issues.some(
+        (i) =>
+          i.originalFragment === 'Мы к сожалению не' &&
+          i.replacements[0] === 'Мы, к сожалению, не'
+      )
+    ).toBe(true);
+  });
+
+  it('офлайн ловит случайный CAPS LOCK, склеенные единицы, пробелы в скобках и уважает enableAutoDash', async () => {
+    const text =
+      'ПРИВЕТ КАК ДЕЛА У ТЕБЯ СЕГОДНЯ! Купил за 500руб, написал(важно) и ( слово )!!!! И вот - пример.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    expect(issues.some((i) => i.id.startsWith('msc-local-caps-'))).toBe(true);
+    expect(issues.some((i) => i.originalFragment === '500руб' && i.replacements[0] === '500 руб')).toBe(true);
+    expect(issues.some((i) => i.id.startsWith('msc-local-p-paren-'))).toBe(true);
+    expect(issues.some((i) => i.id.startsWith('msc-local-p-brsp-'))).toBe(true);
+    expect(issues.some((i) => i.id.startsWith('msc-local-p-spam-'))).toBe(true);
+    expect(issues.some((i) => i.id.startsWith('msc-local-p-dash-'))).toBe(true);
+
+    const noDash = await runLocalSpellcheck('И вот - пример.', {
+      ...DEFAULT_LOCAL_OPTS,
+      enableAutoDash: false,
+    });
+    expect(noDash.some((i) => i.id.startsWith('msc-local-p-dash-'))).toBe(false);
+  });
+
+  it('объединяет целую фразу в ошибочной раскладке в одну правку и переключает выделение через convertTextLayout', async () => {
+    const issues = await runLocalSpellcheck('Ghbdtn, rfr ltkf?', DEFAULT_LOCAL_OPTS);
+    const layoutIssues = issues.filter((i) => i.id.startsWith('msc-local-layout-'));
+    expect(layoutIssues).toHaveLength(1);
+    expect(layoutIssues[0].originalFragment).toBe('Ghbdtn, rfr ltkf');
+    expect(layoutIssues[0].replacements[0]).toBe('Привет, как дела');
+
+    expect(convertTextLayout('Ghbdtn')).toBe('Привет');
+    expect(convertTextLayout('руддщ')).toBe('hello');
+    expect(getCurrentIsoWeekKey(new Date('2026-01-05T12:00:00Z'))).toBe('2026-W02');
   });
 });
