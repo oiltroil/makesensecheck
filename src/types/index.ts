@@ -231,5 +231,15 @@ export interface WeeklyStats {
   weekKey: string;
   fixesApplied: number;
   cleanChecks: number;
+  charsChecked?: number;
   byCategory: Record<IssueCategory, number>;
+}
+
+export interface CheckHistoryEntry {
+  id: string;
+  createdAt: number;
+  originalText: string;
+  fixedText?: string;
+  issuesCount: number;
+  mode: 'local' | 'deep';
 }

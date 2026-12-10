@@ -3,6 +3,7 @@ import { splitIntoSentences } from './sentenceSplitter';
 
 export interface TextStatistics {
   chars: number;
+  charsNoSpaces: number;
   words: number;
   sentences: number;
   avgWordsPerSentence: number;
@@ -20,6 +21,7 @@ export function computeTextStatistics(
 ): TextStatistics {
   const trimmed = text.trim();
   const chars = text.length;
+  const charsNoSpaces = text.replace(/\s+/g, '').length;
   const wordMatches = trimmed ? trimmed.match(/[А-Яа-яЁёA-Za-z0-9-]+/g) : null;
   const words = wordMatches ? wordMatches.length : 0;
   const sentenceCount = trimmed ? Math.max(1, splitIntoSentences(trimmed).length) : 0;
@@ -53,6 +55,7 @@ export function computeTextStatistics(
 
   return {
     chars,
+    charsNoSpaces,
     words,
     sentences: sentenceCount,
     avgWordsPerSentence,

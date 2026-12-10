@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCheck,
   X,
@@ -15,6 +15,9 @@ import {
   Copy,
   Check,
   AlertCircle,
+  BookOpen,
+  Volume2,
+  Square,
 } from 'lucide-react';
 import type {
   DetectedTone,
@@ -26,8 +29,10 @@ import type {
   TextTone,
 } from '../../types';
 import { CATEGORY_META, TONE_LABELS } from '../../core/constants';
+import { getRuleCardForIssue } from '../../core/ruleHandbook';
 import { computeTextStatistics } from '../../core/textStats';
 import { BrandLogo } from '../../shared/BrandLogo';
+import { isRussianSpeechSupported, speakRussianText, stopRussianSpeech } from '../../shared/speech';
 
 interface IssuesDrawerProps {
   fieldRect: DOMRect;
@@ -79,6 +84,24 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   const [structureResult, setStructureResult] = useState<StructureAnalysisResult | null>(null);
   const [humanizeResult, setHumanizeResult] = useState<ParaphraseResult | null>(null);
   const [copiedWhole, setCopiedWhole] = useState(false);
+  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      stopRussianSpeech();
+    };
+  }, []);
+
+  const handleToggleSpeech = () => {
+    if (isSpeaking) {
+      stopRussianSpeech();
+      setIsSpeaking(false);
+      return;
+    }
+    const ok = speakRussianText(fieldText, () => setIsSpeaking(false));
+    if (ok) setIsSpeaking(true);
+  };
 
   const handleRunStructure = async () => {
     setWholeMode('structure');
@@ -237,6 +260,24 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             >
               <Undo2 className="h-[14px] w-[14px]" />
               Отменить
+            </button>
+          )}
+          {isRussianSpeechSupported() && fieldText.trim().length >= 3 && (
+            <button
+              type="button"
+              onClick={handleToggleSpeech}
+              title={isSpeaking ? 'Остановить озвучивание' : 'Послушать, как звучит текст'}
+              className={`rounded-[8px] p-[6px] transition-colors ${
+                isSpeaking
+                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                  : 'text-slate-500 hover:bg-slate-100 hover:text-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-blue-400'
+              }`}
+            >
+              {isSpeaking ? (
+                <Square className="h-[15px] w-[15px]" />
+              ) : (
+                <Volume2 className="h-[16px] w-[16px]" />
+              )}
             </button>
           )}
           <button
@@ -574,6 +615,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
           filteredIssues.map((issue) => {
             const meta = CATEGORY_META[issue.category];
             const isSingleWord = /^[А-Яа-яЁё-]+$/.test(issue.originalFragment.trim());
+            const ruleCard = getRuleCardForIssue(issue);
+            const isRuleOpen = expandedRuleId === issue.id;
             return (
               <article
                 key={issue.id}
@@ -635,9 +678,41 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                   )}
                 </div>
 
-                <p className="mb-[10px] text-[13.5px] leading-[1.45] text-slate-600 dark:text-slate-300">
+                <p className="mb-[8px] text-[13.5px] leading-[1.45] text-slate-600 dark:text-slate-300">
                   {issue.explanation}
                 </p>
+
+                {ruleCard && (
+                  <div className="mb-[8px]">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedRuleId(isRuleOpen ? null : issue.id);
+                      }}
+                      className="inline-flex items-center gap-[4px] rounded-[6px] bg-slate-100 px-[7px] py-[2px] text-[11.5px] font-semibold text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-700/80 dark:text-slate-300 dark:hover:text-blue-300"
+                    >
+                      <BookOpen className="h-[11.5px] w-[11.5px]" />
+                      {isRuleOpen ? 'Скрыть правило' : 'Почему?'}
+                    </button>
+                    {isRuleOpen && (
+                      <div className="mt-[6px] space-y-[4px] rounded-[8px] border border-slate-200 bg-slate-50 px-[9px] py-[7px] text-[12px] leading-[1.4] text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200">
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {ruleCard.title}
+                        </div>
+                        <p>{ruleCard.rule}</p>
+                        <p className="text-emerald-700 dark:text-emerald-300">
+                          <span className="font-semibold">Пример:</span> {ruleCard.exampleGood}
+                        </p>
+                        {ruleCard.pitfall && (
+                          <p className="text-amber-700 dark:text-amber-300">
+                            <span className="font-semibold">Не путать:</span> {ruleCard.pitfall}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {issue.replacements.length > 0 && (
                   <div className="flex flex-wrap gap-[6px]">

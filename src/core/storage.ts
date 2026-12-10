@@ -1,4 +1,5 @@
 import type {
+  CheckHistoryEntry,
   FallbackProviderId,
   IssueCategory,
   MscSettings,
@@ -204,6 +205,7 @@ export function createEmptyWeeklyStats(weekKey = getCurrentIsoWeekKey()): Weekly
     weekKey,
     fixesApplied: 0,
     cleanChecks: 0,
+    charsChecked: 0,
     byCategory: {
       spelling: 0,
       punctuation: 0,
@@ -225,6 +227,7 @@ function normalizeWeeklyStats(raw: unknown, currentWeek = getCurrentIsoWeekKey()
     weekKey: currentWeek,
     fixesApplied: typeof obj.fixesApplied === 'number' && obj.fixesApplied >= 0 ? obj.fixesApplied : 0,
     cleanChecks: typeof obj.cleanChecks === 'number' && obj.cleanChecks >= 0 ? obj.cleanChecks : 0,
+    charsChecked: typeof obj.charsChecked === 'number' && obj.charsChecked >= 0 ? obj.charsChecked : 0,
     byCategory: {
       spelling: typeof obj.byCategory?.spelling === 'number' ? obj.byCategory.spelling : 0,
       punctuation: typeof obj.byCategory?.punctuation === 'number' ? obj.byCategory.punctuation : 0,
@@ -241,13 +244,15 @@ export async function getWeeklyStats(): Promise<WeeklyStats> {
 
 export async function recordWeeklyFixes(
   categories: IssueCategory[],
-  becameClean = false
+  becameClean = false,
+  charsCheckedDelta = 0
 ): Promise<WeeklyStats> {
   const current = await getWeeklyStats();
   const next: WeeklyStats = {
     weekKey: current.weekKey,
     fixesApplied: current.fixesApplied + categories.length,
     cleanChecks: current.cleanChecks + (becameClean ? 1 : 0),
+    charsChecked: (current.charsChecked ?? 0) + Math.max(0, charsCheckedDelta),
     byCategory: { ...current.byCategory },
   };
   for (const cat of categories) {
@@ -255,6 +260,53 @@ export async function recordWeeklyFixes(
   }
   await chrome.storage.local.set({ [MSC_STORAGE_KEYS.WEEKLY_STATS]: next });
   return next;
+}
+
+const MAX_HISTORY_ITEMS = 25;
+
+export async function getCheckHistory(): Promise<CheckHistoryEntry[]> {
+  const data = await chrome.storage.local.get(MSC_STORAGE_KEYS.CHECK_HISTORY);
+  const raw = data[MSC_STORAGE_KEYS.CHECK_HISTORY];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is CheckHistoryEntry =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as CheckHistoryEntry).id === 'string' &&
+      typeof (item as CheckHistoryEntry).originalText === 'string'
+  );
+}
+
+export async function appendCheckHistory(
+  entry: Omit<CheckHistoryEntry, 'id' | 'createdAt'>
+): Promise<CheckHistoryEntry[]> {
+  const trimmed = entry.originalText.trim();
+  if (trimmed.length < 3) return getCheckHistory();
+  const list = await getCheckHistory();
+  // Deduplicate immediate identical consecutive entry
+  const filtered = list.filter((it) => it.originalText.trim() !== trimmed);
+  const nextItem: CheckHistoryEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: Date.now(),
+    originalText: trimmed.slice(0, 6000),
+    fixedText: entry.fixedText?.slice(0, 6000),
+    issuesCount: entry.issuesCount,
+    mode: entry.mode,
+  };
+  const next = [nextItem, ...filtered].slice(0, MAX_HISTORY_ITEMS);
+  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.CHECK_HISTORY]: next });
+  return next;
+}
+
+export async function removeCheckHistoryItem(id: string): Promise<CheckHistoryEntry[]> {
+  const list = await getCheckHistory();
+  const next = list.filter((item) => item.id !== id);
+  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.CHECK_HISTORY]: next });
+  return next;
+}
+
+export async function clearCheckHistory(): Promise<void> {
+  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.CHECK_HISTORY]: [] });
 }
 
 export function subscribeStorageChanges(callbacks: {

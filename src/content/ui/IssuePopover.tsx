@@ -9,9 +9,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  BookOpen,
 } from 'lucide-react';
 import type { ParaphraseResult, SynonymsResult, TextIssue } from '../../types';
 import { CATEGORY_META } from '../../core/constants';
+import { getRuleCardForIssue } from '../../core/ruleHandbook';
 
 interface IssuePopoverProps {
   issue: TextIssue;
@@ -49,12 +51,16 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
   const [loadingSyns, setLoadingSyns] = useState(false);
   const [fetchedSyns, setFetchedSyns] = useState<string[]>([]);
   const [synsError, setSynsError] = useState<string | null>(null);
+  const [showRule, setShowRule] = useState(false);
 
   useEffect(() => {
     setLoadingSyns(false);
     setFetchedSyns([]);
     setSynsError(null);
+    setShowRule(false);
   }, [issue.id]);
+
+  const ruleCard = getRuleCardForIssue(issue);
 
   const effectiveReplacements =
     issue.replacements.length > 0 ? issue.replacements : fetchedSyns;
@@ -220,10 +226,43 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
           )}
         </div>
 
-        {/* Explanation */}
-        <p className="mb-[14px] text-[14px] leading-[1.45] text-slate-700 dark:text-slate-200">
-          {issue.explanation}
-        </p>
+        {/* Explanation + expandable "Почему?" Russian rule card */}
+        <div className="mb-[14px]">
+          <p className="text-[14px] leading-[1.45] text-slate-700 dark:text-slate-200">
+            {issue.explanation}
+          </p>
+
+          {ruleCard && (
+            <div className="mt-[8px]">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setShowRule((prev) => !prev)}
+                className="inline-flex items-center gap-[5px] rounded-[6px] bg-slate-100 px-[8px] py-[3px] text-[12px] font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-blue-300"
+              >
+                <BookOpen className="h-[12.5px] w-[12.5px]" />
+                {showRule ? 'Скрыть правило' : 'Почему?'}
+              </button>
+
+              {showRule && (
+                <div className="mt-[8px] space-y-[5px] rounded-[8px] border border-slate-200 bg-slate-50 px-[10px] py-[8px] text-[12.5px] leading-[1.45] text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    {ruleCard.title}
+                  </div>
+                  <p>{ruleCard.rule}</p>
+                  <p className="text-emerald-700 dark:text-emerald-300">
+                    <span className="font-semibold">Пример:</span> {ruleCard.exampleGood}
+                  </p>
+                  {ruleCard.pitfall && (
+                    <p className="text-amber-700 dark:text-amber-300">
+                      <span className="font-semibold">Не путать:</span> {ruleCard.pitfall}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Replacement buttons */}
         {effectiveReplacements.length > 0 && (

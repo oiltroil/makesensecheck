@@ -18,8 +18,15 @@ import {
   X,
   ListTree,
   Share2,
+  BookOpen,
+  History,
+  Trash2,
+  Volume2,
+  Square,
+  ClipboardPaste,
 } from 'lucide-react';
 import type {
+  CheckHistoryEntry,
   CheckResult,
   MscSettings,
   ParaphraseResult,
@@ -38,20 +45,27 @@ import {
   PROVIDER_ORDER,
   TONE_LABELS,
 } from '../core/constants';
+import { getRuleCardForIssue } from '../core/ruleHandbook';
 import {
+  appendCheckHistory,
+  clearCheckHistory,
   createEmptyWeeklyStats,
+  getCheckHistory,
   getDisabledDomains,
   getSettings,
   getWeeklyStats,
   isDomainInList,
   normalizeHostname,
   recordWeeklyFixes,
+  removeCheckHistoryItem,
   setDomainDisabled,
   setSiteTone,
   subscribeStorageChanges,
   updateSettings,
 } from '../core/storage';
+import { computeTextStatistics } from '../core/textStats';
 import { BrandLogo } from '../shared/BrandLogo';
+import { isRussianSpeechSupported, speakRussianText, stopRussianSpeech } from '../shared/speech';
 import { useDocumentThemeSync } from '../shared/theme';
 
 const SAMPLE_RUSSIAN_TEXT =
@@ -88,15 +102,30 @@ export const PopupApp: React.FC = () => {
   const [sharedCopied, setSharedCopied] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [weeklyStats, setWeeklyStats] = useState<WeeklyStats>(() => createEmptyWeeklyStats());
+  const [sandboxView, setSandboxView] = useState<'list' | 'diff'>('list');
+  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyItems, setHistoryItems] = useState<CheckHistoryEntry[]>([]);
+  const [isSpeaking, setIsSpeaking] = useState(false);
 
   useDocumentThemeSync(settings.theme);
 
   useEffect(() => {
-    Promise.all([getSettings(), getDisabledDomains(), getWeeklyStats()]).then(([s, d, w]) => {
-      setSettings(s);
-      setDisabledDomains(d);
-      setWeeklyStats(w);
-    });
+    Promise.all([getSettings(), getDisabledDomains(), getWeeklyStats(), getCheckHistory()]).then(
+      ([s, d, w, h]) => {
+        setSettings(s);
+        setDisabledDomains(d);
+        setWeeklyStats(w);
+        setHistoryItems(h);
+      }
+    );
+
+    return () => {
+      stopRussianSpeech();
+    };
+  }, []);
+
+  useEffect(() => {
 
     sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: false })
       .then((info) => {
@@ -187,14 +216,82 @@ export const PopupApp: React.FC = () => {
     }
     const remaining = sandboxIssues.filter((i) => !appliedIds.has(i.id));
     if (appliedIds.size > 0) {
+      setSandboxPrevText(sandboxText);
       const cats = sandboxIssues
         .filter((i) => appliedIds.has(i.id))
         .map((i) => i.category);
-      void recordWeeklyFixes(cats, remaining.length === 0).catch(() => {});
+      void recordWeeklyFixes(cats, remaining.length === 0, sandboxText.length).catch(() => {});
     }
     setSandboxText(text);
     setSandboxIssues(remaining);
   };
+
+  const sandboxStats = useMemo(
+    () => computeTextStatistics(sandboxText, sandboxIssues),
+    [sandboxText, sandboxIssues]
+  );
+
+  const inlineDiffSegments = useMemo(() => {
+    if (!sandboxText || sandboxIssues.length === 0) return [];
+    const sorted = [...sandboxIssues]
+      .filter((i) => i.replacements.length > 0 && i.startOffset >= 0 && i.endOffset <= sandboxText.length)
+      .sort((a, b) => a.startOffset - b.startOffset);
+    const segments: Array<
+      | { kind: 'plain'; text: string }
+      | { kind: 'change'; issue: TextIssue; original: string; replacement: string }
+    > = [];
+    let cursor = 0;
+    for (const iss of sorted) {
+      if (iss.startOffset < cursor) continue;
+      if (iss.startOffset > cursor) {
+        segments.push({ kind: 'plain', text: sandboxText.slice(cursor, iss.startOffset) });
+      }
+      segments.push({
+        kind: 'change',
+        issue: iss,
+        original: sandboxText.slice(iss.startOffset, iss.endOffset),
+        replacement: iss.replacements[0],
+      });
+      cursor = iss.endOffset;
+    }
+    if (cursor < sandboxText.length) {
+      segments.push({ kind: 'plain', text: sandboxText.slice(cursor) });
+    }
+    return segments;
+  }, [sandboxText, sandboxIssues]);
+
+  const handlePasteSandbox = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip) {
+        setSandboxText(clip);
+        setSandboxIssues([]);
+        setSandboxError(null);
+        setSandboxNotice(null);
+        setShowHistory(false);
+      }
+    } catch {
+      setSandboxNotice('Вставьте текст сочетанием Ctrl+V в поле ниже.');
+    }
+  };
+
+  const handleToggleSpeech = () => {
+    if (isSpeaking) {
+      stopRussianSpeech();
+      setIsSpeaking(false);
+      return;
+    }
+    const ok = speakRussianText(sandboxText, () => setIsSpeaking(false));
+    if (ok) setIsSpeaking(true);
+  };
+
+  const guineaRank = useMemo(() => {
+    const score = weeklyStats.fixesApplied * 40 + (weeklyStats.charsChecked ?? 0);
+    if (score >= 10000) return { label: 'Мастер слова', next: 10000, pct: 100 };
+    if (score >= 3000) return { label: 'Корректор', next: 10000, pct: Math.round((score / 10000) * 100) };
+    if (score >= 800) return { label: 'Редактор', next: 3000, pct: Math.round((score / 3000) * 100) };
+    return { label: 'Начальный уровень', next: 800, pct: Math.min(100, Math.round((score / 800) * 100)) };
+  }, [weeklyStats]);
 
   const runSandboxCheck = async (mode: 'local' | 'deep') => {
     if (!sandboxText.trim()) return;
@@ -222,7 +319,16 @@ export const PopupApp: React.FC = () => {
             }
       );
 
-      setSandboxIssues(res.issues ?? []);
+      const foundIssues = res.issues ?? [];
+      setSandboxIssues(foundIssues);
+      void recordWeeklyFixes([], foundIssues.length === 0 && !res.error, sandboxText.length).catch(() => {});
+      void appendCheckHistory({
+        originalText: sandboxText,
+        issuesCount: foundIssues.length,
+        mode,
+      })
+        .then(setHistoryItems)
+        .catch(() => {});
 
       if (res.fallbackNotice) {
         const from = PROVIDER_META[res.fallbackNotice.fromProvider].shortName;
@@ -649,12 +755,27 @@ export const PopupApp: React.FC = () => {
 
         {/* Mini-sandbox */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-              <Wand2 className="h-3.5 w-3.5 text-blue-500" />
-              Мини-песочница
-            </span>
-            <div className="flex items-center gap-2">
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                <Wand2 className="h-3.5 w-3.5 text-blue-500" />
+                Мини-песочница
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHistory((p) => !p)}
+                title="Локальная история проверок (хранится только в браузере)"
+                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                  showHistory
+                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                <History className="h-3 w-3" />
+                История{historyItems.length > 0 ? ` (${historyItems.length})` : ''}
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
               {sandboxPrevText !== null && (
                 <button
                   type="button"
@@ -667,9 +788,17 @@ export const PopupApp: React.FC = () => {
                   className="inline-flex items-center gap-0.5 text-[11px] font-medium text-violet-600 hover:underline dark:text-violet-400"
                 >
                   <Undo2 className="h-3 w-3" />
-                  Отменить
+                  Назад
                 </button>
               )}
+              <button
+                type="button"
+                onClick={handlePasteSandbox}
+                title="Вставить из буфера обмена"
+                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+              >
+                <ClipboardPaste className="h-3 w-3" />
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -678,31 +807,146 @@ export const PopupApp: React.FC = () => {
                   setSandboxIssues([]);
                   setSandboxError(null);
                   setSandboxNotice(null);
+                  setShowHistory(false);
                 }}
                 className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
               >
-                Вставить пример
+                Пример
               </button>
-              {sandboxText && (
+              {sandboxText && isRussianSpeechSupported() && (
                 <button
                   type="button"
-                  onClick={handleCopySandbox}
-                  title="Копировать текст"
-                  className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                  onClick={handleToggleSpeech}
+                  title={isSpeaking ? 'Остановить озвучку' : 'Послушать текст'}
+                  className={`inline-flex items-center text-[11px] ${
+                    isSpeaking
+                      ? 'text-blue-600 dark:text-blue-400'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                  }`}
                 >
-                  {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                  {isSpeaking ? <Square className="h-3 w-3" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
+              )}
+              {sandboxText && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCopySandbox}
+                    title="Копировать текст"
+                    className="inline-flex items-center text-[11px] text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                  >
+                    {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopRussianSpeech();
+                      setIsSpeaking(false);
+                      setSandboxText('');
+                      setSandboxPrevText(null);
+                      setSandboxIssues([]);
+                      setSandboxError(null);
+                      setSandboxNotice(null);
+                      setSandboxMeta(null);
+                      setSandboxStructure(null);
+                    }}
+                    title="Очистить поле"
+                    className="inline-flex items-center text-[11px] text-slate-400 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </>
               )}
             </div>
           </div>
 
-          <textarea
-            value={sandboxText}
-            onChange={(e) => setSandboxText(e.target.value)}
-            rows={4}
-            placeholder="Вставьте русский текст, чтобы проверить орфографию, пунктуацию, логику и стиль..."
-            className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
-          />
+          {showHistory ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span>Хранится только в вашем браузере</span>
+                {historyItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void clearCheckHistory().then(() => setHistoryItems([]));
+                    }}
+                    className="font-semibold text-red-500 hover:underline"
+                  >
+                    Очистить
+                  </button>
+                )}
+              </div>
+              {historyItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-[11px] text-slate-400 dark:border-slate-700">
+                  История пока пуста. Проверьте любой текст, и он появится здесь.
+                </div>
+              ) : (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
+                  {historyItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-slate-200/80 bg-slate-50 p-2 text-[11px] dark:border-slate-700 dark:bg-slate-800/70"
+                    >
+                      <p className="line-clamp-2 text-slate-700 dark:text-slate-200">
+                        {item.originalText}
+                      </p>
+                      <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>
+                          {new Date(item.createdAt).toLocaleTimeString('ru-RU', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}{' '}
+                          · {item.mode === 'deep' ? 'ИИ' : 'Офлайн'} · правок: {item.issuesCount}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSandboxText(item.originalText);
+                              setSandboxIssues([]);
+                              setShowHistory(false);
+                            }}
+                            className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            Вставить
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void removeCheckHistoryItem(item.id).then(setHistoryItems);
+                            }}
+                            title="Удалить запись"
+                            className="text-slate-400 hover:text-red-500"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <textarea
+                value={sandboxText}
+                onChange={(e) => setSandboxText(e.target.value)}
+                rows={4}
+                placeholder="Вставьте русский текст, чтобы проверить орфографию, пунктуацию, логику и стиль..."
+                className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
+              />
+
+              {sandboxText.trim().length > 0 && (
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-1 px-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                  <span>
+                    {sandboxStats.chars} симв. ({sandboxStats.charsNoSpaces} б/п) · {sandboxStats.words} сл. · {sandboxStats.sentences} предл.
+                  </span>
+                  <span>{sandboxStats.readingTimeLabel}</span>
+                </div>
+              )}
+            </>
+          )}
 
           <div className="mt-2 space-y-1.5">
             <div className="flex items-center gap-2">
@@ -821,110 +1065,204 @@ export const PopupApp: React.FC = () => {
             </div>
           )}
 
-          {sandboxIssues.length > 0 && (
+          {sandboxIssues.length > 0 && !showHistory && (
             <div className="mt-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="font-semibold">
-                  Найдено замечаний: {sandboxIssues.length}
-                </span>
-                <div className="flex items-center gap-2">
-                  {sandboxMeta && <span>{sandboxMeta}</span>}
+                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setSandboxView('list')}
+                    className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${
+                      sandboxView === 'list'
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    Список ({sandboxIssues.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSandboxView('diff')}
+                    className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${
+                      sandboxView === 'diff'
+                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    Изменения
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {sandboxMeta && <span className="truncate text-[10px]">{sandboxMeta}</span>}
                   {sandboxIssues.some((i) => i.replacements.length > 0) && (
                     <button
                       type="button"
                       onClick={applyAllSandboxFixes}
-                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700"
                     >
                       <CheckCheck className="h-3 w-3" />
-                      Исправить всё
+                      Принять все
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
-                {sandboxIssues.map((issue) => {
-                  const meta = CATEGORY_META[issue.category];
-                  return (
-                    <div
-                      key={issue.id}
-                      className="rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 text-xs dark:border-slate-700/80 dark:bg-slate-800/70"
-                    >
-                      <div className="mb-1 flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: meta.color }}
-                        />
-                        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                          {meta.shortLabel}
+              {sandboxView === 'diff' && inlineDiffSegments.length > 0 ? (
+                <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100">
+                  {inlineDiffSegments.map((seg, idx) =>
+                    seg.kind === 'plain' ? (
+                      <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                    ) : (
+                      <button
+                        key={seg.issue.id}
+                        type="button"
+                        onClick={() => applySandboxFix(seg.issue, seg.replacement)}
+                        title={`Нажмите, чтобы принять: ${seg.issue.explanation}`}
+                        className="mx-0.5 inline rounded bg-emerald-100/80 px-1 py-0.5 text-left transition-colors hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/70"
+                      >
+                        <span className="mr-1 text-red-600 line-through dark:text-red-400">
+                          {seg.original}
                         </span>
-                        <span className="ml-auto truncate text-[11px] text-slate-400 line-through">
-                          {issue.originalFragment}
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                          {seg.replacement}
                         </span>
-                      </div>
-                      <p className="mb-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
-                        {issue.explanation}
-                      </p>
-                      {issue.replacements.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {issue.replacements.map((rep, idx) => (
-                            <button
-                              key={`${rep}-${idx}`}
-                              type="button"
-                              onClick={() => applySandboxFix(issue, rep)}
-                              className="rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700"
-                            >
-                              {rep}
-                            </button>
-                          ))}
+                      </button>
+                    )
+                  )}
+                </div>
+              ) : (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
+                  {sandboxIssues.map((issue) => {
+                    const meta = CATEGORY_META[issue.category];
+                    const ruleCard = getRuleCardForIssue(issue);
+                    const isRuleOpen = expandedRuleId === issue.id;
+                    return (
+                      <div
+                        key={issue.id}
+                        className="rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 text-xs dark:border-slate-700/80 dark:bg-slate-800/70"
+                      >
+                        <div className="mb-1 flex items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: meta.color }}
+                          />
+                          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                            {meta.shortLabel}
+                          </span>
+                          <span className="ml-auto truncate text-[11px] text-slate-400 line-through">
+                            {issue.originalFragment}
+                          </span>
+                          <button
+                            type="button"
+                            title="Пропустить правку"
+                            onClick={() =>
+                              setSandboxIssues((prev) => prev.filter((i) => i.id !== issue.id))
+                            }
+                            className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                        <p className="mb-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                          {issue.explanation}
+                        </p>
+                        {ruleCard && (
+                          <div className="mb-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedRuleId(isRuleOpen ? null : issue.id)}
+                              className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:text-blue-600 dark:bg-slate-700 dark:text-slate-300"
+                            >
+                              <BookOpen className="h-2.5 w-2.5" />
+                              {isRuleOpen ? 'Скрыть правило' : 'Почему?'}
+                            </button>
+                            {isRuleOpen && (
+                              <div className="mt-1 space-y-0.5 rounded-lg border border-slate-200 bg-white p-2 text-[10.5px] leading-snug text-slate-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200">
+                                <div className="font-semibold">{ruleCard.title}</div>
+                                <p>{ruleCard.rule}</p>
+                                <p className="text-emerald-700 dark:text-emerald-300">
+                                  Пример: {ruleCard.exampleGood}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {issue.replacements.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {issue.replacements.map((rep, idx) => (
+                              <button
+                                key={`${rep}-${idx}`}
+                                type="button"
+                                onClick={() => applySandboxFix(issue, rep)}
+                                className="rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                              >
+                                {rep}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </section>
         {/* Weekly guinea pig stats (100% local in chrome.storage.local) */}
-        <section className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BrandLogo
-              size={28}
-              variant="mascot"
-              mood={weeklyStats.fixesApplied > 0 ? 'happy' : 'idle'}
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                {weeklyStats.fixesApplied > 0
-                  ? `За неделю: ${weeklyStats.fixesApplied} правок`
-                  : 'Свинка на страже текста'}
-              </div>
-              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                {weeklyStats.cleanChecks > 0
-                  ? `Чистых текстов: ${weeklyStats.cleanChecks} · хранится только у вас`
-                  : 'Офлайн-проверка 0 мс: -тся/-ться, запятые, раскладка'}
+        <section className="space-y-1.5 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BrandLogo
+                size={28}
+                variant="mascot"
+                mood={weeklyStats.fixesApplied > 0 ? 'happy' : 'idle'}
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  <span>
+                    {weeklyStats.fixesApplied > 0
+                      ? `За неделю: ${weeklyStats.fixesApplied} правок`
+                      : 'Свинка на страже текста'}
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    {guineaRank.label}
+                  </span>
+                </div>
+                <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {weeklyStats.cleanChecks > 0
+                    ? `Чистых текстов: ${weeklyStats.cleanChecks} · проверено ${weeklyStats.charsChecked ?? 0} зн.`
+                    : 'Фонетическая орфография, запятые и правила «Почему?»'}
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={handleShareWeekly}
+              title="Скопировать ссылку и результат за неделю"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-blue-400"
+            >
+              {sharedCopied ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-500" />
+                  Скопировано
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3 w-3" />
+                  Поделиться
+                </>
+              )}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleShareWeekly}
-            title="Скопировать ссылку и результат за неделю"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-blue-400"
-          >
-            {sharedCopied ? (
-              <>
-                <Check className="h-3 w-3 text-emerald-500" />
-                Скопировано
-              </>
-            ) : (
-              <>
-                <Share2 className="h-3 w-3" />
-                Поделиться
-              </>
-            )}
-          </button>
+          {guineaRank.pct > 0 && (
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all"
+                style={{ width: `${Math.max(4, guineaRank.pct)}%` }}
+              />
+            </div>
+          )}
         </section>
       </main>
 

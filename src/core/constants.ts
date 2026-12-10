@@ -13,6 +13,7 @@ export const MSC_STORAGE_KEYS = {
   UPDATE_STATE: 'msc_update_state',
   ONBOARDING_DONE: 'msc_onboarding_done',
   WEEKLY_STATS: 'msc_weekly_stats',
+  CHECK_HISTORY: 'msc_check_history',
 } as const;
 
 export const MSC_SHADOW_HOST_ID = 'msc-shadow-host';

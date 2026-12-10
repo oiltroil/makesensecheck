@@ -11,6 +11,7 @@ import {
   buildParaphraseSystemPrompt,
   buildStructureSystemPrompt,
 } from '../src/core/prompts';
+import { getRuleCardForIssue } from '../src/core/ruleHandbook';
 import { splitIntoSentences } from '../src/core/sentenceSplitter';
 import { getCurrentIsoWeekKey } from '../src/core/storage';
 import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
@@ -629,5 +630,43 @@ describe('11. Максимальный офлайн-движок v1.8.0', () => 
     expect(convertTextLayout('Ghbdtn')).toBe('Привет');
     expect(convertTextLayout('руддщ')).toBe('hello');
     expect(getCurrentIsoWeekKey(new Date('2026-01-05T12:00:00Z'))).toBe('2026-W02');
+  });
+});
+
+describe('12. Фонетический ранжировщик, защита брендов в кавычках и справочник «Почему?» (v1.9.0)', () => {
+  it('исправляет русские фонетические ошибки с точным #1 вариантом (зовут, меня, дела, хорошо) и заглавную в имени', async () => {
+    const s1 = 'миня завут соня и мне 8 лет. люблю играть в футбол';
+    const issues1 = await runLocalSpellcheck(s1, DEFAULT_LOCAL_OPTS);
+
+    expect(issues1.find((i) => i.originalFragment === 'миня')?.replacements[0]).toBe('меня');
+    expect(issues1.find((i) => i.originalFragment === 'завут')?.replacements[0]).toBe('зовут');
+    expect(issues1.find((i) => i.originalFragment === 'соня')?.replacements[0]).toBe('Соня');
+    expect(issues1.find((i) => i.originalFragment === 'люблю')?.replacements[0]).toBe('Люблю');
+
+    const s2 = 'привет как дила у меня всё харашо';
+    const issues2 = await runLocalSpellcheck(s2, DEFAULT_LOCAL_OPTS);
+    expect(issues2.find((i) => i.originalFragment === 'привет как')?.replacements[0]).toBe('привет, как');
+    expect(issues2.find((i) => i.originalFragment === 'дила')?.replacements[0]).toBe('дела');
+    expect(issues2.find((i) => i.originalFragment === 'харашо')?.replacements[0]).toBe('хорошо');
+  });
+
+  it('не ставит ложную запятую перед «хотя бы» и не флагает бренды в кавычках и современные слова', async () => {
+    const text =
+      'Если бы проблема подтвердилась хотя бы на одном из этапов, мы бы остановили продажи чизкейков по всей кофейне. Лаборатория «Весталаб» проверила смывы на сальмонеллу, листерию и стафилококки, а также пастеризованный меланж.';
+    const issues = await runLocalSpellcheck(text, DEFAULT_LOCAL_OPTS);
+
+    expect(issues.some((i) => i.originalFragment.includes('хотя'))).toBe(false);
+    expect(issues.some((i) => i.originalFragment === 'Весталаб')).toBe(false);
+    expect(issues.some((i) => i.originalFragment === 'чизкейков')).toBe(false);
+    expect(issues.some((i) => i.originalFragment === 'листерию')).toBe(false);
+    expect(issues.some((i) => i.originalFragment === 'меланж')).toBe(false);
+  });
+
+  it('подбирает карточку правила «Почему?» для офлайн и ИИ-замечаний', async () => {
+    const issues = await runLocalSpellcheck('Нужно разобратся в течении дня.', DEFAULT_LOCAL_OPTS);
+    const tsya = issues.find((i) => i.originalFragment === 'разобратся');
+    const tech = issues.find((i) => i.originalFragment === 'в течении');
+    expect(tsya && getRuleCardForIssue(tsya)?.title).toContain('-тся');
+    expect(tech && getRuleCardForIssue(tech)?.pitfall).toContain('течении реки');
   });
 });

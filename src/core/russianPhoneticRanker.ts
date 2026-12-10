@@ -1,0 +1,349 @@
+/**
+ * Russian phonetic spellcheck candidate generator & ranker (0 ms, 100% offline).
+ * Fixes Hunspell's weak Cyrillic ranking (e.g. "завут" -> "зовут" instead of "завет",
+ * "миня" -> "меня", "дила" -> "дела", "харашо" -> "хорошо").
+ */
+
+const COMMON_RU_PHONETIC_TYPOS: Record<string, string[]> = {
+  завут: ['зовут'],
+  миня: ['меня'],
+  тибя: ['тебя'],
+  тибе: ['тебе'],
+  сибя: ['себя'],
+  сибе: ['себе'],
+  дила: ['дела'],
+  харашо: ['хорошо'],
+  харошо: ['хорошо'],
+  хорошё: ['хорошо'],
+  патаму: ['потому'],
+  потаму: ['потому'],
+  сичас: ['сейчас'],
+  сийчас: ['сейчас'],
+  щас: ['сейчас'],
+  счас: ['сейчас'],
+  кагда: ['когда'],
+  тагда: ['тогда'],
+  превет: ['привет'],
+  привит: ['привет'],
+  спасиба: ['спасибо'],
+  спосибо: ['спасибо'],
+  пажалуйста: ['пожалуйста'],
+  пожалуста: ['пожалуйста'],
+  пожалуйсто: ['пожалуйста'],
+  здраствуйте: ['здравствуйте'],
+  здраствуй: ['здравствуй'],
+  здрасте: ['здравствуйте'],
+  извени: ['извини'],
+  извените: ['извините'],
+  канечно: ['конечно'],
+  канешна: ['конечно'],
+  конешна: ['конечно'],
+  наверна: ['наверное'],
+  севодня: ['сегодня'],
+  сиводня: ['сегодня'],
+  сегодняшний: ['сегодняшний'],
+  зафтра: ['завтра'],
+  вчира: ['вчера'],
+  челавек: ['человек'],
+  чиловек: ['человек'],
+  праблема: ['проблема'],
+  праблемы: ['проблемы'],
+  малако: ['молоко'],
+  малоко: ['молоко'],
+  сабака: ['собака'],
+  карова: ['корова'],
+  хачу: ['хочу'],
+  магу: ['могу'],
+  типер: ['теперь'],
+  типерь: ['теперь'],
+  патом: ['потом'],
+  пачему: ['почему'],
+  почиму: ['почему'],
+  зачим: ['зачем'],
+  аткуда: ['откуда'],
+  пака: ['пока'],
+  сдесь: ['здесь'],
+  здеся: ['здесь'],
+  зделать: ['сделать'],
+  зделал: ['сделал'],
+  зделала: ['сделала'],
+  зделали: ['сделали'],
+  зделаю: ['сделаю'],
+  зделаем: ['сделаем'],
+  зделайте: ['сделайте'],
+  ошыбка: ['ошибка'],
+  ошыбки: ['ошибки'],
+  ошыбок: ['ошибок'],
+  ошыбку: ['ошибку'],
+  програма: ['программа'],
+  програмы: ['программы'],
+  акаунт: ['аккаунт'],
+  акаунта: ['аккаунта'],
+  коментарий: ['комментарий'],
+  коментарии: ['комментарии'],
+  коментариев: ['комментариев'],
+  агенство: ['агентство'],
+  агенства: ['агентства'],
+  агенстве: ['агентстве'],
+  чуствовать: ['чувствовать'],
+  чуствую: ['чувствую'],
+  чуствует: ['чувствует'],
+  чуствовал: ['чувствовал'],
+  учавствовать: ['участвовать'],
+  учавствую: ['участвую'],
+  учавствует: ['участвует'],
+  учавствовал: ['участвовал'],
+  учавствовали: ['участвовали'],
+  прецендент: ['прецедент'],
+  инциндент: ['инцидент'],
+  будующее: ['будущее'],
+  будующий: ['будущий'],
+  вобще: ['вообще'],
+  дешовый: ['дешёвый'],
+  дешовые: ['дешёвые'],
+  дешовая: ['дешёвая'],
+  кароче: ['короче'],
+  корочи: ['короче'],
+  чесно: ['честно'],
+  серце: ['сердце'],
+  сонце: ['солнце'],
+  празник: ['праздник'],
+  празники: ['праздники'],
+  лесница: ['лестница'],
+  щастье: ['счастье'],
+  пощитать: ['посчитать'],
+  расщитать: ['рассчитать'],
+  рассписание: ['расписание'],
+  прейдти: ['прийти'],
+  прейти: ['прийти'],
+  ничё: ['ничего'],
+  ничо: ['ничего'],
+  чо: ['что'],
+  чё: ['что'],
+  ваще: ['вообще'],
+  масква: ['Москва'],
+  рассия: ['Россия'],
+  ишо: ['ещё'],
+  ешо: ['ещё'],
+  памочь: ['помочь'],
+  паможет: ['поможет'],
+  памаги: ['помоги'],
+  памагите: ['помогите'],
+  давай: ['давай'],
+  сматреть: ['смотреть'],
+  сматрю: ['смотрю'],
+  пасмотреть: ['посмотреть'],
+  гаварить: ['говорить'],
+  гаварю: ['говорю'],
+  гаварит: ['говорит'],
+  панимать: ['понимать'],
+  панимаю: ['понимаю'],
+  панимает: ['понимает'],
+  панят: ['понять'],
+  панятно: ['понятно'],
+  панятна: ['понятно'],
+  каторый: ['который'],
+  каторая: ['которая'],
+  каторые: ['которые'],
+  каторое: ['которое'],
+  каво: ['кого'],
+  чиво: ['чего'],
+  чиго: ['чего'],
+  низнаю: ['не знаю'],
+  незнаю: ['не знаю'],
+  немагу: ['не могу'],
+  нехочу: ['не хочу'],
+  небуду: ['не буду'],
+};
+
+const PHONETIC_SWAPS: Record<string, string[]> = {
+  а: ['о', 'я'],
+  о: ['а', 'ё', 'е'],
+  и: ['е', 'я', 'ы'],
+  е: ['и', 'я', 'ё', 'э'],
+  я: ['е', 'и', 'а'],
+  ё: ['е', 'о'],
+  ы: ['и'],
+  у: ['ю'],
+  ю: ['у'],
+  б: ['п'],
+  п: ['б'],
+  в: ['ф'],
+  ф: ['в'],
+  г: ['к', 'х'],
+  к: ['г'],
+  д: ['т'],
+  т: ['д'],
+  ж: ['ш'],
+  ш: ['ж', 'щ'],
+  щ: ['ш'],
+  з: ['с'],
+  с: ['з', 'ц'],
+  ц: ['с', 'тс'],
+};
+
+const PHONETIC_LOW_COST_PAIRS = new Set([
+  'а:о', 'о:а',
+  'и:е', 'е:и',
+  'е:я', 'я:е',
+  'и:я', 'я:и',
+  'е:ё', 'ё:е',
+  'о:ё', 'ё:о',
+  'ы:и', 'и:ы',
+  'б:п', 'п:б',
+  'в:ф', 'ф:в',
+  'г:к', 'к:г',
+  'д:т', 'т:д',
+  'ж:ш', 'ш:ж',
+  'з:с', 'с:з',
+]);
+
+/**
+ * Weighted Russian phonetic Levenshtein distance.
+ * Unstressed vowel confusions (а<->о, и<->е) and voicing pairs (д<->т, з<->с)
+ * cost 0.25-0.35 instead of 1.0, so real Russian phonetic typos outrank random
+ * Hunspell edit-distance neighbors like "завут" -> "завет".
+ */
+export function russianPhoneticDistance(a: string, b: string): number {
+  const s = a.toLowerCase();
+  const t = b.toLowerCase();
+  const m = s.length;
+  const n = t.length;
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i * 1.15;
+  for (let j = 0; j <= n; j++) dp[0][j] = j * 1.15;
+
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const ca = s[i - 1];
+      const cb = t[j - 1];
+      let subCost = 1.0;
+      if (ca === cb) {
+        subCost = 0;
+      } else if (PHONETIC_LOW_COST_PAIRS.has(`${ca}:${cb}`)) {
+        subCost = 'аоиеяёы'.includes(ca) && 'аоиеяёы'.includes(cb) ? 0.22 : 0.35;
+      }
+
+      let best = Math.min(
+        dp[i - 1][j] + 1.15,
+        dp[i][j - 1] + 1.15,
+        dp[i - 1][j - 1] + subCost
+      );
+
+      // Adjacent transposition (e.g. "проврека" -> "проверка")
+      if (i > 1 && j > 1 && ca === t[j - 2] && s[i - 2] === cb) {
+        best = Math.min(best, dp[i - 2][j - 2] + 0.45);
+      }
+
+      dp[i][j] = best;
+    }
+  }
+
+  let score = dp[m][n];
+  // Prefer same first letter and same length when phonetic distances tie
+  if (m > 0 && n > 0 && s[0] !== t[0]) score += 0.25;
+  if (m !== n) score += Math.abs(m - n) * 0.12;
+  return score;
+}
+
+/**
+ * Generates high-probability Russian phonetic correction candidates and merges them
+ * with Hunspell's raw suggestions, sorted by weighted Russian phonetic distance.
+ */
+export function suggestRussianWord(
+  lower: string,
+  isValidWord: (candidate: string) => boolean,
+  rawHunspellSuggestions: string[]
+): string[] {
+  const direct = COMMON_RU_PHONETIC_TYPOS[lower];
+  if (direct && direct.length > 0) {
+    const rest = rawHunspellSuggestions.filter(
+      (s) => !direct.some((d) => d.toLowerCase() === s.toLowerCase())
+    );
+    return [...direct, ...rest].slice(0, 3);
+  }
+
+  const candidates = new Set<string>();
+  const tryAdd = (cand: string) => {
+    if (cand && cand !== lower && isValidWord(cand)) {
+      candidates.add(cand);
+    }
+  };
+
+  // 1. Single-character Russian phonetic swaps (а<->о, и<->е, б<->п, etc.)
+  const vowelPositions: number[] = [];
+  for (let i = 0; i < lower.length; i++) {
+    const ch = lower[i];
+    const swaps = PHONETIC_SWAPS[ch];
+    if (!swaps) continue;
+    if ('аоиеяёы'.includes(ch)) {
+      vowelPositions.push(i);
+    }
+    for (const rep of swaps) {
+      tryAdd(lower.slice(0, i) + rep + lower.slice(i + 1));
+    }
+  }
+
+  // 2. Two-vowel phonetic swaps for short/medium words (e.g. "харашо" -> "хорошо", "малако" -> "молоко")
+  if (vowelPositions.length >= 2 && lower.length <= 12) {
+    const limit = Math.min(vowelPositions.length, 5);
+    for (let aIdx = 0; aIdx < limit; aIdx++) {
+      const i = vowelPositions[aIdx];
+      const swapsA = PHONETIC_SWAPS[lower[i]] ?? [];
+      for (let bIdx = aIdx + 1; bIdx < limit; bIdx++) {
+        const j = vowelPositions[bIdx];
+        const swapsB = PHONETIC_SWAPS[lower[j]] ?? [];
+        for (const ra of swapsA) {
+          for (const rb of swapsB) {
+            tryAdd(
+              lower.slice(0, i) +
+                ra +
+                lower.slice(i + 1, j) +
+                rb +
+                lower.slice(j + 1)
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Doubled vs single consonants ("програма" -> "программа", "бизнесс" -> "бизнес")
+  for (let i = 0; i < lower.length; i++) {
+    const ch = lower[i];
+    if ('нслмпткрбдзж'.includes(ch)) {
+      if (lower[i + 1] === ch) {
+        tryAdd(lower.slice(0, i) + lower.slice(i + 1));
+      } else {
+        tryAdd(lower.slice(0, i) + ch + ch + lower.slice(i + 1));
+      }
+    }
+  }
+
+  // 4. Classic Russian orthography patterns: жи/ши, ча/ща, чу/щу, silent т/д/в/л
+  if (lower.includes('жы')) tryAdd(lower.replace(/жы/g, 'жи'));
+  if (lower.includes('шы')) tryAdd(lower.replace(/шы/g, 'ши'));
+  if (lower.includes('чя')) tryAdd(lower.replace(/чя/g, 'ча'));
+  if (lower.includes('щя')) tryAdd(lower.replace(/щя/g, 'ща'));
+  if (lower.includes('чю')) tryAdd(lower.replace(/чю/g, 'чу'));
+  if (lower.includes('щю')) tryAdd(lower.replace(/щю/g, 'щу'));
+  if (lower.includes('сн')) tryAdd(lower.replace('сн', 'стн'));
+  if (lower.includes('зн')) tryAdd(lower.replace('зн', 'здн'));
+
+  // Merge with Hunspell suggestions
+  for (const s of rawHunspellSuggestions.slice(0, 8)) {
+    if (s && s.toLowerCase() !== lower) {
+      candidates.add(s);
+    }
+  }
+
+  const ranked = Array.from(candidates)
+    .map((cand) => ({
+      cand,
+      score: russianPhoneticDistance(lower, cand),
+    }))
+    .sort((a, b) => a.score - b.score || a.cand.length - b.cand.length);
+
+  return ranked.slice(0, 3).map((r) => r.cand);
+}

@@ -199,6 +199,40 @@ const INTRO_START_RE =
 const INTRO_MID_RE =
   /(?<![А-Яа-яЁё])([А-Яа-яЁё]{2,})\s+(к\s+сожалению|к\s+счастью|во-первых|во-вторых|в-третьих|между\s+прочим|по-моему|по-видимому|к\s+примеру|кстати)\s+([а-яё]{2,})/gi;
 
+// Greeting without comma before next lowercase word ("Привет как дела" -> "Привет, как дела")
+const GREETING_COMMA_RE =
+  /(?:^|(?<=[.!?\n]\s*))(привет|здравствуй|здравствуйте|добрый\s+день|доброе\s+утро|добрый\s+вечер)\s+([а-яё]{2,})/gi;
+
+// Lowercase sentence start directly after . / ! / ? ("...лет. люблю играть" -> "...лет. Люблю играть")
+const SENTENCE_LOWERCASE_RE =
+  /([А-Яа-яЁё]{3,})([.!?])[ \t]+([а-яё][а-яё]{2,})/g;
+
+const NON_SENTENCE_END_ABBR = new Set([
+  'руб', 'тыс', 'млн', 'млрд', 'стр', 'рис', 'табл', 'тел', 'факс', 'дом', 'корп', 'кв', 'оф',
+  'обл', 'гор', 'пос', 'дер', 'им', 'проф', 'акад', 'доц', 'ред', 'изд', 'прим', 'см', 'ср', 'напр',
+]);
+
+// Common Russian first names after "зовут/завут/имя" written in lowercase ("зовут соня" -> "Соня")
+const COMMON_RU_NAMES_SET = new Set([
+  'соня', 'софья', 'софия', 'аня', 'анна', 'маша', 'мария', 'саша', 'александр', 'александра',
+  'дима', 'дмитрий', 'катя', 'екатерина', 'оля', 'ольга', 'лена', 'елена', 'наташа', 'наталья',
+  'наталия', 'иван', 'ваня', 'сергей', 'серёжа', 'сережа', 'максим', 'макс', 'артём', 'артем',
+  'никита', 'данил', 'даниил', 'даня', 'миша', 'михаил', 'андрей', 'алексей', 'лёша', 'леша',
+  'павел', 'паша', 'роман', 'рома', 'денис', 'антон', 'влад', 'владислав', 'владимир', 'вова',
+  'егор', 'илья', 'кирилл', 'матвей', 'тимофей', 'полина', 'даша', 'дарья', 'вика', 'виктория',
+  'ксюша', 'ксения', 'лиза', 'елизавета', 'алина', 'алиса', 'юля', 'юлия', 'таня', 'татьяна',
+  'света', 'светлана', 'ира', 'ирина', 'настя', 'анастасия', 'лера', 'валерия', 'валерий',
+  'вероника', 'кристина', 'марина', 'оксана', 'евгения', 'евгений', 'женя', 'милана', 'ева',
+  'варвара', 'варя', 'ульяна', 'диана', 'олег', 'игорь', 'виктор', 'николай', 'коля', 'юрий',
+  'юра', 'борис', 'глеб', 'степан', 'стёпа', 'фёдор', 'федор', 'константин', 'костя', 'стас',
+  'станислав', 'ярослав', 'руслан', 'тимур', 'артур', 'георгий', 'гоша', 'марк', 'лев',
+  'маргарита', 'рита', 'галина', 'галя', 'людмила', 'люда', 'вера', 'надежда', 'надя', 'любовь',
+  'люба', 'карина', 'диана', 'яна', 'алла', 'инна', 'элина', 'арина', 'кира', 'майя', 'таисия',
+]);
+
+const NAME_AFTER_ZOVUT_RE =
+  /(?<![А-Яа-яЁё])(?:з[оа]вут|имя)\s+([а-яё]{3,14})(?![А-Яа-яЁё])/gi;
+
 export interface OfflineGrammarOptions {
   enableSpelling: boolean;
   enablePunctuation: boolean;
@@ -447,6 +481,10 @@ export function runRussianGrammarCheck(
       // Avoid flagging "не только ..., но и" when prev is part of "не только"
       const conjLower = m[2].toLowerCase();
       if (conjLower === 'но' && prev === 'только') continue;
+      // NEVER insert comma before particle "хотя бы" ("подтвердилась хотя бы на одном этапе")
+      if (conjLower === 'хотя' && /^\s+бы(?![А-Яа-яЁё])/i.test(text.slice(m.index + m[0].length))) {
+        continue;
+      }
       pushIssue(
         `msc-local-gram-cm-conj-${m.index}`,
         'punctuation',
@@ -455,6 +493,43 @@ export function runRussianGrammarCheck(
         m[0],
         [`${m[1]}, ${m[2]}`],
         `Перед союзом «${m[2]}» нужна запятая.`
+      );
+    }
+
+    GREETING_COMMA_RE.lastIndex = 0;
+    while ((m = GREETING_COMMA_RE.exec(text)) !== null) {
+      const greeting = m[1];
+      const nextWord = m[2];
+      // Don't flag "Добрый день и спасибо" or "Привет от ..."
+      if (['и', 'от', 'из', 'для', 'всем', 'тебе', 'вам', 'друзья', 'коллеги'].includes(nextWord.toLowerCase())) {
+        continue;
+      }
+      pushIssue(
+        `msc-local-gram-cm-greet-${m.index}`,
+        'punctuation',
+        m.index,
+        m.index + m[0].length,
+        m[0],
+        [`${greeting}, ${nextWord}`, `${greeting}! ${nextWord[0].toUpperCase()}${nextWord.slice(1)}`],
+        `После приветствия «${greeting}» ставится запятая или восклицательный знак.`
+      );
+    }
+
+    SENTENCE_LOWERCASE_RE.lastIndex = 0;
+    while ((m = SENTENCE_LOWERCASE_RE.exec(text)) !== null) {
+      const prevWord = m[1].toLowerCase();
+      if (m[2] === '.' && NON_SENTENCE_END_ABBR.has(prevWord)) continue;
+      const word = m[3];
+      const wordStart = m.index + m[0].length - word.length;
+      const fixed = word[0].toUpperCase() + word.slice(1);
+      pushIssue(
+        `msc-local-gram-cap-sent-${wordStart}`,
+        'punctuation',
+        wordStart,
+        wordStart + word.length,
+        word,
+        [fixed],
+        `Новое предложение начинается с заглавной буквы: «${fixed}».`
       );
     }
 
@@ -484,6 +559,28 @@ export function runRussianGrammarCheck(
         m[0],
         [`${m[1]}, ${m[2]}, ${m[3]}`],
         `Вводное выражение «${m[2]}» в середине предложения выделяется запятыми с двух сторон.`
+      );
+    }
+  }
+
+  // 5. Lowercase Russian first names after "зовут / имя" ("зовут соня" -> "Соня")
+  if (options.enableSpelling) {
+    NAME_AFTER_ZOVUT_RE.lastIndex = 0;
+    while ((m = NAME_AFTER_ZOVUT_RE.exec(text)) !== null) {
+      const nameRaw = m[1];
+      if (!COMMON_RU_NAMES_SET.has(nameRaw)) continue;
+      // Already capitalized?
+      if (nameRaw[0] !== nameRaw[0].toLowerCase()) continue;
+      const nameStart = m.index + m[0].length - nameRaw.length;
+      const fixed = nameRaw[0].toUpperCase() + nameRaw.slice(1);
+      pushIssue(
+        `msc-local-gram-namecap-${nameStart}`,
+        'spelling',
+        nameStart,
+        nameStart + nameRaw.length,
+        nameRaw,
+        [fixed],
+        `Имена собственные пишутся с заглавной буквы: «${fixed}».`
       );
     }
   }

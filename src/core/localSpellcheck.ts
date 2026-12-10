@@ -4,6 +4,7 @@ import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck } from './layoutDetector';
 import { runRussianGrammarCheck } from './russianGrammarRules';
+import { suggestRussianWord } from './russianPhoneticRanker';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
@@ -188,6 +189,25 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'ролл',
       'бокс',
       'лутбокс',
+      'чизкейк',
+      'круассан',
+      'сэндвич',
+      'маффин',
+      'меланж',
+      'стафилококк',
+      'саппик',
+      'вайб',
+      'кринж',
+      'рилс',
+      'самовывоз',
+      'предзаказ',
+      'курьер',
+      'созвон',
+      'стартап',
+      'подрядчик',
+      'менеджмент',
+      'брендинг',
+      'ретеншн',
     ];
     for (const w of modeledNounsMasc) {
       checker.add(w, 'блокнот');
@@ -224,9 +244,21 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'аналитика',
       'метрика',
       'конверсия',
+      'сальмонелла',
+      'удалёнка',
+      'удаленка',
+      'релокация',
     ];
     for (const w of modeledNounsFem) {
       checker.add(w, 'карта');
+    }
+
+    const modeledNounsFemIa = [
+      'листерия',
+      'эмпатия',
+    ];
+    for (const w of modeledNounsFemIa) {
+      checker.add(w, 'история');
     }
 
     const modeledInvariants = [
@@ -234,6 +266,25 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'офлайн',
       'оффлайн',
       'локально',
+      'капучино',
+      'латте',
+      'раф',
+      'матча',
+      'смузи',
+      'брауни',
+      'бариста',
+      'кофейня',
+      'кофейни',
+      'кофейне',
+      'кофейню',
+      'кофейней',
+      'кофеен',
+      'кофейням',
+      'кофейнями',
+      'кофейнях',
+      'выгорание',
+      'выгорания',
+      'выгорании',
       'нейросеть',
       'нейросети',
       'нейросетей',
@@ -540,11 +591,30 @@ export async function runLocalSpellcheck(
         }
       }
 
+      // Skip capitalized brand / company names directly inside quotes: «Весталаб», "ВкусВилл"
+      const isCapitalized = word[0] !== word[0].toLowerCase() && word[0] === word[0].toUpperCase();
+      if (isCapitalized) {
+        const beforeCh = text[start - 1] ?? '';
+        const afterCh = text[end] ?? '';
+        if (
+          (beforeCh === '«' && afterCh === '»') ||
+          (beforeCh === '"' && afterCh === '"') ||
+          (beforeCh === '„' && afterCh === '“')
+        ) {
+          continue;
+        }
+      }
+
       // Main nspell dictionary check (skip if already covered by contextual grammar rule)
       if (!grammarCovers(start, end) && !isCorrectRussianWord(checker, word, customSet)) {
         const rawSuggestions = checker.suggest(lower);
+        const rankedSuggestions = suggestRussianWord(
+          lower,
+          (cand) => isCorrectRussianWord(checker, cand, customSet),
+          rawSuggestions
+        );
         const suggestions = Array.from(
-          new Set(rawSuggestions.slice(0, 4).map((s) => matchWordCase(word, s)))
+          new Set(rankedSuggestions.map((s) => matchWordCase(word, s)))
         ).slice(0, 3);
 
         issues.push({
