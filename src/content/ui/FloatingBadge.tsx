@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Loader2,
@@ -7,6 +7,7 @@ import {
   RotateCw,
   Settings,
   ArrowRightLeft,
+  X,
 } from 'lucide-react';
 import type { CheckMode, ProviderId, TextIssue } from '../../types';
 import { PROVIDER_META } from '../../core/constants';
@@ -20,6 +21,7 @@ interface FloatingBadgeProps {
   mode: CheckMode;
   hasDeepCheckedCurrent: boolean;
   lastError: string | null;
+  isContextInvalidated?: boolean;
   isSurfaceDark: boolean;
   isDrawerOpen: boolean;
   quickSwitchProvider: ProviderId | null;
@@ -27,6 +29,8 @@ interface FloatingBadgeProps {
   onToggleDrawer: () => void;
   onQuickSwitchProvider: (provider: ProviderId) => void;
   onOpenOptions: () => void;
+  onReloadPage?: () => void;
+  onDismissInvalidated?: () => void;
 }
 
 export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
@@ -37,6 +41,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   mode,
   hasDeepCheckedCurrent,
   lastError,
+  isContextInvalidated = false,
   isSurfaceDark,
   isDrawerOpen,
   quickSwitchProvider,
@@ -44,9 +49,18 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   onToggleDrawer,
   onQuickSwitchProvider,
   onOpenOptions,
+  onReloadPage,
+  onDismissInvalidated,
 }) => {
   const [hovered, setHovered] = useState(false);
+  const [errorPinned, setErrorPinned] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!lastError) {
+      setErrorPinned(false);
+    }
+  }, [lastError]);
 
   if (!fieldRect || fieldRect.width < 80 || fieldRect.height < 20) return null;
   if (
@@ -98,7 +112,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
     e.preventDefault();
     e.stopPropagation();
     if (lastError) {
-      onTriggerDeepCheck();
+      setErrorPinned((prev) => !prev);
       return;
     }
     if (mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0) {
@@ -152,7 +166,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
       className="pointer-events-auto fixed z-[2147483646] flex items-center gap-1.5 select-none"
     >
       {/* Floating hover / smart error action card anchored absolutely so the badge never shifts */}
-      {hovered && !isDrawerOpen && (
+      {(hovered || (Boolean(lastError) && errorPinned)) && !isDrawerOpen && (
         <div
           className={`pointer-events-auto absolute right-full pr-[8px] ${
             openTooltipUpward ? 'bottom-0' : 'top-0'
@@ -160,7 +174,6 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         >
           <div
             onMouseDown={(e) => {
-              e.preventDefault();
               e.stopPropagation();
             }}
             className={`msc-animate-in w-max max-w-[min(320px,calc(100vw-160px))] max-h-[calc(100vh-24px)] overflow-y-auto rounded-[10px] border px-[14px] py-[10px] text-[13.5px] font-medium leading-[1.4] shadow-msc-card ${
@@ -173,15 +186,66 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           >
             <div>{statusText}</div>
 
-            {lastError && (
+            {lastError && isContextInvalidated && (
               <div className="mt-[8px] flex flex-wrap items-center gap-[6px] border-t border-white/10 pt-[8px]">
                 <button
                   type="button"
-                  onClick={(e) => {
+                  onMouseDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (onReloadPage) {
+                      onReloadPage();
+                    } else {
+                      window.location.reload();
+                    }
+                  }}
+                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-amber-500 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-amber-600"
+                >
+                  <RotateCw className="h-[13px] w-[13px]" />
+                  Обновить вкладку
+                </button>
+
+                {onDismissInvalidated && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setErrorPinned(false);
+                      onDismissInvalidated();
+                    }}
+                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12.5px] font-semibold text-slate-200 hover:bg-white/20"
+                  >
+                    <X className="h-[13px] w-[13px]" />
+                    Скрыть
+                  </button>
+                )}
+              </div>
+            )}
+
+            {lastError && !isContextInvalidated && (
+              <div className="mt-[8px] flex flex-wrap items-center gap-[6px] border-t border-white/10 pt-[8px]">
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setErrorPinned(false);
                     onTriggerDeepCheck();
                   }}
-                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-amber-500 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-amber-600"
+                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-amber-500 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-amber-600"
                 >
                   <RotateCw className="h-[13px] w-[13px]" />
                   Повторить
@@ -190,11 +254,17 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                 {quickSwitchProvider && (
                   <button
                     type="button"
-                    onClick={(e) => {
+                    onMouseDown={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setErrorPinned(false);
                       onQuickSwitchProvider(quickSwitchProvider);
                     }}
-                    className="inline-flex items-center gap-[5px] rounded-[8px] bg-blue-600 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-blue-700"
+                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-blue-600 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-blue-700"
                   >
                     <ArrowRightLeft className="h-[13px] w-[13px]" />
                     На {PROVIDER_META[quickSwitchProvider].shortName}
@@ -203,11 +273,17 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
 
                 <button
                   type="button"
-                  onClick={(e) => {
+                  onMouseDown={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setErrorPinned(false);
                     onOpenOptions();
                   }}
-                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12.5px] font-semibold text-slate-200 hover:bg-white/20"
+                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12.5px] font-semibold text-slate-200 hover:bg-white/20"
                 >
                   <Settings className="h-[13px] w-[13px]" />
                   Настройки

@@ -62,9 +62,28 @@ interface UndoSnapshot {
   cursor?: number;
 }
 
+function isContextInvalidatedError(err: unknown): boolean {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /extension context invalidated|context invalidated/i.test(msg);
+}
+
+const CONTEXT_INVALIDATED_MSG =
+  'Расширение обновилось: обновите вкладку (F5), чтобы подключить новую версию. Если вы дописываете сообщение, сначала отправьте или скопируйте текст.';
+
 function sendRuntimeMessage<T>(msg: MscMessage): Promise<T> {
   return new Promise((resolve, reject) => {
     try {
+      if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
+        reject(new Error('Extension context invalidated.'));
+        return;
+      }
       chrome.runtime.sendMessage(msg, (response) => {
         if (chrome.runtime.lastError) {
           reject(new Error(chrome.runtime.lastError.message));
@@ -125,6 +144,8 @@ export const ContentApp: React.FC = () => {
   const [isCheckingDeep, setIsCheckingDeep] = useState(false);
   const [hasDeepCheckedCurrent, setHasDeepCheckedCurrent] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [isContextInvalidated, setIsContextInvalidated] = useState(false);
+  const [dismissedInvalidated, setDismissedInvalidated] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [contextCheckText, setContextCheckText] = useState<string | null>(null);
 
@@ -425,8 +446,11 @@ export const ContentApp: React.FC = () => {
             setIssues(freshLocal);
           }
         }
-      } catch {
-        // Extension context might have been reloaded
+      } catch (err) {
+        if (isContextInvalidatedError(err)) {
+          setIsContextInvalidated(true);
+          setLastError(CONTEXT_INVALIDATED_MSG);
+        }
       } finally {
         if (latestLocalReqRef.current === reqId) {
           setIsCheckingLocal(false);
@@ -492,11 +516,16 @@ export const ContentApp: React.FC = () => {
         }
       } catch (err) {
         if (latestDeepReqRef.current === reqId) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Потеряна связь с сервисом MakeSenseCheck. Обновите страницу.';
-          setLastError(msg);
+          if (isContextInvalidatedError(err)) {
+            setIsContextInvalidated(true);
+            setLastError(CONTEXT_INVALIDATED_MSG);
+          } else {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : 'Потеряна связь с сервисом MakeSenseCheck. Обновите страницу.';
+            setLastError(msg);
+          }
         }
       } finally {
         if (latestDeepReqRef.current === reqId) {
@@ -1075,7 +1104,11 @@ export const ContentApp: React.FC = () => {
     };
 
     const onClick = (e: MouseEvent) => {
-      if (e.target instanceof Element && e.target.id === 'msc-shadow-host') {
+      if (
+        (e.target instanceof Element && e.target.id === 'msc-shadow-host') ||
+        (typeof e.composedPath === 'function' &&
+          e.composedPath().some((n) => n instanceof Element && n.id === 'msc-shadow-host'))
+      ) {
         return;
       }
       const hit = findIssueAtPoint(e.clientX, e.clientY);
@@ -1253,16 +1286,36 @@ export const ContentApp: React.FC = () => {
             }
           }, 120);
         }
-      } catch {
-        // Ignore
+      } catch (err) {
+        if (isContextInvalidatedError(err)) {
+          setIsContextInvalidated(true);
+          setLastError(CONTEXT_INVALIDATED_MSG);
+        } else {
+          showToast(
+            'warning',
+            `Не удалось переключиться на ${PROVIDER_META[provider].shortName}. Попробуйте открыть настройки через иконку расширения.`,
+            4500
+          );
+        }
       }
     },
     [runDeepCheck, showToast]
   );
 
   const handleOpenOptions = useCallback(() => {
-    sendRuntimeMessage({ type: 'msc:open-options' }).catch(() => {});
-  }, []);
+    sendRuntimeMessage({ type: 'msc:open-options' }).catch((err) => {
+      if (isContextInvalidatedError(err)) {
+        setIsContextInvalidated(true);
+        setLastError(CONTEXT_INVALIDATED_MSG);
+      } else {
+        showToast(
+          'info',
+          'Откройте настройки через значок MakeSenseCheck на панели браузера.',
+          4000
+        );
+      }
+    });
+  }, [showToast]);
 
   const handleFetchSynonymsForIssue = useCallback(
     async (issue: TextIssue): Promise<SynonymsResult> => {
@@ -1494,7 +1547,7 @@ export const ContentApp: React.FC = () => {
             activeIssueId={activePopover?.issue.id ?? null}
           />
 
-          {activeField && (
+          {activeField && !(isContextInvalidated && dismissedInvalidated) && (
             <FloatingBadge
               fieldRect={fieldRect}
               issues={issues}
@@ -1503,6 +1556,7 @@ export const ContentApp: React.FC = () => {
               mode={settings.mode}
               hasDeepCheckedCurrent={hasDeepCheckedCurrent}
               lastError={lastError}
+              isContextInvalidated={isContextInvalidated}
               isSurfaceDark={isFieldSurfaceDark}
               isDrawerOpen={isDrawerOpen}
               quickSwitchProvider={quickSwitchProvider}
@@ -1513,6 +1567,12 @@ export const ContentApp: React.FC = () => {
               }}
               onQuickSwitchProvider={handleQuickSwitchProvider}
               onOpenOptions={handleOpenOptions}
+              onReloadPage={() => window.location.reload()}
+              onDismissInvalidated={() => {
+                setDismissedInvalidated(true);
+                setActivePopover(null);
+                setIsDrawerOpen(false);
+              }}
             />
           )}
 
