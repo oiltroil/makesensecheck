@@ -926,6 +926,18 @@ html.dark .hero {
   margin-bottom: 0;
 }
 
+.mascot-slogan {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  border-left: 3px solid var(--ginger-ink);
+  background: var(--ginger-soft);
+  color: var(--ginger-ink);
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 /* Band 2: Interactive Guinea Pig Mood Showcase */
 .mood-showcase {
   display: grid;
@@ -1445,8 +1457,9 @@ html.dark .hero {
 
 .footer-brand {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  gap: 8px 10px;
 }
 
 .footer-title {
@@ -1462,6 +1475,12 @@ html.dark .hero {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   font-weight: 600;
+}
+
+.footer-slogan {
+  font-size: 13.5px;
+  color: var(--text-subtle);
+  padding-left: 6px;
 }
 
 .footer-links {
