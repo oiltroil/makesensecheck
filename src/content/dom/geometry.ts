@@ -94,30 +94,88 @@ function clipRectToBounds(
   };
 }
 
+const CLIPPING_OVERFLOW_RE = /auto|scroll|hidden|clip/i;
+
+/**
+ * Returns scrollable / clipping ancestors of an editable element so we can
+ * both listen for their scroll events and clip underlines cleanly inside them
+ * (crucial for Telegram Web, Slack, Pachca, Notion, Bitrix24, Yandex Mail).
+ */
+export function getScrollableAncestors(el: Element): HTMLElement[] {
+  const result: HTMLElement[] = [];
+  let node = el.parentElement;
+  let depth = 0;
+  while (node && node !== document.body && node !== document.documentElement && depth < 12) {
+    const cs = window.getComputedStyle(node);
+    if (
+      CLIPPING_OVERFLOW_RE.test(cs.overflowY) ||
+      CLIPPING_OVERFLOW_RE.test(cs.overflowX)
+    ) {
+      result.push(node);
+    }
+    node = node.parentElement;
+    depth++;
+  }
+  return result;
+}
+
+function getVisibleClipBounds(el: HTMLElement, baseBounds: DOMRect): DOMRect {
+  let left = baseBounds.left;
+  let top = baseBounds.top;
+  let right = baseBounds.right;
+  let bottom = baseBounds.bottom;
+
+  for (const anc of getScrollableAncestors(el)) {
+    const r = anc.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    left = Math.max(left, r.left);
+    top = Math.max(top, r.top);
+    right = Math.min(right, r.right);
+    bottom = Math.min(bottom, r.bottom);
+  }
+
+  return new DOMRect(
+    left,
+    top,
+    Math.max(0, right - left),
+    Math.max(0, bottom - top)
+  );
+}
+
 function syncMirrorStyles(
   mirror: HTMLDivElement,
   el: HTMLTextAreaElement | HTMLInputElement
-): void {
+): { scaleX: number; scaleY: number } {
   const cs = window.getComputedStyle(el);
   for (const prop of MIRROR_STYLE_PROPS) {
     mirror.style[prop] = cs[prop];
   }
 
   const rect = el.getBoundingClientRect();
-  mirror.style.width = `${rect.width}px`;
+  const borderL = parseFloat(cs.borderLeftWidth || '0');
+  const borderR = parseFloat(cs.borderRightWidth || '0');
+  const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
+  const scaleY = el.offsetHeight > 0 ? rect.height / el.offsetHeight : 1;
+
+  // Use clientWidth (excludes vertical scrollbar!) so line wrapping in <textarea> matches 1:1
+  const exactCssWidth =
+    el.clientWidth > 0
+      ? cs.boxSizing === 'border-box'
+        ? el.clientWidth + borderL + borderR
+        : el.clientWidth - parseFloat(cs.paddingLeft || '0') - parseFloat(cs.paddingRight || '0')
+      : rect.width / (scaleX || 1);
+  mirror.style.width = `${Math.max(20, exactCssWidth)}px`;
 
   if (el instanceof HTMLInputElement) {
     mirror.style.whiteSpace = 'pre';
     mirror.style.overflowWrap = 'normal';
-    mirror.style.height = `${rect.height}px`;
+    mirror.style.height = `${el.offsetHeight || rect.height}px`;
     // Vertically center single-line input text approximation when lineHeight is 'normal'
     if (cs.lineHeight === 'normal') {
       const innerH =
-        rect.height -
+        (el.clientHeight || rect.height) -
         parseFloat(cs.paddingTop || '0') -
-        parseFloat(cs.paddingBottom || '0') -
-        parseFloat(cs.borderTopWidth || '0') -
-        parseFloat(cs.borderBottomWidth || '0');
+        parseFloat(cs.paddingBottom || '0');
       if (innerH > 0) {
         mirror.style.lineHeight = `${innerH}px`;
       }
@@ -128,6 +186,8 @@ function syncMirrorStyles(
     mirror.style.overflowWrap = 'break-word';
     mirror.style.height = 'auto';
   }
+
+  return { scaleX: scaleX || 1, scaleY: scaleY || 1 };
 }
 
 function measureRangesInMirror(
@@ -138,16 +198,23 @@ function measureRangesInMirror(
   if (!text || ranges.length === 0) return [];
 
   const mirror = getOrCreateMirror();
-  syncMirrorStyles(mirror, el);
+  const { scaleX, scaleY } = syncMirrorStyles(mirror, el);
 
   const fieldRect = el.getBoundingClientRect();
   const cs = window.getComputedStyle(el);
-  const clipBounds = new DOMRect(
-    fieldRect.left + parseFloat(cs.borderLeftWidth || '0'),
-    fieldRect.top + parseFloat(cs.borderTopWidth || '0'),
-    Math.max(0, fieldRect.width - parseFloat(cs.borderLeftWidth || '0') - parseFloat(cs.borderRightWidth || '0')),
-    Math.max(0, fieldRect.height - parseFloat(cs.borderTopWidth || '0') - parseFloat(cs.borderBottomWidth || '0'))
+  const borderL = parseFloat(cs.borderLeftWidth || '0') * scaleX;
+  const borderR = parseFloat(cs.borderRightWidth || '0') * scaleX;
+  const borderT = parseFloat(cs.borderTopWidth || '0') * scaleY;
+  const borderB = parseFloat(cs.borderBottomWidth || '0') * scaleY;
+  const scrollbarW = Math.max(0, (el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth || '0') - parseFloat(cs.borderRightWidth || '0')) * scaleX);
+
+  const baseBounds = new DOMRect(
+    fieldRect.left + borderL,
+    fieldRect.top + borderT,
+    Math.max(0, fieldRect.width - borderL - borderR - scrollbarW),
+    Math.max(0, fieldRect.height - borderT - borderB)
   );
+  const clipBounds = getVisibleClipBounds(el, baseBounds);
 
   // Measure each range individually or in a single non-overlapping pass
   const sorted = [...ranges].sort((a, b) => a.start - b.start);
@@ -168,10 +235,10 @@ function measureRangesInMirror(
       const r = clientRects[i];
       if (r.width < 1 || r.height < 1) continue;
       const mapped = {
-        left: fieldRect.left + (r.left - mirrorRect.left) - el.scrollLeft,
-        top: fieldRect.top + (r.top - mirrorRect.top) - el.scrollTop,
-        width: r.width,
-        height: r.height,
+        left: fieldRect.left + (r.left - mirrorRect.left - el.scrollLeft) * scaleX,
+        top: fieldRect.top + (r.top - mirrorRect.top - el.scrollTop) * scaleY,
+        width: r.width * scaleX,
+        height: r.height * scaleY,
       };
       const clipped = clipRectToBounds(mapped, clipBounds);
       if (clipped) {
@@ -257,8 +324,8 @@ export function computeIssueRects(
     );
   }
 
-  // ContentEditable: single-pass O(N+M) Range.getClientRects() (zero DOM mutation)
-  const fieldRect = el.getBoundingClientRect();
+  // ContentEditable: single-pass O(N+M) Range.getClientRects() clipped by field + scrollable ancestors
+  const fieldRect = getVisibleClipBounds(el, el.getBoundingClientRect());
   const results: IssueRect[] = [];
   const builtRanges = createContentEditableRanges(el, issues);
 

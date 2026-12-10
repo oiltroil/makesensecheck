@@ -63,11 +63,18 @@ export async function callOpenAiCompatJson(
         ? baseUrl
         : `${baseUrl}/chat/completions`;
 
+  const isYandexCloud = /api\.cloud\.yandex\.net/i.test(baseUrl);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
   if (apiKey) {
-    headers.Authorization = `Bearer ${apiKey}`;
+    headers.Authorization = isYandexCloud ? `Api-Key ${apiKey}` : `Bearer ${apiKey}`;
+  }
+  if (isYandexCloud) {
+    const folderMatch = /^gpt:\/\/([^/]+)\//i.exec(model);
+    if (folderMatch?.[1]) {
+      headers['OpenAI-Project'] = folderMatch[1];
+    }
   }
   if (config.provider === 'openrouter') {
     headers['HTTP-Referer'] = 'https://makesensecheck.local';

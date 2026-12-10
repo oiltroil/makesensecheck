@@ -45,6 +45,10 @@ export const DEFAULT_SETTINGS: MscSettings = {
   enableHumanizerFilter: true,
   enableLongSentenceHint: true,
   enableLayoutFix: true,
+  enableFillerWords: true,
+  enableEuphonyCheck: true,
+  enableConsistencyCheck: true,
+  teamStopWords: [],
   tautologyMode: 'soft',
   customStyleGuide: '',
   providers: {
@@ -328,6 +332,7 @@ export const PARAPHRASE_STYLES: Array<{
   shortLabel: string;
 }> = [
   { id: 'humanize', label: 'Очеловечить', shortLabel: 'Очеловечить' },
+  { id: 'soften', label: 'Смягчить тон', shortLabel: 'Смягчить' },
   { id: 'clearer', label: 'Яснее и проще', shortLabel: 'Яснее' },
   { id: 'fix_logic', label: 'Исправить логику', shortLabel: 'Логика' },
   { id: 'shorter', label: 'Короче', shortLabel: 'Короче' },

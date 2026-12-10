@@ -24,6 +24,11 @@ import {
   Volume2,
   Square,
   ClipboardPaste,
+  Type,
+  Feather,
+  Send,
+  ImageDown,
+  PanelRight,
 } from 'lucide-react';
 import type {
   CheckHistoryEntry,
@@ -64,7 +69,10 @@ import {
   updateSettings,
 } from '../core/storage';
 import { computeTextStatistics } from '../core/textStats';
+import { detectHarshToneOffline } from '../core/editorialRules';
+import { applyRussianTypograf } from '../core/typographyRules';
 import { BrandLogo } from '../shared/BrandLogo';
+import { generateWeeklySharePng } from '../shared/shareCard';
 import { isRussianSpeechSupported, speakRussianText, stopRussianSpeech } from '../shared/speech';
 import { useDocumentThemeSync } from '../shared/theme';
 
@@ -105,6 +113,8 @@ export const PopupApp: React.FC = () => {
   const [sandboxView, setSandboxView] = useState<'list' | 'diff'>('list');
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [showTgPreview, setShowTgPreview] = useState(false);
+  const [cardShared, setCardShared] = useState(false);
   const [historyItems, setHistoryItems] = useState<CheckHistoryEntry[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
@@ -485,6 +495,88 @@ export const PopupApp: React.FC = () => {
     }
   };
 
+  const handleShareWeeklyPng = async () => {
+    const blob = await generateWeeklySharePng(weeklyStats, guineaRank.label);
+    if (!blob) return;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCardShared(true);
+        setTimeout(() => setCardShared(false), 2000);
+        return;
+      }
+    } catch {
+      // Fall back to PNG download
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `makesensecheck-${weeklyStats.weekKey}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setCardShared(true);
+    setTimeout(() => setCardShared(false), 2000);
+  };
+
+  const handleApplyTypografSandbox = () => {
+    if (!sandboxText.trim()) return;
+    const formatted = applyRussianTypograf(sandboxText, {
+      enableAutoDash: settings.enableAutoDash ?? true,
+      addNbsp: true,
+    });
+    if (formatted !== sandboxText) {
+      setSandboxPrevText(sandboxText);
+      setSandboxText(formatted);
+      setSandboxNotice('Русский Типограф применён (ёлочки, тире, неразрывные пробелы).');
+    } else {
+      setSandboxNotice('Типографика уже в порядке.');
+    }
+  };
+
+  const runSandboxSoften = async () => {
+    if (!sandboxText.trim()) return;
+    setSandboxLoading(true);
+    setSandboxAction('humanize');
+    setSandboxError(null);
+    setSandboxNotice(null);
+    try {
+      const res = await sendMsg<ParaphraseResult>({
+        type: 'msc:paraphrase',
+        requestId: String(Date.now()),
+        text: sandboxText,
+        style: 'soften',
+      });
+      if (res.error || !res.rewritten.trim()) {
+        setSandboxError(res.error ?? 'Не удалось смягчить тон.');
+        return;
+      }
+      setSandboxPrevText(sandboxText);
+      setSandboxText(res.rewritten);
+      setSandboxIssues([]);
+      setSandboxNotice(res.notes ? `Анти-токсик: ${res.notes}` : 'Тон смягчён с сохранением фактов.');
+    } catch (err) {
+      setSandboxError(err instanceof Error ? err.message : 'Ошибка связи с MakeSenseCheck.');
+    } finally {
+      setSandboxLoading(false);
+      setSandboxAction(null);
+    }
+  };
+
+  const handleOpenSidePanel = () => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const winId = tabs[0]?.windowId;
+      if (winId === undefined) return;
+      try {
+        const sp = (chrome as unknown as { sidePanel?: { open?: (opts: { windowId: number }) => Promise<void> } }).sidePanel;
+        void sp?.open?.({ windowId: winId })?.then(() => window.close())?.catch(() => {});
+      } catch {
+        // Ignore if unsupported
+      }
+    });
+  };
+
+  const sandboxHarshTone = useMemo(() => detectHarshToneOffline(sandboxText), [sandboxText]);
+
   const handleCopySandbox = async () => {
     if (!sandboxText) return;
     await navigator.clipboard.writeText(sandboxText);
@@ -549,6 +641,15 @@ export const PopupApp: React.FC = () => {
           >
             <Power className="h-3.5 w-3.5" />
             {settings.enabled ? 'Вкл' : 'Выкл'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenSidePanel}
+            title="Открыть в боковой панели (удобно для Google Docs и Яндекс Документов)"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-blue-400"
+          >
+            <PanelRight className="h-4 w-4" />
           </button>
 
           <button
@@ -1017,9 +1118,86 @@ export const PopupApp: React.FC = () => {
                 onClick={() => runSandboxCheck('local')}
                 className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                Офлайн (0 запросов)
+                Офлайн (0 мс)
+              </button>
+
+              <button
+                type="button"
+                disabled={!sandboxText.trim()}
+                onClick={handleApplyTypografSandbox}
+                title="Русский Типограф (0 мс): кавычки-«ёлочки», тире, неразрывные пробелы"
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+              >
+                <Type className="h-3 w-3" />
+                Типограф
+              </button>
+
+              <button
+                type="button"
+                disabled={!sandboxText.trim()}
+                onClick={() => setShowTgPreview((p) => !p)}
+                title="Проверить пост для Telegram (лимиты 1024/4096 и ширина экрана)"
+                className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                  showTgPreview
+                    ? 'border-sky-500 bg-sky-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-sky-400 hover:text-sky-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <Send className="h-3 w-3" />
+                TG
               </button>
             </div>
+
+            {sandboxHarshTone.detected && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+                <span>Текст может звучать резко</span>
+                <button
+                  type="button"
+                  disabled={sandboxLoading}
+                  onClick={runSandboxSoften}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  <Feather className="h-3 w-3" />
+                  Смягчить тон
+                </button>
+              </div>
+            )}
+
+            {showTgPreview && sandboxText.trim().length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/70 p-2.5 text-[11px] dark:border-sky-900/60 dark:bg-sky-950/30">
+                <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
+                  <span className="text-sky-800 dark:text-sky-300">Пост для Telegram</span>
+                  <div className="flex items-center gap-1.5 text-[10px]">
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 ${
+                        sandboxStats.chars > 1024
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      }`}
+                    >
+                      Подпись: {sandboxStats.chars}/1024
+                    </span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 ${
+                        sandboxStats.chars > 4096
+                          ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                          : 'bg-white text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      Пост: {sandboxStats.chars}/4096
+                    </span>
+                  </div>
+                </div>
+                {sandboxText.split(/\n{2,}/).some((p) => p.length > 500) && (
+                  <p className="text-[10.5px] text-amber-700 dark:text-amber-300">
+                    Совет: есть абзац длиннее 500 знаков. На телефоне лучше разбить его пустой строкой.
+                  </p>
+                )}
+                <div className="mx-auto max-w-[320px] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-white p-2.5 text-[11.5px] leading-snug text-slate-800 shadow-sm dark:bg-slate-900 dark:text-slate-100">
+                  {sandboxText}
+                </div>
+              </div>
+            )}
           </div>
 
           {sandboxStructure && (
@@ -1236,24 +1414,34 @@ export const PopupApp: React.FC = () => {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleShareWeekly}
-              title="Скопировать ссылку и результат за неделю"
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-blue-400"
-            >
-              {sharedCopied ? (
-                <>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleShareWeeklyPng}
+                title="Скопировать PNG-карточку итогов недели со свинкой"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-emerald-400"
+              >
+                {cardShared ? (
                   <Check className="h-3 w-3 text-emerald-500" />
-                  Скопировано
-                </>
-              ) : (
-                <>
+                ) : (
+                  <ImageDown className="h-3 w-3" />
+                )}
+                PNG
+              </button>
+              <button
+                type="button"
+                onClick={handleShareWeekly}
+                title="Скопировать ссылку и результат за неделю"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:text-blue-400"
+              >
+                {sharedCopied ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
                   <Share2 className="h-3 w-3" />
-                  Поделиться
-                </>
-              )}
-            </button>
+                )}
+                {sharedCopied ? 'Ок' : 'Ссылка'}
+              </button>
+            </div>
           </div>
           {guineaRank.pct > 0 && (
             <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">

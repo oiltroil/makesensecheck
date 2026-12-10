@@ -187,7 +187,11 @@ function mergeAndFilterIssues(
   return merged.sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
 }
 
-function buildLocalCheckOptions(settings: MscSettings, customDictionary: string[]) {
+function buildLocalCheckOptions(
+  settings: MscSettings,
+  customDictionary: string[],
+  toneOverride?: TextTone
+) {
   return {
     customDictionary,
     enableSpelling: settings.categories.spelling,
@@ -201,6 +205,11 @@ function buildLocalCheckOptions(settings: MscSettings, customDictionary: string[
     enableHumanizerFilter: settings.enableHumanizerFilter ?? true,
     enableLongSentenceHint: settings.enableLongSentenceHint ?? true,
     enableLayoutFix: settings.enableLayoutFix ?? true,
+    enableFillerWords: settings.enableFillerWords ?? true,
+    enableEuphonyCheck: settings.enableEuphonyCheck ?? true,
+    enableConsistencyCheck: settings.enableConsistencyCheck ?? true,
+    tone: toneOverride ?? settings.tone,
+    teamStopWords: settings.teamStopWords ?? [],
     tautologyMode: settings.tautologyMode ?? 'soft',
   };
 }
@@ -265,7 +274,7 @@ async function handleDeepCheck(
     // Run Level 1 offline check first (fast, 0 API requests)
     const localIssues = await runLocalSpellcheck(
       text,
-      buildLocalCheckOptions(settings, customDictionary)
+      buildLocalCheckOptions(settings, customDictionary, tone)
     );
 
     const trimmed = text.trim();
@@ -350,23 +359,33 @@ async function handleDeepCheck(
     let freshLlmIssues: TextIssue[] = [];
     let providerUsed: ProviderId | undefined;
     let fallbackNotice: FallbackNotice | undefined;
+    const verifiedSentences: typeof sentences = sentences.filter(
+      (s) =>
+        s.text.length >= 3 &&
+        /[А-Яа-яЁё]/.test(s.text) &&
+        !dirtySentences.includes(s)
+    );
 
     if (dirtySentences.length > 0) {
-      // Include brief surrounding context (up to 1 previous cached sentence) for cross-sentence repetitions/logic
-      let surroundingContext: string | undefined;
-      if (dirtySentences.length < sentences.length) {
-        const firstDirtyIdx = dirtySentences[0].index;
-        const neighborParts: string[] = [];
-        if (firstDirtyIdx > 0) {
-          neighborParts.push(sentences[firstDirtyIdx - 1].text);
+      // Split dirty sentences into bounded batches (<= 8 sentences or <= 1800 chars)
+      // so long texts never truncate JSON mid-response and drop trailing checks!
+      const batches: Array<typeof dirtySentences> = [];
+      let currentBatch: typeof dirtySentences = [];
+      let currentBatchChars = 0;
+      for (const s of dirtySentences) {
+        if (
+          currentBatch.length > 0 &&
+          (currentBatch.length >= 8 || currentBatchChars + s.text.length > 1800)
+        ) {
+          batches.push(currentBatch);
+          currentBatch = [];
+          currentBatchChars = 0;
         }
-        const lastDirtyIdx = dirtySentences[dirtySentences.length - 1].index;
-        if (lastDirtyIdx + 1 < sentences.length) {
-          neighborParts.push(sentences[lastDirtyIdx + 1].text);
-        }
-        if (neighborParts.length > 0) {
-          surroundingContext = neighborParts.join(' ');
-        }
+        currentBatch.push(s);
+        currentBatchChars += s.text.length;
+      }
+      if (currentBatch.length > 0) {
+        batches.push(currentBatch);
       }
 
       const systemPrompt = buildDeepCheckSystemPrompt(
@@ -377,97 +396,121 @@ async function handleDeepCheck(
         settings.enableHumanizerFilter ?? true,
         settings.customStyleGuide ?? ''
       );
-      const userPrompt = buildDeepCheckUserPrompt(
-        dirtySentences.map((s) => ({ id: s.index + 1, text: s.text })),
-        surroundingContext,
-        tautologyHints
-      );
 
-      const managed = await executeWithFallback(settings, {
-        systemPrompt,
-        userPrompt,
-        geminiSchema: GEMINI_CHECK_SCHEMA,
-        temperature: 0.12,
-        maxTokens: 2500,
-        signal: controller.signal,
-      });
+      for (const batch of batches) {
+        if (controller.signal.aborted) break;
 
-      providerUsed = managed.providerUsed;
-      fallbackNotice = managed.fallbackNotice;
-
-      const parsedCheck = parseCheckResponseJson(managed.rawText);
-      const rawIssues = parsedCheck.issues;
-      if (parsedCheck.detectedTone) {
-        detectedTone = parsedCheck.detectedTone;
-        toneLruCache.set(textToneCacheKey, detectedTone);
-      }
-      if (parsedCheck.structureHint) {
-        structureHint = parsedCheck.structureHint;
-        structureHintLruCache.set(textToneCacheKey, structureHint);
-      }
-
-      // Anchor issues to the dirty sentence spans and populate per-sentence LRU cache
-      const bucketedBySentence = new Map<number, RawLlmIssue[]>();
-      for (const s of dirtySentences) {
-        bucketedBySentence.set(s.index, []);
-      }
-
-      for (const raw of rawIssues) {
-        let matchedSentence: (typeof dirtySentences)[number] | null = null;
-        let anchoredList: TextIssue[] = [];
-
-        for (const s of dirtySentences) {
-          const attempt = anchorIssuesToText([raw], text, s.startOffset, s.endOffset, s.hash);
-          if (
-            attempt.length > 0 &&
-            attempt[0].startOffset >= s.startOffset &&
-            attempt[0].endOffset <= s.endOffset
-          ) {
-            matchedSentence = s;
-            anchoredList = attempt;
-            break;
+        let surroundingContext: string | undefined;
+        if (batch.length < sentences.length) {
+          const firstDirtyIdx = batch[0].index;
+          const neighborParts: string[] = [];
+          if (firstDirtyIdx > 0) {
+            neighborParts.push(sentences[firstDirtyIdx - 1].text);
+          }
+          const lastDirtyIdx = batch[batch.length - 1].index;
+          if (lastDirtyIdx + 1 < sentences.length) {
+            neighborParts.push(sentences[lastDirtyIdx + 1].text);
+          }
+          if (neighborParts.length > 0) {
+            surroundingContext = neighborParts.join(' ');
           }
         }
 
-        if (matchedSentence && anchoredList.length > 0) {
-          freshLlmIssues.push(...anchoredList);
-          bucketedBySentence.get(matchedSentence.index)?.push(raw);
-        } else {
-          // Fallback: match anywhere in text (e.g. issue spanning two dirty sentences)
-          const globalAttempt = anchorIssuesToText([raw], text);
-          if (globalAttempt.length > 0) {
-            freshLlmIssues.push(...globalAttempt);
-            const owner = dirtySentences.find((s) =>
-              overlaps(
-                globalAttempt[0].startOffset,
-                globalAttempt[0].endOffset,
-                s.startOffset,
-                s.endOffset
-              )
-            );
-            if (owner) {
-              bucketedBySentence.get(owner.index)?.push(raw);
+        const userPrompt = buildDeepCheckUserPrompt(
+          batch.map((s) => ({ id: s.index + 1, text: s.text })),
+          surroundingContext,
+          tautologyHints
+        );
+
+        const managed = await executeWithFallback(settings, {
+          systemPrompt,
+          userPrompt,
+          geminiSchema: GEMINI_CHECK_SCHEMA,
+          temperature: 0.12,
+          maxTokens: 2500,
+          signal: controller.signal,
+        });
+
+        providerUsed = managed.providerUsed;
+        if (managed.fallbackNotice) {
+          fallbackNotice = managed.fallbackNotice;
+        }
+
+        const parsedCheck = parseCheckResponseJson(managed.rawText);
+        const rawIssues = parsedCheck.issues;
+        if (parsedCheck.detectedTone && !detectedTone) {
+          detectedTone = parsedCheck.detectedTone;
+          toneLruCache.set(textToneCacheKey, detectedTone);
+        }
+        // Only trust structureHint when batch spans >= 3 sentences (prevents 1-sentence distortion)
+        if (parsedCheck.structureHint && (batch.length >= 3 || sentences.length <= 3)) {
+          structureHint = parsedCheck.structureHint;
+          structureHintLruCache.set(textToneCacheKey, structureHint);
+        }
+
+        const bucketedBySentence = new Map<number, RawLlmIssue[]>();
+        for (const s of batch) {
+          bucketedBySentence.set(s.index, []);
+        }
+
+        for (const raw of rawIssues) {
+          let matchedSentence: (typeof batch)[number] | null = null;
+          let anchoredList: TextIssue[] = [];
+
+          for (const s of batch) {
+            const attempt = anchorIssuesToText([raw], text, s.startOffset, s.endOffset, s.hash);
+            if (
+              attempt.length > 0 &&
+              attempt[0].startOffset >= s.startOffset &&
+              attempt[0].endOffset <= s.endOffset
+            ) {
+              matchedSentence = s;
+              anchoredList = attempt;
+              break;
+            }
+          }
+
+          if (matchedSentence && anchoredList.length > 0) {
+            freshLlmIssues.push(...anchoredList);
+            bucketedBySentence.get(matchedSentence.index)?.push(raw);
+          } else {
+            const globalAttempt = anchorIssuesToText([raw], text);
+            if (globalAttempt.length > 0) {
+              freshLlmIssues.push(...globalAttempt);
+              const owner = batch.find((s) =>
+                overlaps(
+                  globalAttempt[0].startOffset,
+                  globalAttempt[0].endOffset,
+                  s.startOffset,
+                  s.endOffset
+                )
+              );
+              if (owner) {
+                bucketedBySentence.get(owner.index)?.push(raw);
+              }
             }
           }
         }
-      }
 
-      // Store each analyzed dirty sentence in LRU cache
-      for (const s of dirtySentences) {
-        const hasWholeTextTautology = tautologyTargetOffsets.some(
-          (off) => off >= s.startOffset && off < s.endOffset
-        );
-        const tautSig = hasWholeTextTautology
-          ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
-          : '';
-        const cacheKey = buildSentenceCacheKey(s.hash, tone, settings) + tautSig;
-        sentenceLruCache.set(cacheKey, bucketedBySentence.get(s.index) ?? []);
+        // Store each analyzed batch sentence in LRU cache & mark verified
+        for (const s of batch) {
+          verifiedSentences.push(s);
+          const hasWholeTextTautology = tautologyTargetOffsets.some(
+            (off) => off >= s.startOffset && off < s.endOffset
+          );
+          const tautSig = hasWholeTextTautology
+            ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
+            : '';
+          const cacheKey = buildSentenceCacheKey(s.hash, tone, settings) + tautSig;
+          sentenceLruCache.set(cacheKey, bucketedBySentence.get(s.index) ?? []);
+        }
       }
     }
 
-    const llmVerifiedRanges: Array<[number, number]> = sentences
-      .filter((s) => s.text.length >= 3 && /[А-Яа-яЁё]/.test(s.text))
-      .map((s) => [s.startOffset, s.endOffset]);
+    const llmVerifiedRanges: Array<[number, number]> = verifiedSentences.map((s) => [
+      s.startOffset,
+      s.endOffset,
+    ]);
 
     const merged = mergeAndFilterIssues(
       localIssues,
@@ -738,8 +781,9 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// Context menu: check any selected text via right-click (even in read-only pages)
+// Context menus: check selected text + open Chrome Side Panel (useful for Google Docs / Yandex Docs / PDF)
 const MSC_CONTEXT_MENU_ID = 'msc-check-selection';
+const MSC_SIDE_PANEL_MENU_ID = 'msc-open-side-panel';
 
 function registerContextMenu(): void {
   try {
@@ -751,7 +795,16 @@ function registerContextMenu(): void {
           contexts: ['selection'],
         },
         () => {
-          // Ignore duplicate creation warnings if SW restarts quickly
+          void chrome.runtime.lastError;
+        }
+      );
+      chrome.contextMenus.create(
+        {
+          id: MSC_SIDE_PANEL_MENU_ID,
+          title: 'Открыть боковую панель MakeSenseCheck',
+          contexts: ['page', 'selection', 'editable'],
+        },
+        () => {
           void chrome.runtime.lastError;
         }
       );
@@ -790,6 +843,16 @@ chrome.runtime.onStartup.addListener(() => {
 void getRussianSpellchecker().catch(() => {});
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === MSC_SIDE_PANEL_MENU_ID && tab?.windowId !== undefined) {
+    try {
+      const sp = (chrome as unknown as { sidePanel?: { open?: (opts: { windowId: number }) => Promise<void> } }).sidePanel;
+      void sp?.open?.({ windowId: tab.windowId })?.catch(() => {});
+    } catch {
+      // Ignore if sidePanel unavailable (e.g. older Chromium)
+    }
+    return;
+  }
+
   if (info.menuItemId !== MSC_CONTEXT_MENU_ID) return;
   const selectedText = (info.selectionText ?? '').trim();
   if (!selectedText || tab?.id === undefined) return;

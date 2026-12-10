@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Политика приватности · MakeSenseCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=2.0.0" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('msc_site_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <style>
+    .policy-wrap { max-width: 780px; margin: 0 auto; padding: 48px 20px 72px; }
+    .policy-wrap h1 { font-size: clamp(1.7rem, 3vw, 2.2rem); margin: 0 0 12px; font-weight: 800; }
+    .policy-wrap h2 { font-size: 1.15rem; margin: 28px 0 8px; font-weight: 700; }
+    .policy-wrap p, .policy-wrap li { color: var(--ink-muted); line-height: 1.65; font-size: 0.96rem; }
+    .policy-meta { font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 24px; }
+    .policy-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; margin: 20px 0; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand">
+        <img src="./assets/icons/icon.svg?v=2.0.0" alt="" width="30" height="30" class="brand-icon" />
+        <span class="brand-name">MakeSenseCheck</span>
+      </a>
+      <a href="./index.html" class="github-btn"><span>На главную</span></a>
+    </div>
+  </header>
+
+  <main class="policy-wrap">
+    <h1>Политика приватности MakeSenseCheck</h1>
+    <p class="policy-meta">Актуально на 2026 год · Репозиторий: github.com/oiltroil/makesensecheck</p>
+
+    <div class="policy-card">
+      <strong>Коротко:</strong> у MakeSenseCheck нет собственного сервера, аккаунтов, рекламных трекеров и телеметрии. Офлайн-проверка работает локально в браузере, а ИИ-запросы идут напрямую к выбранному вами провайдеру.
+    </div>
+
+    <h2>1. Какие данные хранятся локально</h2>
+    <p>Все настройки расширения, API-ключи выбранных провайдеров, личный словарь исключений, стиль-гайд, список отключённых сайтов, недельная статистика и локальная история проверок (до 25 записей) хранятся исключительно в <code>chrome.storage.local</code> на вашем устройстве. Вы можете удалить их в любой момент в настройках или при удалении расширения.</p>
+
+    <h2>2. Офлайн-проверка (0 запросов в сеть)</h2>
+    <p>Проверка орфографии, фонетическое ранжирование, грамматические правила, раскладка QWERTY/ЙЦУКЕН, типографика, фильтр канцелярита и пассивного залога выполняются целиком внутри Service Worker браузера без отправки текста в интернет.</p>
+
+    <h2>3. Глубокая ИИ-проверка</h2>
+    <p>Когда включён автоматический ИИ-режим или вы запускаете глубокую проверку / перефразирование / подбор синонимов вручную, текст активного поля отправляется напрямую из браузера в API выбранного вами провайдера (Pollinations с флагом <code>private: true</code>, Z.ai, Yandex AI Studio, Gemini, Groq, OpenRouter, GitHub Models, ваш кастомный URL или локальная Ollama). При использовании Ollama или LM Studio текст не покидает ваш компьютер.</p>
+
+    <h2>4. Проверка обновлений</h2>
+    <p>Раз в сутки расширение запрашивает статический файл <code>release-meta.json</code> на GitHub Pages, чтобы сообщить о новой версии. Никакие персональные данные или тексты при этом не передаются.</p>
+
+    <h2>5. Контакты (Privacy Policy Summary in English)</h2>
+    <p>MakeSenseCheck does not operate any backend server, does not collect, sell, or share user data, and runs offline Russian proofreading locally inside the browser. AI proofreading requests are sent directly from the browser only to the AI provider explicitly selected by the user. All settings, API keys, custom dictionaries, and local history stay in <code>chrome.storage.local</code>. Contact via GitHub Issues: <a class="inline-link" href="https://github.com/oiltroil/makesensecheck/issues" target="_blank" rel="noopener noreferrer">oiltroil/makesensecheck</a>.</p>
+  </main>
+</body>
+</html>

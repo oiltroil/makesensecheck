@@ -94,7 +94,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
     setFetchedSyns([res.rewritten.trim()]);
   };
   const meta = CATEGORY_META[issue.category];
-  const cardWidth = 390;
+  const cardWidth = Math.min(390, Math.max(240, window.innerWidth - 24));
 
   let left = anchorRect.left;
   if (left + cardWidth > window.innerWidth - 12) {

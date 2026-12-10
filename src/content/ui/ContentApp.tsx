@@ -43,6 +43,7 @@ import {
   computeSelectionRect,
   disposeMirror,
   domRectEqual,
+  getScrollableAncestors,
   type IssueRect,
   issueRectsEqual,
 } from '../dom/geometry';
@@ -127,7 +128,11 @@ function detectDarkSurface(el: HTMLElement | null, fallbackDark: boolean): boole
   return fallbackDark;
 }
 
-export const ContentApp: React.FC = () => {
+export interface ContentAppProps {
+  initialContextText?: string;
+}
+
+export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) => {
   const [settings, setSettings] = useState<MscSettings>(DEFAULT_SETTINGS);
   const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
@@ -147,7 +152,9 @@ export const ContentApp: React.FC = () => {
   const [isContextInvalidated, setIsContextInvalidated] = useState(false);
   const [dismissedInvalidated, setDismissedInvalidated] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [contextCheckText, setContextCheckText] = useState<string | null>(null);
+  const [contextCheckText, setContextCheckText] = useState<string | null>(
+    initialContextText?.trim() || null
+  );
 
   const [activePopover, setActivePopover] = useState<{
     issue: TextIssue;
@@ -980,6 +987,20 @@ export const ContentApp: React.FC = () => {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Alt+Shift+C: check selected text on any read-only page
+      if (
+        e.altKey &&
+        e.shiftKey &&
+        (e.code === 'KeyC' || e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'с')
+      ) {
+        const selected = window.getSelection()?.toString().trim() ?? '';
+        if (selected.length >= 2) {
+          e.preventDefault();
+          setContextCheckText(selected);
+        }
+        return;
+      }
+
       if (
         e.altKey &&
         e.shiftKey &&
@@ -1165,31 +1186,55 @@ export const ContentApp: React.FC = () => {
     scheduleGeometryRefresh,
   ]);
 
-  // Observe active field resizes, internal scroll, AND SPA DOM removal (prevents dangling badges)
+  // Observe active field resizes, ancestor scrolls, and detachment WITHOUT heavy document.body MutationObserver
   useEffect(() => {
     if (!activeField) return;
     const ro = new ResizeObserver(() => scheduleGeometryRefresh());
     ro.observe(activeField);
     activeField.addEventListener('scroll', scheduleGeometryRefresh, { passive: true });
 
-    // Observe document.body so removing activeField OR any ancestor modal/route wrapper in SPAs
-    // immediately detaches the badge & underlines (cheap O(1) isConnected check).
-    const observeRoot = document.body ?? document.documentElement;
-    const mo = new MutationObserver(() => {
+    const scrollAncestors = getScrollableAncestors(activeField);
+    for (const anc of scrollAncestors) {
+      anc.addEventListener('scroll', scheduleGeometryRefresh, { passive: true });
+    }
+
+    const io = new IntersectionObserver(() => {
+      if (!activeField.isConnected) {
+        detachActiveField();
+      } else {
+        scheduleGeometryRefresh();
+      }
+    });
+    io.observe(activeField);
+
+    const aliveTimer = window.setInterval(() => {
       if (!activeField.isConnected) {
         detachActiveField();
       }
-    });
-    if (observeRoot) {
-      mo.observe(observeRoot, { childList: true, subtree: true });
-    }
+    }, 450);
 
     return () => {
       ro.disconnect();
-      mo.disconnect();
+      io.disconnect();
+      window.clearInterval(aliveTimer);
       activeField.removeEventListener('scroll', scheduleGeometryRefresh);
+      for (const anc of scrollAncestors) {
+        anc.removeEventListener('scroll', scheduleGeometryRefresh);
+      }
     };
   }, [activeField, detachActiveField, scheduleGeometryRefresh]);
+
+  // Listen for bootstrap custom event (when lazy-mounted via Alt+Shift+C or context menu)
+  useEffect(() => {
+    const onBootstrapContext = (e: Event) => {
+      const detail = (e as CustomEvent<{ text?: string }>).detail;
+      if (detail?.text?.trim()) {
+        setContextCheckText(detail.text.trim());
+      }
+    };
+    window.addEventListener('msc:open-context-check', onBootstrapContext);
+    return () => window.removeEventListener('msc:open-context-check', onBootstrapContext);
+  }, []);
 
   // Listen for Chrome hotkey command & right-click context menu from Service Worker
   useEffect(() => {
@@ -1416,6 +1461,19 @@ export const ContentApp: React.FC = () => {
     return res;
   }, [showFallbackNotice]);
 
+  const handleSoftenFullText = useCallback(async (): Promise<ParaphraseResult> => {
+    const el = activeFieldRef.current;
+    const text = el ? getFieldText(el) : '';
+    const res = await sendRuntimeMessage<ParaphraseResult>({
+      type: 'msc:paraphrase',
+      requestId: String(++requestSeqRef.current),
+      text,
+      style: 'soften',
+    });
+    if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
+    return res;
+  }, [showFallbackNotice]);
+
   const handleReplaceFullText = useCallback(
     (newText: string, toastMessage: string) => {
       const el = activeFieldRef.current;
@@ -1598,6 +1656,8 @@ export const ContentApp: React.FC = () => {
               onRecheck={() => runDeepCheck(activeField, true)}
               onAnalyzeStructure={handleAnalyzeStructure}
               onHumanizeFullText={handleHumanizeFullText}
+              onSoftenFullText={handleSoftenFullText}
+              enableAutoDash={settings.enableAutoDash ?? true}
               onReplaceFullText={handleReplaceFullText}
               onClose={() => setIsDrawerOpen(false)}
             />

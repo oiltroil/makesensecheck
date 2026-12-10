@@ -29,6 +29,7 @@ export type TextTone =
 
 export type ParaphraseStyle =
   | 'humanize'
+  | 'soften'
   | 'clearer'
   | 'fix_logic'
   | 'shorter'
@@ -118,6 +119,10 @@ export interface MscSettings {
   enableHumanizerFilter: boolean;
   enableLongSentenceHint: boolean;
   enableLayoutFix: boolean;
+  enableFillerWords?: boolean;
+  enableEuphonyCheck?: boolean;
+  enableConsistencyCheck?: boolean;
+  teamStopWords?: Array<{ word: string; replacement?: string }>;
   tautologyMode: TautologyMode;
   customStyleGuide: string;
   providers: {

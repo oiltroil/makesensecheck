@@ -180,10 +180,24 @@ export function walkContentEditableSegments(root: HTMLElement): {
       } else if (child.nodeType === Node.ELEMENT_NODE) {
         const htmlEl = child as HTMLElement;
         const tag = htmlEl.tagName;
-        if (tag === 'BR') {
-          pushText(child, '\n', false);
-        } else if (tag === 'SCRIPT' || tag === 'STYLE') {
+        if (tag === 'SCRIPT' || tag === 'STYLE') {
           continue;
+        }
+        // Skip non-editable inline mentions / pills / chips (Telegram, Slack, Notion, VK)
+        if (htmlEl.getAttribute('contenteditable') === 'false') {
+          continue;
+        }
+        if (tag === 'BR') {
+          // Avoid duplicating \n for empty <p><br></p> or <div><br></div> placeholder breaks
+          const parentEl = el instanceof HTMLElement ? el : null;
+          const isSolePlaceholderBr =
+            parentEl &&
+            BLOCK_TAGS.has(parentEl.tagName) &&
+            children.length === 1 &&
+            segments[segments.length - 1]?.text === '\n';
+          if (!isSolePlaceholderBr) {
+            pushText(child, '\n', false);
+          }
         } else {
           const isBlock = BLOCK_TAGS.has(tag);
           if (isBlock && offset > 0 && segments[segments.length - 1]?.text !== '\n') {
@@ -398,16 +412,28 @@ export function replaceTextRange(
     const nextValue =
       prevValue.slice(0, startOffset) + replacement + prevValue.slice(endOffset);
 
-    // Use native prototype setter so React's value tracker detects the change
-    const proto =
-      el instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype;
-    const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-    if (nativeSetter) {
-      nativeSetter.call(el, nextValue);
-    } else {
-      el.value = nextValue;
+    // Stage 1: Prefer native execCommand('insertText') on selected range to preserve browser Ctrl+Z Undo stack
+    let appliedNatively = false;
+    try {
+      el.setSelectionRange(startOffset, endOffset);
+      document.execCommand('insertText', false, replacement);
+      appliedNatively = el.value === nextValue;
+    } catch {
+      appliedNatively = false;
+    }
+
+    if (!appliedNatively) {
+      // Stage 2: Native prototype setter fallback so React's value tracker detects the change
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (nativeSetter) {
+        nativeSetter.call(el, nextValue);
+      } else {
+        el.value = nextValue;
+      }
     }
 
     // Restore / adjust cursor position intelligently
@@ -424,17 +450,19 @@ export function replaceTextRange(
       // Some input types may reject setSelectionRange
     }
 
-    try {
-      el.dispatchEvent(
-        new InputEvent('input', {
-          bubbles: true,
-          cancelable: false,
-          inputType: 'insertReplacementText',
-          data: replacement,
-        })
-      );
-    } catch {
-      el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!appliedNatively) {
+      try {
+        el.dispatchEvent(
+          new InputEvent('input', {
+            bubbles: true,
+            cancelable: false,
+            inputType: 'insertReplacementText',
+            data: replacement,
+          })
+        );
+      } catch {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
     return true;

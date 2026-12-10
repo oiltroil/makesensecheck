@@ -1,13 +1,17 @@
 import nspell from 'nspell';
-import type { TautologyMode, TextIssue } from '../types';
+import type { TautologyMode, TextIssue, TextTone } from '../types';
+import { runEditorialCheck } from './editorialRules';
 import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck } from './layoutDetector';
 import { runRussianGrammarCheck } from './russianGrammarRules';
+import { runRussianMorphologyCheck } from './russianMorphologyRules';
 import { suggestRussianWord } from './russianPhoneticRanker';
+import { runRussianPunctuationCheck } from './russianPunctuationRules';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
+import { runTypographyHints } from './typographyRules';
 import { UNAMBIGUOUS_YO_MAP } from './yoDictionary';
 
 type NSpellInstance = ReturnType<typeof nspell>;
@@ -157,7 +161,6 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'чек-лист',
       'чеклист',
       'дашборд',
-      'релиз',
       'апдейт',
       'баг',
       'патч',
@@ -235,7 +238,6 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'картинка',
       'сторис',
       'геолокация',
-      'авторизация',
       'регистрация',
       'интеграция',
       'презентация',
@@ -429,6 +431,11 @@ export interface LocalCheckOptions {
   enableHumanizerFilter?: boolean;
   enableLongSentenceHint?: boolean;
   enableLayoutFix: boolean;
+  enableFillerWords?: boolean;
+  enableEuphonyCheck?: boolean;
+  enableConsistencyCheck?: boolean;
+  tone?: TextTone;
+  teamStopWords?: Array<{ word: string; replacement?: string }>;
   tautologyMode: TautologyMode;
 }
 
@@ -452,23 +459,62 @@ export async function runLocalSpellcheck(
   const hasCyrillic = /[А-Яа-яЁё]/.test(text);
   const hasLatin = /[A-Za-z]/.test(text);
 
-  // --- PART A0: High-Precision Offline Russian Grammar, Confusables & Commas (0 ms, 0 API tokens) ---
+  // --- PART A0: High-Precision Offline Russian Grammar, Morphology & Advanced Commas (0 ms) ---
+  const pushUnique = (incoming: TextIssue[]) => {
+    for (const iss of incoming) {
+      const overlaps = issues.some(
+        (ex) => iss.startOffset < ex.endOffset && ex.startOffset < iss.endOffset
+      );
+      if (!overlaps) {
+        issues.push(iss);
+      }
+    }
+  };
+
   if (hasCyrillic) {
-    const grammarIssues = runRussianGrammarCheck(text, mask, {
-      enableSpelling: options.enableSpelling,
-      enablePunctuation: options.enablePunctuation && options.enableLocalPunctuation,
-      enableLogic: options.enableLogic,
-      enableStyle: options.enableStyle,
-    });
-    issues.push(...grammarIssues);
+    pushUnique(
+      runRussianPunctuationCheck(
+        text,
+        mask,
+        options.enablePunctuation && options.enableLocalPunctuation
+      )
+    );
+    pushUnique(
+      runRussianGrammarCheck(text, mask, {
+        enableSpelling: options.enableSpelling,
+        enablePunctuation: options.enablePunctuation && options.enableLocalPunctuation,
+        enableLogic: options.enableLogic,
+        enableStyle: options.enableStyle,
+      })
+    );
+    pushUnique(
+      runRussianMorphologyCheck(text, mask, {
+        enableSpelling: options.enableSpelling,
+      })
+    );
   }
   const grammarCovers = (start: number, end: number) =>
     issues.some((ex) => start < ex.endOffset && ex.startOffset < end);
 
+  let loadedChecker: NSpellInstance | null = null;
+  let loadedCustomSet = new Set(options.customDictionary.map((w) => w.toLowerCase()));
+
   // --- PART A: Offline Russian Spelling & Layout Fix (nspell + dictionary-ru) ---
   if (options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
     const checker = await getRussianSpellchecker();
-    const customSet = new Set(options.customDictionary.map((w) => w.toLowerCase()));
+    loadedChecker = checker;
+    const customSet = loadedCustomSet;
+
+    // Typography hints that benefit from dictionary check (double Shift caps "ПРивет", symbols, ranges, nested quotes, ё-homographs)
+    if (hasCyrillic) {
+      pushUnique(
+        runTypographyHints(text, mask, {
+          enableLocalPunctuation: options.enablePunctuation && options.enableLocalPunctuation,
+          enableYoification: options.enableYoification,
+          isValidWord: (w) => isCorrectRussianWord(checker, w, customSet),
+        })
+      );
+    }
 
     // 0. Wrong keyboard layout (QWERTY -> ЙЦУКЕН, e.g. "ghbdtn" -> "привет")
     if (options.enableLayoutFix && hasLatin) {
@@ -895,6 +941,8 @@ export async function runLocalSpellcheck(
         if (isMasked(start, end)) continue;
         // Only flag natural Russian phrases, never JSON / code snippets
         if (!/[А-Яа-яЁё]/.test(inner) || /[{}=;<>\\]/.test(inner)) continue;
+        // Skip if already flagged as nested quote inside «...»
+        if (issues.some((ex) => start < ex.endOffset && ex.startOffset < end)) continue;
         issues.push({
           id: `msc-local-st-quotes-${start}`,
           category: 'style',
@@ -925,15 +973,32 @@ export async function runLocalSpellcheck(
 
   // --- PART C2: Offline Humanizer AI-Tell Filter (0 ms, 0 API tokens) ---
   if (options.enableStyle && (options.enableHumanizerFilter ?? true) && (hasCyrillic || hasLatin)) {
-    const humanizerIssues = runHumanizerCheck(text, mask);
-    for (const hum of humanizerIssues) {
-      const overlapsExisting = issues.some(
-        (ex) => hum.startOffset < ex.endOffset && ex.startOffset < hum.endOffset
+    pushUnique(runHumanizerCheck(text, mask));
+  }
+
+  // --- PART C3: Extended Offline Editorial, Fillers, Genitive Chains, Euphony, Team Stop-Words & вы/Вы Consistency ---
+  if (hasCyrillic) {
+    // Also run non-dictionary typography hints if spelling was disabled
+    if (!loadedChecker && options.enablePunctuation && options.enableLocalPunctuation) {
+      pushUnique(
+        runTypographyHints(text, mask, {
+          enableLocalPunctuation: true,
+          enableYoification: options.enableYoification,
+        })
       );
-      if (!overlapsExisting) {
-        issues.push(hum);
-      }
     }
+
+    pushUnique(
+      runEditorialCheck(text, mask, {
+        enableGlavred: options.enableLogic && options.enableGlavredFilter,
+        enableFillerWords: options.enableStyle && (options.enableFillerWords ?? true),
+        enableEuphony: options.enableStyle && (options.enableEuphonyCheck ?? true),
+        enablePassiveAgent: options.enableStyle && (options.enableHumanizerFilter ?? true),
+        enableConsistency: (options.enableConsistencyCheck ?? true) && (options.enableStyle || options.enableSpelling),
+        tone: options.tone,
+        teamStopWords: options.enableStyle ? options.teamStopWords : undefined,
+      })
+    );
   }
 
   // --- PART D: Smart Tautology Detection (off / soft proximity window / strict) ---

@@ -151,6 +151,55 @@ const RULES = {
     rule: 'Имена людей, фамилии, города и названия брендов пишутся с прописной (заглавной) буквы.',
     exampleGood: 'Меня зовут Соня.',
   },
+  pairedConj: {
+    title: 'Двойные союзы («не только ..., но и», «как ..., так и»)',
+    rule: 'Перед второй частью двойного союза всегда ставится запятая.',
+    exampleGood: 'Это удобно как для клиентов, так и для команды.',
+  },
+  conjJunction: {
+    title: 'Стык союзов перед «то / так / но»',
+    rule: 'Если после придаточного с «если / когда / хотя» стоит вторая часть союза («то», «так», «но»), запятая на стыке союзов («что если», «и когда») НЕ ставится.',
+    exampleGood: 'Он сказал, что если успеет, то зайдёт вечером.',
+    pitfall: 'Без слова «то» запятая на стыке нужна: «Он сказал, что, если успеет, зайдёт вечером».',
+  },
+  comparisonChem: {
+    title: 'Сравнительный союз «чем / словно / будто»',
+    rule: 'Сравнительные обороты с союзами «чем», «словно», «будто» отделяются запятой.',
+    exampleGood: 'Этот способ быстрее, чем прежний.',
+    pitfall: 'В устойчивых сочетаниях вроде «не более чем», «не раньше чем» запятая перед «чем» не ставится.',
+  },
+  vocative: {
+    title: 'Обособление обращений',
+    rule: 'Обращения («Коллеги», «Друзья», «Уважаемый Иван») всегда выделяются запятыми или восклицательным знаком.',
+    exampleGood: 'Коллеги, прошу проверить отчёт до 18:00.',
+    pitfall: 'Не путать обращение с подлежащим: «Коллеги проверили отчёт» пишется без запятой.',
+  },
+  neSeparate: {
+    title: 'Раздельное «не» при противопоставлении и усилителях',
+    rule: 'Со словами-усилителями («далеко не», «вовсе не», «отнюдь не», «ничуть не») и при противопоставлении с союзом «а» частица «не» пишется раздельно.',
+    exampleGood: 'Задача вовсе не сложная. Вариант не дорогой, а выгодный.',
+  },
+  hyphens: {
+    title: 'Дефисное написание наречий и частиц',
+    rule: 'Наречия с «по-» на -ому/-ему/-ски, частицы «-то / -либо / -нибудь / кое-», предлоги «из-за / из-под» и слова с «пол-» перед гласной, «л» или заглавной пишутся через дефис.',
+    exampleGood: 'По-русски, кто-то, всё-таки, пол-литра, пол-Москвы.',
+    pitfall: '«По новому закону» пишется раздельно, потому что «новому» это прилагательное при существительном.',
+  },
+  genitiveChain: {
+    title: 'Нанизывание родительного падежа',
+    rule: 'Три и более существительных подряд в родительном падеже («обеспечения повышения уровня качества») превращают фразу в канцелярит. Замените часть существительных простыми глаголами.',
+    exampleGood: 'Вместо «вопрос обеспечения повышения качества» лучше «как повысить качество».',
+  },
+  euphony: {
+    title: 'Благозвучие предлогов (в/во, с/со, к/ко)',
+    rule: 'Перед словами, начинающимися со стечения согласных (особенно с той же буквы), для лёгкости произношения используются формы «во», «со», «ко».',
+    exampleGood: 'Во вторник, со мной, со стороны, ко встрече.',
+  },
+  consistencyVy: {
+    title: 'Единый регистр обращения «вы / Вы»',
+    rule: 'В одном письме нельзя смешивать «Вы» с заглавной и «вы» со строчной. В современной цифровой переписке и поддержке стандартом считается строчное «вы».',
+    exampleGood: 'Спасибо за обращение! Мы проверили ваш заказ и уже вернули вам бонусы.',
+  },
 } as const satisfies Record<string, GrammarRuleCard>;
 
 export function getRuleCardForIssue(issue: TextIssue): GrammarRuleCard | null {
@@ -172,11 +221,27 @@ export function getRuleCardForIssue(issue: TextIssue): GrammarRuleCard | null {
   if (id.startsWith('msc-local-gram-cap-sent-')) return RULES.sentenceCapital;
   if (id.startsWith('msc-local-gram-namecap-')) return RULES.properName;
   if (id.startsWith('msc-local-hum-passive-')) return RULES.passiveVoice;
-  if (id.startsWith('msc-local-glavred-')) return RULES.glavred;
+  if (id.startsWith('msc-local-glav-') || id.startsWith('msc-local-glavred-')) return RULES.glavred;
   if (id.startsWith('msc-local-taut-')) return RULES.tautology;
   if (id.startsWith('msc-local-long-')) return RULES.longSentence;
   if (id.startsWith('msc-local-p-dash-')) return RULES.typographyDash;
-  if (id.startsWith('msc-local-p-quote-')) return RULES.typographyQuotes;
+  if (id.startsWith('msc-local-p-quote-') || id.startsWith('msc-local-st-quotes-') || id.startsWith('msc-local-typo-nestedq-')) {
+    return RULES.typographyQuotes;
+  }
+  if (id.startsWith('msc-local-p2-pair-')) return RULES.pairedConj;
+  if (id.startsWith('msc-local-p2-junc-') || id.startsWith('msc-local-p2-eslito-')) return RULES.conjJunction;
+  if (id.startsWith('msc-local-p2-chem-') || id.startsWith('msc-local-p2-slovno-') || id.startsWith('msc-local-p2-takkak-')) {
+    return RULES.comparisonChem;
+  }
+  if (id.startsWith('msc-local-p2-voc') || id.startsWith('msc-local-p2-interj-')) return RULES.vocative;
+  if (id.startsWith('msc-local-p2-gerund-')) return RULES.gerund;
+  if (id.startsWith('msc-local-morph-ne-')) return RULES.neSeparate;
+  if (id.startsWith('msc-local-morph-po-') || id.startsWith('msc-local-morph-pol-') || id.startsWith('msc-local-morph-to-')) {
+    return RULES.hyphens;
+  }
+  if (id.startsWith('msc-local-edit-genchain-')) return RULES.genitiveChain;
+  if (id.startsWith('msc-local-edit-euph-')) return RULES.euphony;
+  if (id.startsWith('msc-local-edit-vy-')) return RULES.consistencyVy;
 
   // Match by explanation text (covers curated phrases AND LLM issues!)
   const exp = issue.explanation.toLowerCase();

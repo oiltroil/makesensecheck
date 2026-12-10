@@ -246,16 +246,6 @@ const GLAVRED_RULES: GlavredRule[] = [
     explanation: 'Грамматическая ошибка (двойная сравнительная степень): либо «подробнее», либо «более подробно».',
   },
   {
-    pattern: 'более лучше',
-    replacements: ['лучше'],
-    explanation: 'Двойная сравнительная степень: правильно просто «лучше».',
-  },
-  {
-    pattern: 'более быстрее',
-    replacements: ['быстрее', 'более быстро'],
-    explanation: 'Двойная сравнительная степень: правильно «быстрее».',
-  },
-  {
     pattern: 'самый лучший',
     replacements: ['лучший'],
     explanation: 'Плеоназм: «лучший» уже означает высшую степень.',
@@ -416,11 +406,6 @@ const GLAVRED_RULES: GlavredRule[] = [
     explanation: 'Канцеляризм: в живом общении лучше просто «деньги».',
   },
   {
-    pattern: 'на постоянной основе',
-    replacements: ['постоянно', 'регулярно'],
-    explanation: 'Канцеляризм: проще «постоянно» или «регулярно».',
-  },
-  {
     pattern: 'приносим свои извинения',
     replacements: ['извините', 'простите'],
     explanation: 'Канцелярский штамп: «извините» или «простите» звучит искреннее.',
@@ -455,12 +440,24 @@ const COMPILED_RULES = GLAVRED_RULES.map((rule, idx) => ({
   ),
 }));
 
+function findQuotedRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const quoteRe = /«[^»\n]{1,220}»|"[^"\n]{1,220}"/g;
+  let m: RegExpExecArray | null;
+  while ((m = quoteRe.exec(text)) !== null) {
+    ranges.push([m.index, m.index + m[0].length]);
+  }
+  return ranges;
+}
+
 /**
  * Runs offline Glavred-style clarity & bureaucracy filter (0 ms, 0 API tokens).
+ * Protects quoted direct speech so client quotes are never flagged.
  */
 export function runGlavredCheck(text: string, mask: MaskMatcher): TextIssue[] {
   if (!text || text.length < 8) return [];
   const issues: TextIssue[] = [];
+  const quoteRanges = findQuotedRanges(text);
 
   for (const item of COMPILED_RULES) {
     item.regex.lastIndex = 0;
@@ -469,6 +466,7 @@ export function runGlavredCheck(text: string, mask: MaskMatcher): TextIssue[] {
       const start = m.index;
       const end = start + m[0].length;
       if (mask.isMasked(start, end)) continue;
+      if (quoteRanges.some(([qs, qe]) => start >= qs && end <= qe)) continue;
 
       const overlaps = issues.some((ex) => start < ex.endOffset && ex.startOffset < end);
       if (overlaps) continue;

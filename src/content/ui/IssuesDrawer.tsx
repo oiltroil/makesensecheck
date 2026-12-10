@@ -18,6 +18,8 @@ import {
   BookOpen,
   Volume2,
   Square,
+  Feather,
+  Type,
 } from 'lucide-react';
 import type {
   DetectedTone,
@@ -29,8 +31,10 @@ import type {
   TextTone,
 } from '../../types';
 import { CATEGORY_META, TONE_LABELS } from '../../core/constants';
+import { detectHarshToneOffline } from '../../core/editorialRules';
 import { getRuleCardForIssue } from '../../core/ruleHandbook';
 import { computeTextStatistics } from '../../core/textStats';
+import { applyRussianTypograf } from '../../core/typographyRules';
 import { BrandLogo } from '../../shared/BrandLogo';
 import { isRussianSpeechSupported, speakRussianText, stopRussianSpeech } from '../../shared/speech';
 
@@ -52,6 +56,8 @@ interface IssuesDrawerProps {
   onRecheck: () => void;
   onAnalyzeStructure: () => Promise<StructureAnalysisResult>;
   onHumanizeFullText: () => Promise<ParaphraseResult>;
+  onSoftenFullText?: () => Promise<ParaphraseResult>;
+  enableAutoDash?: boolean;
   onReplaceFullText: (newText: string, toastMessage: string) => void;
   onClose: () => void;
 }
@@ -74,11 +80,13 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   onRecheck,
   onAnalyzeStructure,
   onHumanizeFullText,
+  onSoftenFullText,
+  enableAutoDash = true,
   onReplaceFullText,
   onClose,
 }) => {
   const [filter, setFilter] = useState<IssueCategory | 'all'>('all');
-  const [wholeMode, setWholeMode] = useState<'none' | 'structure' | 'humanize'>('none');
+  const [wholeMode, setWholeMode] = useState<'none' | 'structure' | 'humanize' | 'soften'>('none');
   const [wholeLoading, setWholeLoading] = useState(false);
   const [wholeError, setWholeError] = useState<string | null>(null);
   const [structureResult, setStructureResult] = useState<StructureAnalysisResult | null>(null);
@@ -131,6 +139,32 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
     setHumanizeResult(res);
   };
 
+  const handleRunSoftenAll = async () => {
+    if (!onSoftenFullText) return;
+    setWholeMode('soften');
+    setWholeLoading(true);
+    setWholeError(null);
+    setHumanizeResult(null);
+    const res = await onSoftenFullText();
+    setWholeLoading(false);
+    if (res.error || !res.rewritten.trim()) {
+      setWholeError(res.error ?? 'Не удалось смягчить тон текста.');
+      return;
+    }
+    setHumanizeResult(res);
+  };
+
+  const handleRunTypograf = () => {
+    const formatted = applyRussianTypograf(fieldText, { enableAutoDash, addNbsp: true });
+    if (formatted !== fieldText) {
+      onReplaceFullText(formatted, 'Применена русская типографика (ёлочки, тире, неразрывные пробелы).');
+    }
+  };
+
+  const harshTone = useMemo(() => detectHarshToneOffline(fieldText), [fieldText]);
+  const showSoftenBanner =
+    Boolean(onSoftenFullText) && (detectedTone?.sentiment === 'caution' || harshTone.detected);
+
   const handleCopyWhole = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -176,7 +210,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
 
   // Position cleanly right above or below the badge with zero empty gap
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
-  const panelWidth = 420;
+  const panelWidth = Math.min(420, Math.max(260, viewportW - 20));
   const maxPanelHeight = Math.min(500, window.innerHeight - 72);
   const badgeTop = Math.max(6, Math.min(window.innerHeight - 44, fieldRect.top + 6));
   const right = Math.max(10, viewportW - fieldRect.right + 10);
@@ -300,10 +334,25 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         </div>
       </div>
 
-      {/* Optional tone mismatch tip */}
-      {detectedTone?.tip && (
-        <div className="border-b border-amber-200/70 bg-amber-50/90 px-[14px] py-[7px] text-[12.5px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-          Тон звучит как «{detectedTone.label}»: {detectedTone.tip}
+      {/* Optional tone mismatch / Anti-Toxic soften banner */}
+      {(detectedTone?.tip || showSoftenBanner) && (
+        <div className="flex items-center justify-between gap-[8px] border-b border-amber-200/70 bg-amber-50/90 px-[14px] py-[7px] text-[12.5px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="leading-[1.35]">
+            {detectedTone?.tip
+              ? `Тон «${detectedTone.label}»: ${detectedTone.tip}`
+              : harshTone.reason}
+          </span>
+          {showSoftenBanner && (
+            <button
+              type="button"
+              disabled={wholeLoading}
+              onClick={handleRunSoftenAll}
+              className="inline-flex shrink-0 items-center gap-[4px] rounded-[8px] bg-amber-600 px-[9px] py-[4px] text-[12px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              <Feather className="h-[12.5px] w-[12.5px]" />
+              Смягчить тон
+            </button>
+          )}
         </div>
       )}
 
@@ -324,36 +373,47 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         </div>
       )}
 
-      {/* Whole-text tools: Macro-structure & Full-text Humanizer */}
-      {stats.words >= 8 && (
-        <div className="flex items-center gap-[8px] border-b border-slate-200/70 bg-slate-50/70 px-[14px] py-[8px] dark:border-slate-800 dark:bg-slate-800/40">
-          <button
-            type="button"
-            disabled={wholeLoading}
-            onClick={handleRunStructure}
-            title="Проверить порядок мыслей, связность абзацев и пересобрать логику всего текста"
-            className={`inline-flex flex-1 items-center justify-center gap-[6px] rounded-[9px] border px-[10px] py-[6px] text-[12.5px] font-semibold transition-colors disabled:opacity-50 ${
-              wholeMode === 'structure'
-                ? 'border-blue-500 bg-blue-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500'
-            }`}
-          >
-            <ListTree className="h-[14px] w-[14px]" />
-            Структура текста
-          </button>
+      {/* Whole-text tools: Macro-structure, Full-text Humanizer & 0ms Typograf */}
+      {stats.words >= 4 && (
+        <div className="flex items-center gap-[6px] border-b border-slate-200/70 bg-slate-50/70 px-[14px] py-[8px] dark:border-slate-800 dark:bg-slate-800/40">
+          {stats.words >= 8 && (
+            <button
+              type="button"
+              disabled={wholeLoading}
+              onClick={handleRunStructure}
+              title="Проверить порядок мыслей, связность абзацев и пересобрать логику всего текста"
+              className={`inline-flex flex-1 items-center justify-center gap-[5px] rounded-[9px] border px-[8px] py-[6px] text-[12px] font-semibold transition-colors disabled:opacity-50 ${
+                wholeMode === 'structure'
+                  ? 'border-blue-500 bg-blue-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500'
+              }`}
+            >
+              <ListTree className="h-[13.5px] w-[13.5px]" />
+              Структура
+            </button>
+          )}
           <button
             type="button"
             disabled={wholeLoading}
             onClick={handleRunHumanizeAll}
             title="Убрать ИИ-шаблоны и канцелярит во всём тексте сразу (с отменой в 1 клик)"
-            className={`inline-flex flex-1 items-center justify-center gap-[6px] rounded-[9px] border px-[10px] py-[6px] text-[12.5px] font-semibold transition-colors disabled:opacity-50 ${
+            className={`inline-flex flex-1 items-center justify-center gap-[5px] rounded-[9px] border px-[8px] py-[6px] text-[12px] font-semibold transition-colors disabled:opacity-50 ${
               wholeMode === 'humanize'
                 ? 'border-violet-500 bg-violet-600 text-white'
                 : 'border-slate-200 bg-white text-slate-700 hover:border-violet-400 hover:text-violet-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-violet-500'
             }`}
           >
-            <Wand2 className="h-[14px] w-[14px]" />
-            Очеловечить всё
+            <Wand2 className="h-[13.5px] w-[13.5px]" />
+            Очеловечить
+          </button>
+          <button
+            type="button"
+            onClick={handleRunTypograf}
+            title="Русский Типограф (0 мс): кавычки-«ёлочки», тире, неразрывные пробелы и спецзнаки"
+            className="inline-flex items-center justify-center gap-[5px] rounded-[9px] border border-slate-200 bg-white px-[9px] py-[6px] text-[12px] font-semibold text-slate-700 transition-colors hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-emerald-400 dark:hover:text-emerald-300"
+          >
+            <Type className="h-[13.5px] w-[13.5px]" />
+            Типограф
           </button>
         </div>
       )}
@@ -380,6 +440,11 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                       {structureResult.flowScore}/10
                     </span>
                   )}
+                </>
+              ) : wholeMode === 'soften' ? (
+                <>
+                  <Feather className="h-[15px] w-[15px] text-amber-500" />
+                  Смягчённый тон (Анти-токсик)
                 </>
               ) : (
                 <>
@@ -475,7 +540,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             </div>
           )}
 
-          {wholeMode === 'humanize' && humanizeResult && !wholeLoading && (
+          {(wholeMode === 'humanize' || wholeMode === 'soften') && humanizeResult && !wholeLoading && (
             <div className="space-y-[8px]">
               {humanizeResult.notes && (
                 <p className="text-[12.5px] leading-[1.4] text-slate-600 dark:text-slate-300">

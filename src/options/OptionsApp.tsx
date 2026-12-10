@@ -118,6 +118,8 @@ export const OptionsApp: React.FC = () => {
   const [customModelsErr, setCustomModelsErr] = useState<string | null>(null);
 
   const [newWord, setNewWord] = useState('');
+  const [newStopWord, setNewStopWord] = useState('');
+  const [newStopReplacement, setNewStopReplacement] = useState('');
   const [newDomain, setNewDomain] = useState('');
   const [cacheCleared, setCacheCleared] = useState(false);
   const [importStatus, setImportStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -524,12 +526,13 @@ export const OptionsApp: React.FC = () => {
   const handleExportProfile = () => {
     const payload = {
       app: 'MakeSenseCheck',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       customDictionary: dictionary,
       disabledDomains,
       siteTones: settings.siteTones,
       customStyleGuide: settings.customStyleGuide ?? '',
+      teamStopWords: settings.teamStopWords ?? [],
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -558,6 +561,7 @@ export const OptionsApp: React.FC = () => {
         disabledDomains?: unknown;
         siteTones?: unknown;
         customStyleGuide?: unknown;
+        teamStopWords?: unknown;
       };
 
       const importedWords = Array.isArray(parsed.customDictionary)
@@ -600,6 +604,28 @@ export const OptionsApp: React.FC = () => {
       }
       if (typeof parsed.customStyleGuide === 'string') {
         nextSettings = { ...nextSettings, customStyleGuide: parsed.customStyleGuide.slice(0, 1200) };
+        settingsChanged = true;
+      }
+      if (Array.isArray(parsed.teamStopWords)) {
+        const importedStops = parsed.teamStopWords
+          .filter(
+            (item): item is { word: string; replacement?: string } =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as { word?: unknown }).word === 'string' &&
+              (item as { word: string }).word.trim().length >= 2
+          )
+          .map((item) => ({
+            word: item.word.trim().toLowerCase(),
+            replacement: typeof item.replacement === 'string' ? item.replacement.trim() : '',
+          }));
+        const existingMap = new Map(
+          (nextSettings.teamStopWords ?? []).map((x) => [x.word.toLowerCase(), x])
+        );
+        for (const st of importedStops) {
+          existingMap.set(st.word, st);
+        }
+        nextSettings = { ...nextSettings, teamStopWords: Array.from(existingMap.values()) };
         settingsChanged = true;
       }
       if (settingsChanged) {
@@ -2010,6 +2036,7 @@ export const OptionsApp: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-1">
                             {(
                               [
+                                { label: 'Yandex AI', url: 'https://ai.api.cloud.yandex.net/v1', model: 'gpt://<folder_id>/yandexgpt-lite' },
                                 { label: 'Klinch', url: 'https://klinch.cloud/v1', model: 'deepseek-v4-pro' },
                                 { label: 'VseGPT', url: 'https://api.vsegpt.ru/v1', model: 'openai/gpt-4.1-mini' },
                                 { label: 'ProxyAPI', url: 'https://api.proxyapi.ru/openrouter/v1', model: 'openai/gpt-4.1-mini' },
@@ -2491,6 +2518,69 @@ export const OptionsApp: React.FC = () => {
                     />
                   </label>
 
+                  {/* Offline Filler / Parasite words */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Слова-паразиты и маркеры неуверенности (офлайн, 0 мс)
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Подсвечивает «как бы», «в принципе», «на самом деле», «собственно говоря»,
+                        «по идее». Автоматически приглушается в дружеском тоне чатов.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableFillerWords ?? true}
+                      onChange={(e) =>
+                        persist({ ...settings, enableFillerWords: e.target.checked })
+                      }
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
+                  {/* Offline Euphony (в/во, с/со, к/ко) */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Благозвучие предлогов (в/во, с/со, к/ко) (офлайн, 0 мс)
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Ловит трудные стыки согласных вроде «в вторник» → «во вторник», «с мной» →
+                        «со мной», «к встрече» → «ко встрече».
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableEuphonyCheck ?? true}
+                      onChange={(e) =>
+                        persist({ ...settings, enableEuphonyCheck: e.target.checked })
+                      }
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
+                  {/* Offline Consistency (вы/Вы and ё/е) */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Единый стиль письма: «вы / Вы» и «ё / е» (офлайн, 0 мс)
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Замечает, если в одном письме смешаны «Вы» с заглавной и «вы» со строчной
+                        (или «ещё» рядом с «еще»), и предлагает выровнять стиль в 1 клик.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableConsistencyCheck ?? true}
+                      onChange={(e) =>
+                        persist({ ...settings, enableConsistencyCheck: e.target.checked })
+                      }
+                      className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
                   {/* Tautology sensitivity mode */}
                   <div className="rounded-xl border border-slate-200/80 p-3.5 dark:border-slate-800">
                     <div className="mb-2.5 pl-6">
@@ -2702,6 +2792,96 @@ export const OptionsApp: React.FC = () => {
                         onClick={() => handleRemoveWord(word)}
                         aria-label={`Удалить ${word}`}
                         className="text-slate-400 hover:text-red-500"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === 'dictionary' && (
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-3">
+                <h2 className="mb-1 text-base font-bold">Командные стоп-слова (глоссарий)</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Слова и фразы, которых ваша команда избегает в письмах (например: «ожидайте» →
+                  «скоро вернёмся с ответом»). Попадают в JSON-экспорт профиля для передачи коллегам.
+                </p>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const w = newStopWord.trim().toLowerCase();
+                  if (w.length < 2) return;
+                  const rep = newStopReplacement.trim();
+                  const existing = (settings.teamStopWords ?? []).filter(
+                    (it) => it.word.toLowerCase() !== w
+                  );
+                  void persist({
+                    ...settings,
+                    teamStopWords: [...existing, { word: w, replacement: rep }],
+                  });
+                  setNewStopWord('');
+                  setNewStopReplacement('');
+                }}
+                className="mb-4 flex flex-col gap-2 sm:flex-row"
+              >
+                <input
+                  type="text"
+                  value={newStopWord}
+                  onChange={(e) => setNewStopWord(e.target.value)}
+                  placeholder="Стоп-слово (напр. ожидайте)..."
+                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+                <input
+                  type="text"
+                  value={newStopReplacement}
+                  onChange={(e) => setNewStopReplacement(e.target.value)}
+                  placeholder="Замена (необязательно)..."
+                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-4 w-4" />
+                  Добавить
+                </button>
+              </form>
+
+              {(settings.teamStopWords ?? []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400 dark:border-slate-700">
+                  Стоп-слова команды пока не заданы.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {(settings.teamStopWords ?? []).map((item) => (
+                    <span
+                      key={item.word}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+                    >
+                      <span>{item.word}</span>
+                      {item.replacement && (
+                        <span className="text-emerald-700 dark:text-emerald-300">
+                          → {item.replacement}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persist({
+                            ...settings,
+                            teamStopWords: (settings.teamStopWords ?? []).filter(
+                              (x) => x.word !== item.word
+                            ),
+                          })
+                        }
+                        aria-label={`Удалить стоп-слово ${item.word}`}
+                        className="text-amber-600 hover:text-red-600 dark:text-amber-300"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
