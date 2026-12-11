@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/constants';
 import {
   containsSensitiveSecret,
+  isExtensionUiSender,
   isLocalOnlyProvider,
   redactErrorSecrets,
   validateProviderBaseUrl,
@@ -74,5 +75,46 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(manifest.host_permissions).not.toContain('https://*/*');
     expect(manifest.host_permissions).not.toContain('http://*/*');
     expect(manifest.web_accessible_resources).toBeUndefined();
+  });
+
+  it('разрешает служебные команды со страницы настроек options.html (вкладка с sender.tab) и popup.html, но блокирует сайты', () => {
+    const extId = 'abcdef123456';
+    const extOrigin = `chrome-extension://${extId}/`;
+
+    // options.html runs inside a Chrome tab (sender.tab IS present!)
+    expect(
+      isExtensionUiSender(
+        { id: extId, url: `${extOrigin}options.html` },
+        extId,
+        extOrigin
+      )
+    ).toBe(true);
+
+    // popup.html / sidePanel
+    expect(
+      isExtensionUiSender(
+        { id: extId, url: `${extOrigin}popup.html` },
+        extId,
+        extOrigin
+      )
+    ).toBe(true);
+
+    // Content script on an arbitrary web page or iframe MUST be blocked
+    expect(
+      isExtensionUiSender(
+        { id: extId, url: 'https://evil.example.com/page' },
+        extId,
+        extOrigin
+      )
+    ).toBe(false);
+
+    // Another extension ID MUST be blocked
+    expect(
+      isExtensionUiSender(
+        { id: 'other-ext-id', url: `${extOrigin}options.html` },
+        extId,
+        extOrigin
+      )
+    ).toBe(false);
   });
 });

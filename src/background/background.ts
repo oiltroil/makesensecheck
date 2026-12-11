@@ -43,6 +43,7 @@ import {
 import { MSC_STORAGE_KEYS } from '../core/constants';
 import {
   containsSensitiveSecret,
+  isExtensionUiSender,
   isLocalOnlyProvider,
 } from '../core/urlSafety';
 import { checkForExtensionUpdate, dismissUpdateVersion } from '../core/updateChecker';
@@ -771,11 +772,8 @@ async function handleAnalyzeStructure(
   }
 }
 
-function isExtensionUiSender(sender: chrome.runtime.MessageSender): boolean {
-  if (sender.id !== chrome.runtime.id) return false;
-  if (sender.tab) return false;
-  const extOrigin = chrome.runtime.getURL('');
-  return typeof sender.url === 'string' && sender.url.startsWith(extOrigin);
+function isOwnUiSender(sender: chrome.runtime.MessageSender): boolean {
+  return isExtensionUiSender(sender, chrome.runtime.id, chrome.runtime.getURL(''));
 }
 
 async function isSenderTabDisabled(sender: chrome.runtime.MessageSender): Promise<boolean> {
@@ -841,7 +839,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         return handleAnalyzeStructure(rawMsg.text, rawMsg.tone);
 
       case 'msc:test-provider': {
-        if (!isExtensionUiSender(sender)) {
+        if (!isOwnUiSender(sender)) {
           return { ok: false, provider: rawMsg.provider, latencyMs: 0, message: 'Доступно только со страницы настроек.' };
         }
         const settings = await getSettings();
@@ -849,15 +847,15 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
       }
 
       case 'msc:ollama-models':
-        if (!isExtensionUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
+        if (!isOwnUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
         return fetchOllamaModels(rawMsg.baseUrl);
 
       case 'msc:gemini-models':
-        if (!isExtensionUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
+        if (!isOwnUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
         return fetchGeminiModels(rawMsg.apiKey);
 
       case 'msc:openai-models':
-        if (!isExtensionUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
+        if (!isOwnUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
         return fetchOpenAiCompatModels(rawMsg.provider, rawMsg.baseUrl, rawMsg.apiKey);
 
       case 'msc:add-dictionary-word': {
@@ -866,7 +864,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
       }
 
       case 'msc:clear-cache':
-        if (!isExtensionUiSender(sender)) return { ok: false };
+        if (!isOwnUiSender(sender)) return { ok: false };
         sentenceLruCache.clear();
         synonymsLruCache.clear();
         toneLruCache.clear();
@@ -885,7 +883,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         return checkForExtensionUpdate(Boolean(rawMsg.force));
 
       case 'msc:dismiss-update':
-        if (!isExtensionUiSender(sender)) return { ok: false };
+        if (!isOwnUiSender(sender)) return { ok: false };
         await dismissUpdateVersion(rawMsg.version);
         return { ok: true };
 

@@ -14,6 +14,19 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
+ * Verifies that a Chrome runtime message originates from this extension's own UI pages
+ * (options.html inside a browser tab, popup.html, or side panel), never from web pages or iframes.
+ */
+export function isExtensionUiSender(
+  sender: { id?: string; url?: string },
+  extensionId: string,
+  extensionOrigin: string
+): boolean {
+  if (!extensionId || sender.id !== extensionId) return false;
+  return typeof sender.url === 'string' && sender.url.startsWith(extensionOrigin);
+}
+
+/**
  * Validates custom / local provider base URLs against protocol abuse,
  * credential-in-URL leaks, and unencrypted plaintext HTTP to remote hosts.
  */
