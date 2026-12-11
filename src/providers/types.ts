@@ -7,6 +7,7 @@ export type ProviderErrorCode =
   | 'MODEL_NOT_FOUND'
   | 'OLLAMA_OFFLINE'
   | 'OLLAMA_CORS'
+  | 'TIMEOUT'
   | 'NETWORK'
   | 'BAD_RESPONSE'
   | 'ABORTED'
@@ -44,6 +45,7 @@ export interface LlmJsonRequest {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export function isAbortError(err: unknown): boolean {

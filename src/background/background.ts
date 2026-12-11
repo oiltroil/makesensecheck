@@ -35,10 +35,16 @@ import { findTautologyGroups } from '../core/tautologyDetector';
 import {
   addWordToCustomDictionary,
   getCustomDictionary,
+  getDisabledDomains,
   getSettings,
+  isDomainInList,
   updateSettings,
 } from '../core/storage';
 import { MSC_STORAGE_KEYS } from '../core/constants';
+import {
+  containsSensitiveSecret,
+  isLocalOnlyProvider,
+} from '../core/urlSafety';
 import { checkForExtensionUpdate, dismissUpdateVersion } from '../core/updateChecker';
 import {
   parseCheckResponseJson,
@@ -317,6 +323,11 @@ async function handleDeepCheck(
       forms: g.allForms,
     }));
 
+    const isCloudProvider =
+      !isLocalOnlyProvider(settings.primaryProvider, settings) ||
+      (settings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(settings.fallbackProvider, settings));
+
     // Split text into sentences and check sentence LRU cache
     const sentences = splitIntoSentences(text);
     const cachedLlmIssues: TextIssue[] = [];
@@ -326,6 +337,10 @@ async function handleDeepCheck(
     for (const s of sentences) {
       // Very short non-Russian/numeric fragments don't need LLM tokens
       if (s.text.length < 3 || !/[А-Яа-яЁё]/.test(s.text)) {
+        continue;
+      }
+      // Security: never transmit raw private keys, API tokens, or payment card numbers to cloud LLMs
+      if (isCloudProvider && containsSensitiveSecret(s.text)) {
         continue;
       }
       const hasWholeTextTautology = tautologyTargetOffsets.some(
@@ -359,6 +374,8 @@ async function handleDeepCheck(
     let freshLlmIssues: TextIssue[] = [];
     let providerUsed: ProviderId | undefined;
     let fallbackNotice: FallbackNotice | undefined;
+    let partialError: string | undefined;
+    let partialErrorCode: CheckResult['errorCode'];
     const verifiedSentences: typeof sentences = sentences.filter(
       (s) =>
         s.text.length >= 3 &&
@@ -405,11 +422,17 @@ async function handleDeepCheck(
           const firstDirtyIdx = batch[0].index;
           const neighborParts: string[] = [];
           if (firstDirtyIdx > 0) {
-            neighborParts.push(sentences[firstDirtyIdx - 1].text);
+            const prevText = sentences[firstDirtyIdx - 1].text;
+            if (!isCloudProvider || !containsSensitiveSecret(prevText)) {
+              neighborParts.push(prevText);
+            }
           }
           const lastDirtyIdx = batch[batch.length - 1].index;
           if (lastDirtyIdx + 1 < sentences.length) {
-            neighborParts.push(sentences[lastDirtyIdx + 1].text);
+            const nextText = sentences[lastDirtyIdx + 1].text;
+            if (!isCloudProvider || !containsSensitiveSecret(nextText)) {
+              neighborParts.push(nextText);
+            }
           }
           if (neighborParts.length > 0) {
             surroundingContext = neighborParts.join(' ');
@@ -422,14 +445,38 @@ async function handleDeepCheck(
           tautologyHints
         );
 
-        const managed = await executeWithFallback(settings, {
-          systemPrompt,
-          userPrompt,
-          geminiSchema: GEMINI_CHECK_SCHEMA,
-          temperature: 0.12,
-          maxTokens: 2500,
-          signal: controller.signal,
-        });
+        let managed: Awaited<ReturnType<typeof executeWithFallback>>;
+        try {
+          managed = await executeWithFallback(
+            settings,
+            {
+              systemPrompt,
+              userPrompt,
+              geminiSchema: GEMINI_CHECK_SCHEMA,
+              temperature: 0.12,
+              maxTokens: 2500,
+              signal: controller.signal,
+            },
+            (rawText) => {
+              parseCheckResponseJson(rawText);
+            }
+          );
+        } catch (batchErr) {
+          if (controller.signal.aborted || isAbortError(batchErr)) {
+            throw batchErr;
+          }
+          // Preserve already-completed batches & cached sentences instead of discarding them!
+          if (freshLlmIssues.length > 0 || cachedLlmIssues.length > 0) {
+            const pErr = batchErr instanceof ProviderError ? batchErr : null;
+            partialError =
+              batchErr instanceof Error
+                ? batchErr.message
+                : 'Часть предложений не удалось проверить через ИИ.';
+            partialErrorCode = pErr?.code ?? 'UNKNOWN';
+            break;
+          }
+          throw batchErr;
+        }
 
         providerUsed = managed.providerUsed;
         if (managed.fallbackNotice) {
@@ -529,6 +576,7 @@ async function handleDeepCheck(
       cachedSentences: cachedCount,
       analyzedSentences: dirtySentences.length,
       durationMs: Math.round(performance.now() - startedAt),
+      ...(partialError ? { error: partialError, errorCode: partialErrorCode } : {}),
     };
   } catch (err) {
     if (controller.signal.aborted || isAbortError(err)) {
@@ -580,13 +628,19 @@ async function handleSynonyms(
 
   try {
     const settings = await getSettings();
-    const managed = await executeWithFallback(settings, {
-      systemPrompt: buildSynonymsSystemPrompt(),
-      userPrompt: buildSynonymsUserPrompt(cleanWord, sentenceContext),
-      geminiSchema: GEMINI_SYNONYMS_SCHEMA,
-      temperature: 0.35,
-      maxTokens: 512,
-    });
+    const managed = await executeWithFallback(
+      settings,
+      {
+        systemPrompt: buildSynonymsSystemPrompt(),
+        userPrompt: buildSynonymsUserPrompt(cleanWord, sentenceContext),
+        geminiSchema: GEMINI_SYNONYMS_SCHEMA,
+        temperature: 0.35,
+        maxTokens: 512,
+      },
+      (rawText) => {
+        parseSynonymsJson(rawText);
+      }
+    );
     const synonyms = parseSynonymsJson(managed.rawText).filter(
       (s) => s.word.toLowerCase() !== cleanWord.toLowerCase()
     );
@@ -615,13 +669,32 @@ async function handleParaphrase(
 ): Promise<ParaphraseResult> {
   try {
     const settings = await getSettings();
-    const managed = await executeWithFallback(settings, {
-      systemPrompt: buildParaphraseSystemPrompt(style, settings.customStyleGuide ?? ''),
-      userPrompt: buildParaphraseUserPrompt(text, fullContext),
-      geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
-      temperature: style === 'humanize' ? 0.3 : 0.35,
-      maxTokens: style === 'humanize' ? 2400 : 1400,
-    });
+    const isCloud =
+      !isLocalOnlyProvider(settings.primaryProvider, settings) ||
+      (settings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(settings.fallbackProvider, settings));
+    if (isCloud && (containsSensitiveSecret(text) || containsSensitiveSecret(fullContext ?? ''))) {
+      return {
+        original: text,
+        rewritten: '',
+        style,
+        error:
+          'Обнаружен приватный ключ, API-токен или номер банковской карты: текст не отправлен во внешний ИИ ради безопасности. Используйте локальную Ollama или уберите секретные данные.',
+      };
+    }
+    const managed = await executeWithFallback(
+      settings,
+      {
+        systemPrompt: buildParaphraseSystemPrompt(style, settings.customStyleGuide ?? ''),
+        userPrompt: buildParaphraseUserPrompt(text, fullContext),
+        geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
+        temperature: style === 'humanize' ? 0.3 : 0.35,
+        maxTokens: style === 'humanize' ? 2400 : 1400,
+      },
+      (rawText) => {
+        parseParaphraseJson(rawText);
+      }
+    );
     const parsed = parseParaphraseJson(managed.rawText);
     return {
       original: text,
@@ -647,14 +720,35 @@ async function handleAnalyzeStructure(
 ): Promise<StructureAnalysisResult> {
   try {
     const settings = await getSettings();
+    const isCloud =
+      !isLocalOnlyProvider(settings.primaryProvider, settings) ||
+      (settings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(settings.fallbackProvider, settings));
+    if (isCloud && containsSensitiveSecret(text)) {
+      return {
+        original: text,
+        flowScore: 0,
+        summary: '',
+        problems: [],
+        restructured: '',
+        error:
+          'Обнаружен приватный ключ, API-токен или номер банковской карты: текст не отправлен во внешний ИИ ради безопасности. Используйте локальную Ollama или уберите секретные данные.',
+      };
+    }
     const tone = toneOverride ?? settings.tone;
-    const managed = await executeWithFallback(settings, {
-      systemPrompt: buildStructureSystemPrompt(tone, settings.customStyleGuide ?? ''),
-      userPrompt: buildStructureUserPrompt(text),
-      geminiSchema: GEMINI_STRUCTURE_SCHEMA,
-      temperature: 0.22,
-      maxTokens: 3200,
-    });
+    const managed = await executeWithFallback(
+      settings,
+      {
+        systemPrompt: buildStructureSystemPrompt(tone, settings.customStyleGuide ?? ''),
+        userPrompt: buildStructureUserPrompt(text),
+        geminiSchema: GEMINI_STRUCTURE_SCHEMA,
+        temperature: 0.22,
+        maxTokens: 3200,
+      },
+      (rawText) => {
+        parseStructureJson(rawText);
+      }
+    );
     const parsed = parseStructureJson(managed.rawText);
     return {
       original: text,
@@ -677,16 +771,40 @@ async function handleAnalyzeStructure(
   }
 }
 
+function isExtensionUiSender(sender: chrome.runtime.MessageSender): boolean {
+  if (sender.id !== chrome.runtime.id) return false;
+  if (sender.tab) return false;
+  const extOrigin = chrome.runtime.getURL('');
+  return typeof sender.url === 'string' && sender.url.startsWith(extOrigin);
+}
+
+async function isSenderTabDisabled(sender: chrome.runtime.MessageSender): Promise<boolean> {
+  const tabUrl = sender.tab?.url;
+  if (!tabUrl) return false;
+  try {
+    const hostname = new URL(tabUrl).hostname;
+    const disabled = await getDisabledDomains();
+    return isDomainInList(hostname, disabled);
+  } catch {
+    return false;
+  }
+}
+
 // Chrome Runtime Message Router (all network & heavy dictionary work runs here)
 chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id) {
+    return false;
+  }
   const tabId = sender.tab?.id ?? 'popup';
 
   const run = async (): Promise<unknown> => {
     switch (rawMsg.type) {
       case 'msc:local-check':
+        if (await isSenderTabDisabled(sender)) return { issues: [], durationMs: 0 };
         return handleLocalCheck(rawMsg.text);
 
       case 'msc:deep-check':
+        if (await isSenderTabDisabled(sender)) return { issues: [], durationMs: 0 };
         return handleDeepCheck(
           `${tabId}:${rawMsg.fieldId}`,
           rawMsg.text,
@@ -705,26 +823,41 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
       }
 
       case 'msc:synonyms':
+        if (await isSenderTabDisabled(sender)) {
+          return { word: rawMsg.word, synonyms: [] };
+        }
         return handleSynonyms(rawMsg.word, rawMsg.sentenceContext);
 
       case 'msc:paraphrase':
+        if (await isSenderTabDisabled(sender)) {
+          return { original: rawMsg.text, rewritten: '', style: rawMsg.style };
+        }
         return handleParaphrase(rawMsg.text, rawMsg.style, rawMsg.fullContext);
 
       case 'msc:analyze-structure':
+        if (await isSenderTabDisabled(sender)) {
+          return { original: rawMsg.text, flowScore: 0, summary: '', problems: [], restructured: '' };
+        }
         return handleAnalyzeStructure(rawMsg.text, rawMsg.tone);
 
       case 'msc:test-provider': {
+        if (!isExtensionUiSender(sender)) {
+          return { ok: false, provider: rawMsg.provider, latencyMs: 0, message: 'Доступно только со страницы настроек.' };
+        }
         const settings = await getSettings();
         return testProviderConnection(rawMsg.provider, settings, rawMsg.overrideConfig);
       }
 
       case 'msc:ollama-models':
+        if (!isExtensionUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
         return fetchOllamaModels(rawMsg.baseUrl);
 
       case 'msc:gemini-models':
+        if (!isExtensionUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
         return fetchGeminiModels(rawMsg.apiKey);
 
       case 'msc:openai-models':
+        if (!isExtensionUiSender(sender)) return { ok: false, models: [], error: 'Доступ запрещён.' };
         return fetchOpenAiCompatModels(rawMsg.provider, rawMsg.baseUrl, rawMsg.apiKey);
 
       case 'msc:add-dictionary-word': {
@@ -733,6 +866,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
       }
 
       case 'msc:clear-cache':
+        if (!isExtensionUiSender(sender)) return { ok: false };
         sentenceLruCache.clear();
         synonymsLruCache.clear();
         toneLruCache.clear();
@@ -751,6 +885,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         return checkForExtensionUpdate(Boolean(rawMsg.force));
 
       case 'msc:dismiss-update':
+        if (!isExtensionUiSender(sender)) return { ok: false };
         await dismissUpdateVersion(rawMsg.version);
         return { ok: true };
 

@@ -471,6 +471,15 @@ export async function runLocalSpellcheck(
     }
   };
 
+  let loadedChecker: NSpellInstance | null = null;
+  const loadedCustomSet = new Set(options.customDictionary.map((w) => w.toLowerCase()));
+  if (options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
+    loadedChecker = await getRussianSpellchecker();
+  }
+  const isValidDictWord = loadedChecker
+    ? (w: string) => isCorrectRussianWord(loadedChecker!, w, loadedCustomSet)
+    : undefined;
+
   if (hasCyrillic) {
     pushUnique(
       runRussianPunctuationCheck(
@@ -485,24 +494,22 @@ export async function runLocalSpellcheck(
         enablePunctuation: options.enablePunctuation && options.enableLocalPunctuation,
         enableLogic: options.enableLogic,
         enableStyle: options.enableStyle,
+        isValidWord: isValidDictWord,
       })
     );
     pushUnique(
       runRussianMorphologyCheck(text, mask, {
         enableSpelling: options.enableSpelling,
+        isValidWord: isValidDictWord,
       })
     );
   }
   const grammarCovers = (start: number, end: number) =>
     issues.some((ex) => start < ex.endOffset && ex.startOffset < end);
 
-  let loadedChecker: NSpellInstance | null = null;
-  let loadedCustomSet = new Set(options.customDictionary.map((w) => w.toLowerCase()));
-
   // --- PART A: Offline Russian Spelling & Layout Fix (nspell + dictionary-ru) ---
-  if (options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
-    const checker = await getRussianSpellchecker();
-    loadedChecker = checker;
+  if (loadedChecker && options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
+    const checker = loadedChecker;
     const customSet = loadedCustomSet;
 
     // Typography hints that benefit from dictionary check (double Shift caps "ПРивет", symbols, ranges, nested quotes, ё-homographs)
@@ -613,9 +620,19 @@ export async function runLocalSpellcheck(
       prevWord = lower;
       prevEnd = end;
 
-      // Skip single letters, pure uppercase abbreviations (e.g. ООО, РФ, МГУ, СССР)
+      // Skip single letters, pure uppercase abbreviations (e.g. ООО, РФ, МГУ, СССР),
+      // and attached Russian gender/plural suffix parens like "Уважаемый(ая)", "документ(ы)"
       if (word.length <= 1) continue;
       if (word.length <= 5 && word === word.toUpperCase()) continue;
+      if (
+        word.length <= 3 &&
+        word === lower &&
+        text[start - 1] === '(' &&
+        text[end] === ')' &&
+        /[а-яё]/i.test(text[start - 2] ?? '')
+      ) {
+        continue;
+      }
 
       // Optional unambiguous yoification
       if (options.enableYoification && UNAMBIGUOUS_YO_MAP[lower]) {
@@ -845,18 +862,24 @@ export async function runLocalSpellcheck(
       }
 
       // B8. Missing space before opening parenthesis after a Russian word: "слово(детали)" -> "слово (детали)"
-      const missingSpaceBeforeParen = /([а-яё]{2,})\(([А-Яа-яЁё])/g;
+      // Skips Russian gender/plural inflection parens like "сотрудник(и)", "написал(а)", "уважаемый(ая)"
+      const missingSpaceBeforeParen = /([а-яё]{2,})\(([А-Яа-яЁё]+)/g;
       while ((m = missingSpaceBeforeParen.exec(text)) !== null) {
+        const innerPreview = m[2];
+        const afterInner = text[m.index + m[0].length] ?? '';
+        if (afterInner === ')' && innerPreview.length <= 3 && innerPreview === innerPreview.toLowerCase()) {
+          continue;
+        }
         const start = m.index;
-        const end = start + m[0].length;
+        const end = start + m[1].length + 2; // Keep highlight tight on "слово(д"
         if (isMasked(start, end) || overlapsPunct(start, end)) continue;
         punctRanges.push([start, end]);
         issues.push({
           id: `msc-local-p-paren-${start}`,
           category: 'punctuation',
-          originalFragment: m[0],
+          originalFragment: `${m[1]}(${innerPreview[0]}`,
           contextSnippet: getContextSnippet(text, start, end),
-          replacements: [`${m[1]} (${m[2]}`],
+          replacements: [`${m[1]} (${innerPreview[0]}`],
           explanation: 'Перед открывающей скобкой нужен пробел.',
           startOffset: start,
           endOffset: end,

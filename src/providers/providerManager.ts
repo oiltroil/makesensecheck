@@ -95,6 +95,59 @@ export async function callSingleProvider(
   }
 }
 
+function getDefaultTimeoutMs(provider: ProviderId): number {
+  return provider === 'ollama' || provider === 'custom' ? 45_000 : 25_000;
+}
+
+/**
+ * Wraps a provider call with a hard timeout while preserving parent AbortSignal cancellation.
+ * Distinguishes user-initiated cancel (ABORTED, non-retryable) from provider stall (TIMEOUT, retryable for fallback).
+ */
+async function callSingleProviderWithTimeout(
+  provider: ProviderId,
+  settings: MscSettings,
+  req: LlmJsonRequest
+): Promise<string> {
+  const timeoutMs = req.timeoutMs ?? getDefaultTimeoutMs(provider);
+  const ctrl = new AbortController();
+  let timedOut = false;
+
+  const onParentAbort = () => ctrl.abort();
+  if (req.signal) {
+    if (req.signal.aborted) {
+      throw new ProviderError({
+        provider,
+        code: 'ABORTED',
+        message: 'Запрос отменён.',
+        retryableForFallback: false,
+      });
+    }
+    req.signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+
+  try {
+    return await callSingleProvider(provider, settings, { ...req, signal: ctrl.signal });
+  } catch (err) {
+    if (timedOut && !req.signal?.aborted) {
+      throw new ProviderError({
+        provider,
+        code: 'TIMEOUT',
+        message: `${PROVIDER_META[provider].shortName} не ответил за ${Math.round(timeoutMs / 1000)} сек.`,
+        retryableForFallback: true,
+      });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    req.signal?.removeEventListener('abort', onParentAbort);
+  }
+}
+
 function summarizeFallbackReason(err: ProviderError): string {
   switch (err.code) {
     case 'RATE_LIMIT':
@@ -109,6 +162,8 @@ function summarizeFallbackReason(err: ProviderError): string {
       return 'CORS/403 в Ollama';
     case 'MODEL_NOT_FOUND':
       return 'модель не найдена';
+    case 'TIMEOUT':
+      return 'превышено время ожидания';
     case 'NETWORK':
       return 'нет подключения';
     default:
@@ -118,17 +173,38 @@ function summarizeFallbackReason(err: ProviderError): string {
 
 /**
  * Executes an LLM request using the primary provider with automatic fallback
- * when primary hits rate limits (429) or becomes unavailable.
+ * when primary hits rate limits (429), times out, returns invalid JSON, or becomes unavailable.
  */
 export async function executeWithFallback(
   settings: MscSettings,
-  req: LlmJsonRequest
+  req: LlmJsonRequest,
+  validateRaw?: (rawText: string) => void
 ): Promise<ManagedLlmResult> {
   const primary = settings.primaryProvider;
   const fallback = settings.fallbackProvider;
 
+  const invokeAndValidate = async (provider: ProviderId): Promise<string> => {
+    const rawText = await callSingleProviderWithTimeout(provider, settings, req);
+    if (validateRaw) {
+      try {
+        validateRaw(rawText);
+      } catch (parseErr) {
+        throw new ProviderError({
+          provider,
+          code: 'BAD_RESPONSE',
+          message:
+            parseErr instanceof Error
+              ? parseErr.message
+              : `${PROVIDER_META[provider].shortName} вернул некорректный JSON.`,
+          retryableForFallback: true,
+        });
+      }
+    }
+    return rawText;
+  };
+
   try {
-    const rawText = await callSingleProvider(primary, settings, req);
+    const rawText = await invokeAndValidate(primary);
     return {
       rawText,
       providerUsed: primary,
@@ -154,7 +230,7 @@ export async function executeWithFallback(
       fallback !== primary
     ) {
       try {
-        const rawText = await callSingleProvider(fallback, settings, req);
+        const rawText = await invokeAndValidate(fallback);
         return {
           rawText,
           providerUsed: fallback,
@@ -215,11 +291,12 @@ export async function testProviderConnection(
 
   const startedAt = performance.now();
   try {
-    const raw = await callSingleProvider(provider, merged, {
+    const raw = await callSingleProviderWithTimeout(provider, merged, {
       systemPrompt: 'Ответь строго JSON-объектом {"status":"ok","lang":"ru"}.',
       userPrompt: 'Проверка подключения MakeSenseCheck.',
       temperature: 0,
       maxTokens: 128,
+      timeoutMs: 15_000,
     });
     const latencyMs = Math.round(performance.now() - startedAt);
     return {

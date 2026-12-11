@@ -29,13 +29,41 @@ function isInseparableNeWord(wordLower: string): boolean {
   return INSEPARABLE_NE_STEMS.some((stem) => wordLower.startsWith(stem));
 }
 
-// Dative-case nouns/adjectives after "по этому ..." where "по этому" MUST stay separate
-const PO_ETOMU_DATIVE_RE =
-  /^\s+(?:вопросу|поводу|адресу|маршруту|договору|заказу|делу|сч[ёе]ту|случаю|принципу|пункту|проекту|направлению|номеру|телефону|ссылке|документу|правилу|регламенту|списку|графику|плану|этапу|товару|продукту|каналу|чату|письму|обращению|запросу|решению|условию|факту|критерию|стандарту|образцу|шаблону|пути|поводу|направлению|курсу|предмету|сценарию|варианту|формату|заданию|отч[ёе]ту|списку|[а-яё]{3,}(?:ому|ему|ову|еву|ию|нию|тию|ству|нию))(?![А-Яа-яЁё])/i;
+// Clear clause-starter words after "по этому" that prove it is the conjunction "поэтому"
+const POETOMU_CLAUSE_NEXT_RE =
+  /^\s+(?:я|мы|ты|вы|он|она|оно|они|все|всё|никто|ничего|здесь|тут|там|сейчас|сегодня|завтра|вчера|уже|ещ[ёе]|теперь|потом|тогда|сразу|лучше|хуже|проще|сложнее|важно|нужно|надо|стоит|можно|нельзя|пришлось|прид[ёе]тся|удалось|получилось|вышло|было|будет|будем|есть|нет|не|и|у|в|на|с|для|если|когда|чтобы|хотя|решили|сделали|перенесли|отменили|просим|советуем|рекомендуем|предлагаем|попробуйте|проверьте|напишите|сообщите|ждать|придётся|стоит|хочется|кажется|приходится)(?![А-Яа-яЁё])/i;
 
-// Nouns/pronouns after "по новому ..." where "по новому" MUST stay separate (not adverb "по-новому")
-const PO_DATIVE_NOUN_RE =
-  /^\s+(?:закону|договору|адресу|правилу|графику|плану|маршруту|проекту|стандарту|регламенту|курсу|тарифу|формату|сценарию|варианту|заказу|номеру|шаблону|принципу|методу|способу|пути|направлению|расписанию|документу|списку|прайсу|каталогу|сайту|делу|вопросу|мнению|опыту|совету|усмотрению|желанию|запросу|требованию|предложению|решению|поручению|расч[ёе]ту|прогнозу|подсч[ёе]ту|ощущению|впечатлению|самочувствию|[а-яё]{3,}(?:ому|ему|ию|нию|ству))(?![А-Яа-яЁё])/i;
+// Indeclinable neuter nouns that can follow "по этому / по новому" without -у/-ю ending
+const INDECLINABLE_NEUTER_RE =
+  /^\s+(?:фото|видео|метро|кино|кафе|меню|такси|бюро|шоссе|резюме|интервью|портфолио|радио|пианино|пальто|депо|табло)(?![А-Яа-яЁё])/i;
+
+// Clear verb/adverb continuations after "по новому / по старому" (even if ending in -у/-ю like "смотрю")
+const PO_NOVOMU_VERB_NEXT_RE =
+  /^\s+(?:смотрю|живу|пишу|вижу|работаю|делаю|думаю|считаю|понимаю|знаю|чувствую|выгляжу|звучу|выглядит|работает|звучит|читается|смотрится|воспринимается|решили|сделали|будет|стало|пошло|ид[ёе]т|жив[ёе]т|думает|видит|строят|считают|делают|работать|жить|смотреть|делать|думать|выглядеть)(?![А-Яа-яЁё])/i;
+
+// Real genitive nouns taking "пол-" hyphen before vowel / "л" (protects literal "пол" = floor/gender)
+const POL_HYPHEN_GENITIVE_NOUNS = new Set([
+  'арбуза', 'апельсина', 'ананаса', 'автобуса', 'аудитории', 'армии', 'аллеи', 'аптеки', 'апреля', 'августа',
+  'яблока', 'ящика', 'яйца', 'января',
+  'литра', 'лимона', 'ложки', 'листа', 'ленты', 'лета', 'луковицы', 'леса', 'линии',
+  'огурца', 'окна', 'острова', 'офиса', 'отдела', 'отпуска', 'оборота', 'обеда', 'осени', 'октября', 'озера', 'облака',
+  'улицы', 'урока', 'утра', 'упаковки', 'ужина', 'уха',
+  'экрана', 'этажа', 'эфира', 'эпохи',
+  'игры', 'июня', 'июля', 'истории', 'идеи',
+  'елки', 'ёлки', 'юбки', 'юга',
+]);
+
+// Verbs right before literal "пол" (floor / gender)
+const LITERAL_POL_PREV_RE =
+  /(?:укажите|выберите|изменить|помыть|мыть|протереть|покрасить|стелить|вымыть|подмести|чистый|грязный|мокрый|тёплый|теплый|мужской|женский)\s+$/i;
+
+// Subject/clause starters after ", а" that mean a new clause, NOT an antonym contrast for "не"
+const NE_CONTRAST_CLAUSE_START = new Set([
+  'я', 'мы', 'ты', 'вы', 'он', 'она', 'оно', 'они', 'это', 'там', 'тут', 'здесь', 'потом',
+  'сейчас', 'вдруг', 'рядом', 'уже', 'ещё', 'еще', 'даже', 'ведь', 'потому', 'поэтому',
+  'зато', 'просто', 'только', 'всё', 'все', 'так', 'вот', 'потом', 'затем', 'после',
+  'внутри', 'снаружи', 'вокруг', 'сверху', 'снизу', 'вкус', 'цена', 'вид', 'цвет', 'срок',
+]);
 
 interface SimpleMorphRule {
   pattern: string;
@@ -93,7 +121,7 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'когда либо', replacements: ['когда-либо'], category: 'spelling', explanation: 'Суффикс «-либо» пишется через дефис: «когда-либо».' },
   { pattern: 'поллитра', replacements: ['пол-литра'], category: 'spelling', explanation: 'Перед «л» часть «пол-» пишется через дефис: «пол-литра».' },
   { pattern: 'поллимона', replacements: ['пол-лимона'], category: 'spelling', explanation: 'Перед «л» часть «пол-» пишется через дефис: «пол-лимона».' },
-  { pattern: 'полярбуза', replacements: ['пол-арбуза'], category: 'spelling', explanation: 'Перед гласной часть «пол-» пишется через дефис: «пол-арбуза».' },
+  { pattern: 'поларбуза', replacements: ['пол-арбуза'], category: 'spelling', explanation: 'Перед гласной часть «пол-» пишется через дефис: «пол-арбуза».' },
 
   // Частые ошибки в корнях с чередованием
   { pattern: 'загарать', replacements: ['загорать'], category: 'spelling', explanation: 'Корень -гар-/-гор- без ударения пишется с «о»: «загорать».' },
@@ -136,9 +164,11 @@ const COMPILED_SIMPLE_MORPH = SIMPLE_MORPH_RULES.map((rule, idx) => ({
 }));
 
 // Contextual regexes
-const TAKZHE_KAK_RE = /(?<![А-Яа-яЁё])также(?=\s+как(?![А-Яа-яЁё]))/gi;
+const TAKZHE_KAK_RE = /(?<![А-Яа-яЁё])также(?=(?:,)?\s+как(?![А-Яа-яЁё]))/gi;
 const CHTO_BY_INF_RE =
   /(?<![А-Яа-яЁё])что\s+бы(?=\s+(?:не\s+)?(?:успеть|получить|сделать|понять|проверить|узнать|найти|посмотреть|купить|отправить|решить|исправить|улучшить|помочь|попасть|избежать|сохранить|закрыть|открыть|начать|закончить|подготовить|убедиться|разобраться|выяснить|уточнить|обсудить|договориться)(?![А-Яа-яЁё]))/gi;
+const CHTO_BY_QUESTION_PREV_RE =
+  /(?:знаю|знает|знаем|знал[аои]?|понять|решить|выбрать|думаю|думает|думаем|подумай|подумать|ищу|ищет|ищем|подскажите|посоветуйте|спросил[аои]?|узнать|гадаю|интересно)\s*,?\s*$/i;
 const ZA_TO_ADV_RE =
   /(?<=,\s*)за\s+то(?=\s+(?:быстро|дёшево|дешево|удобно|качественно|надёжно|надежно|понятно|просто|точно|честно|бесплатно|выгодно|красиво|вкусно|тепло|весело|спокойно|работает|помогает|экономит|успеем|успели|получилось|вышло|стало|будет|мы|я|он|она|они)(?![А-Яа-яЁё]))/gi;
 const PO_ETOMU_RE = /(?<![А-Яа-яЁё])по\s+этому(?![А-Яа-яЁё])/gi;
@@ -153,11 +183,11 @@ const NE_INTENSIFIER_RE =
   /(?<![А-Яа-яЁё])(далеко|вовсе|отнюдь|ничуть|нисколько)\s+не([а-яё]{4,})(?![А-Яа-яЁё])/gi;
 // "не(дорогой), а дешёвый" -> separate "не"
 const NE_CONTRAST_A_RE =
-  /(?<![А-Яа-яЁё])не([а-яё]{4,})(?=,\s+а\s+[а-яё]{2,})/gi;
+  /(?<![А-Яа-яЁё])не([а-яё]{4,})(?=,\s+а\s+([а-яё]{2,}))/gi;
 
-// Extended -тся/-ться: after "чтобы / важно / сложно / трудно / легко / приятно / полезно / невозможно / достаточно"
+// Extended -тся/-ться: ONLY unambiguous modal predicates (never adverbs like "легко открывается" or "приятно смотрится"!)
 const EXT_INF_TSYA_RE =
-  /(?<![А-Яа-яЁё])(чтобы|важно|сложно|трудно|легко|приятно|полезно|опасно|интересно|невозможно|достаточно|необходимо|желательно|бесполезно)(\s+(?:не\s+)?)([а-яё]{3,}(?:и|а|я|е|у|о))тся(?![А-Яа-яЁё])/gi;
+  /(?<![А-Яа-яЁё])(чтобы|невозможно|необходимо|желательно|бесполезно)(\s+(?:не\s+)?)([а-яё]{3,}(?:и|а|я|е|у|о|ы))тся(?![А-Яа-яЁё])/gi;
 
 // Extended reverse -ться -> -тся after dative pronoun or "это/всё" ("мне кажеться" -> "кажется", "всё получиться" -> "получится")
 const EXT_FINITE_TSYA_RE =
@@ -184,6 +214,7 @@ const PRE_PRI_RULES: Array<{ regex: RegExp; replacement: string; explanation: st
 
 export interface MorphologyOptions {
   enableSpelling: boolean;
+  isValidWord?: (word: string) => boolean;
 }
 
 /**
@@ -266,9 +297,16 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 3. "что бы + infinitive" -> "чтобы"
+  // 3. "что бы + infinitive" -> "чтобы" (guarded against questions & indirect questions!)
   CHTO_BY_INF_RE.lastIndex = 0;
   while ((m = CHTO_BY_INF_RE.exec(text)) !== null) {
+    const before = text.slice(Math.max(0, m.index - 25), m.index);
+    if (CHTO_BY_QUESTION_PREV_RE.test(before)) continue;
+    // Skip direct question starting with "Что бы ...?"
+    const isSentenceStart = m.index === 0 || /[.!?\n]\s*$/.test(before);
+    const restOfSentence = text.slice(m.index, text.indexOf('\n', m.index) === -1 ? text.length : text.indexOf('\n', m.index));
+    const endPunct = restOfSentence.match(/[.!?]/)?.[0];
+    if (isSentenceStart && endPunct === '?') continue;
     pushIssue(
       `msc-local-morph-chtoby-${m.index}`,
       'spelling',
@@ -294,13 +332,16 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 5. "по этому" (not followed by dative noun) -> "поэтому"
+  // 5. "по этому" -> "поэтому" ONLY when followed by a clause starter (never before any dative noun!)
   PO_ETOMU_RE.lastIndex = 0;
   while ((m = PO_ETOMU_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
-    if (PO_ETOMU_DATIVE_RE.test(after)) continue;
-    // Must be followed by a word/comma (avoid trailing incomplete phrase)
-    if (!/^\s*[,А-Яа-яЁё]/.test(after)) continue;
+    if (INDECLINABLE_NEUTER_RE.test(after)) continue;
+    const nextWord = after.match(/^\s+([а-яё]+)/i)?.[1]?.toLowerCase() ?? '';
+    if (!nextWord) continue;
+    // Dative singular nouns/adjectives end in -у/-ю/-ому/-ему: keep separate ("по этому мосту / парку / делу")
+    if (/(?:у|ю|ому|ему)$/.test(nextWord) && !POETOMU_CLAUSE_NEXT_RE.test(after)) continue;
+    if (!POETOMU_CLAUSE_NEXT_RE.test(after)) continue;
     pushIssue(
       `msc-local-morph-poetomu-${m.index}`,
       'spelling',
@@ -312,18 +353,29 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 6. "по новому / по моему" -> "по-новому / по-моему" (guarded against dative nouns!)
+  // 6. "по новому / по моему" -> "по-новому / по-моему" (guarded against ANY dative noun!)
   PO_NOVOMU_RE.lastIndex = 0;
   while ((m = PO_NOVOMU_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
-    if (PO_DATIVE_NOUN_RE.test(after)) continue;
-    // Require comma/period/end or verb-like context (for "по моему" specifically require punctuation or end to avoid "по моему [rare noun]")
+    if (INDECLINABLE_NEUTER_RE.test(after)) continue;
     const secondLower = m[1].toLowerCase();
+    const isEndOrPunct = /^\s*(?:[,.;:!?]|$|\n)/.test(after);
     if (
       (secondLower === 'моему' || secondLower === 'твоему' || secondLower === 'нашему' || secondLower === 'вашему') &&
-      !/^\s*(?:[,.;:!?]|$|\n)/.test(after)
+      !isEndOrPunct
     ) {
       continue;
+    }
+    if (!isEndOrPunct) {
+      const nextWord = after.match(/^\s+([а-яё]+)/i)?.[1]?.toLowerCase() ?? '';
+      // Skip dative nouns like "по новому мосту / парку / стилю / закону / адресу"
+      if (!nextWord || (/(?:у|ю|ому|ему)$/.test(nextWord) && !PO_NOVOMU_VERB_NEXT_RE.test(after))) {
+        continue;
+      }
+      // Require a clear verb/adverb/conjunction continuation rather than an unknown noun
+      if (!PO_NOVOMU_VERB_NEXT_RE.test(after) && !/^(?:и|а|но|или|в|на|с|к|по|для|что|как|уже|ещё|еще|теперь|сейчас|здесь|тут)$/.test(nextWord)) {
+        continue;
+      }
     }
     pushIssue(
       `msc-local-morph-po-${m.index}`,
@@ -336,17 +388,18 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 7. "пол + vowel / л / Capital" -> "пол-..."
+  // 7. "пол + vowel / л / Capital" -> "пол-..." (strictly genitive nouns & place names, never literal floor/gender!)
   POL_HYPHEN_RE.lastIndex = 0;
   while ((m = POL_HYPHEN_RE.exec(text)) !== null) {
     const word2 = m[1];
     const word2Lower = word2.toLowerCase();
-    // Skip literal "пол" (floor/gender): "пол идеально чистый", "пол липкий", "пол мужской"
-    if (
-      ['идеально', 'липкий', 'ламинат', 'отличный', 'очень', 'уже', 'или', 'если', 'либо', 'оказался', 'остался', 'отмыли', 'убрали'].includes(
-        word2Lower
-      )
-    ) {
+    const before = text.slice(Math.max(0, m.index - 20), m.index);
+    if (LITERAL_POL_PREV_RE.test(before)) continue;
+    const isCapitalProperGenitive =
+      word2[0] !== word2[0].toLowerCase() &&
+      /(?:ы|и|а|я)$/.test(word2Lower) &&
+      word2Lower.length >= 4;
+    if (!POL_HYPHEN_GENITIVE_NOUNS.has(word2Lower) && !isCapitalProperGenitive) {
       continue;
     }
     const fixed = matchInitialCase(m[0], `пол-${word2}`);
@@ -400,13 +453,16 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 10. "недорогой, а дешёвый" -> "не дорогой, а дешёвый"
+  // 10. "недорогой, а дешёвый" -> "не дорогой, а дешёвый" (guarded against new clauses after ", а"!)
   NE_CONTRAST_A_RE.lastIndex = 0;
   while ((m = NE_CONTRAST_A_RE.exec(text)) !== null) {
     const fullNeWord = m[0].toLowerCase();
+    const contrastWord = (m[2] ?? '').toLowerCase();
     if (isInseparableNeWord(fullNeWord)) continue;
-    // Only apply to adjectives/adverbs/participles ending in typical suffixes (avoid nouns like "недостаток, а преимущество")
-    if (!/(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|но|ко|го|ло|ро|то|во|ен|на|ны|ан|ян)$/.test(fullNeWord)) {
+    if (NE_CONTRAST_CLAUSE_START.has(contrastWord)) continue;
+    // Both sides must look like adjectives/adverbs/participles (avoids "Отель небольшой, а рядом море")
+    const adjAdvSuffix = /(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|но|ко|го|ло|ро|то|во|ен|на|ны|ан|ян)$/;
+    if (!adjAdvSuffix.test(fullNeWord) || !adjAdvSuffix.test(contrastWord)) {
       continue;
     }
     const fixed = matchInitialCase(m[0], `не ${m[1]}`);
@@ -421,12 +477,15 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 11. Extended -тся / -ться
+  // 11. Extended -тся / -ться (with strict morphological + dictionary guard)
   EXT_INF_TSYA_RE.lastIndex = 0;
   while ((m = EXT_INF_TSYA_RE.exec(text)) !== null) {
+    const stem = m[3].toLowerCase();
+    if (/[аяуеиоы]е$/.test(stem)) continue;
     const verbStart = m.index + m[1].length + m[2].length;
     const origVerb = `${m[3]}тся`;
     const fixedVerb = `${m[3]}ться`;
+    if (options.isValidWord && !options.isValidWord(fixedVerb.toLowerCase())) continue;
     pushIssue(
       `msc-local-gram-tsya-ext-${verbStart}`,
       'spelling',

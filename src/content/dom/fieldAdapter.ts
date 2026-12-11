@@ -40,7 +40,9 @@ const EXCLUDED_INPUTMODES = new Set(['numeric', 'decimal', 'tel', 'email', 'url'
 const EXCLUDED_AUTOCOMPLETE_RE =
   /password|one-time-code|username|email|tel|cc-|postal-code|bday|sex/i;
 const UTILITY_INPUT_HINT_RE =
-  /\b(search|query|filter|login|username|otp|pin|sms|promo|coupon|captcha|postcode|zip|phone|email)\b|поиск|логин|парол|промокод|капч|код\s+подтвержд/i;
+  /\b(search|query|filter|login|username|otp|pin|sms|promo|coupon|captcha|postcode|zip|phone|email|cvv|cvc|iban|snils|passport|token|secret|apikey|api_key|api-key)\b|поиск|логин|парол|промокод|капч|код\s+подтвержд|номер\s+карты|секретн/i;
+const SENSITIVE_TEXTAREA_HINT_RE =
+  /\b(password|passwd|secret|private[_-]?key|ssh[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token|jwt|cvv|cvc)\b|парол|приватн\w*\s+ключ|секретн\w*\s+ключ/i;
 const CODE_EDITOR_SELECTOR =
   '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor, .prism-editor, pre, code';
 
@@ -67,6 +69,12 @@ function isUtilityOrCodeField(el: Element): boolean {
       el.getAttribute('aria-label') || '',
     ].join(' ');
     if (hintText && UTILITY_INPUT_HINT_RE.test(hintText)) return true;
+  }
+
+  // For <textarea>, skip explicit secret / private-key / API-token inputs so keys never leave the page
+  if (el instanceof HTMLTextAreaElement) {
+    const taHint = [el.name, el.id, el.getAttribute('aria-label') || ''].join(' ');
+    if (taHint && SENSITIVE_TEXTAREA_HINT_RE.test(taHint)) return true;
   }
 
   return false;
@@ -183,8 +191,11 @@ export function walkContentEditableSegments(root: HTMLElement): {
         if (tag === 'SCRIPT' || tag === 'STYLE') {
           continue;
         }
-        // Skip non-editable inline mentions / pills / chips (Telegram, Slack, Notion, VK)
+        // Represent non-editable inline mentions / pills / chips (Telegram, Slack, Notion, VK)
+        // with U+FFFC (Object Replacement Character) as a non-text sentinel so adjacent spaces
+        // never collapse into false double-space issues and mentions are never accidentally deleted.
         if (htmlEl.getAttribute('contenteditable') === 'false') {
+          pushText(child, '\uFFFC', false);
           continue;
         }
         if (tag === 'BR') {
@@ -374,6 +385,53 @@ export function getFieldSelection(el: EditableElement): FieldSelectionInfo | nul
 }
 
 /**
+ * Verifies that [startOffset, endOffset] still points to expectedOriginal in currentText.
+ * If the user typed a few characters while the popover was open, safely relocates the nearest
+ * exact match within ±48 characters; returns null rather than corrupting an unrelated word.
+ */
+export function resolveSafeRange(
+  currentText: string,
+  startOffset: number,
+  endOffset: number,
+  expectedOriginal?: string
+): [number, number] | null {
+  if (startOffset < 0 || endOffset < startOffset) return null;
+  if (!expectedOriginal) {
+    return endOffset <= currentText.length ? [startOffset, endOffset] : null;
+  }
+  if (
+    endOffset <= currentText.length &&
+    currentText.slice(startOffset, endOffset) === expectedOriginal
+  ) {
+    return [startOffset, endOffset];
+  }
+
+  const windowStart = Math.max(0, startOffset - 48);
+  const windowEnd = Math.min(currentText.length, endOffset + 48);
+  const slice = currentText.slice(windowStart, windowEnd);
+
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  let pos = 0;
+  while (pos <= slice.length) {
+    const found = slice.indexOf(expectedOriginal, pos);
+    if (found === -1) break;
+    const absIdx = windowStart + found;
+    const dist = Math.abs(absIdx - startOffset);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = absIdx;
+    }
+    pos = found + 1;
+  }
+
+  if (bestIdx !== -1) {
+    return [bestIdx, bestIdx + expectedOriginal.length];
+  }
+  return null;
+}
+
+/**
  * Safely replaces text in <textarea>, <input>, or [contenteditable="true"]
  * while triggering native React/Vue/Angular events and preserving cursor position.
  */
@@ -395,24 +453,12 @@ export function replaceTextRange(
 
     el.focus();
 
-    // Dispatch beforeinput for modern frameworks
-    try {
-      el.dispatchEvent(
-        new InputEvent('beforeinput', {
-          bubbles: true,
-          cancelable: true,
-          inputType: 'insertReplacementText',
-          data: replacement,
-        })
-      );
-    } catch {
-      // Fallback if InputEvent constructor options are restricted
-    }
-
     const nextValue =
       prevValue.slice(0, startOffset) + replacement + prevValue.slice(endOffset);
+    if (nextValue === prevValue) return true;
 
     // Stage 1: Prefer native execCommand('insertText') on selected range to preserve browser Ctrl+Z Undo stack
+    // without emitting duplicate synthetic beforeinput events.
     let appliedNatively = false;
     try {
       el.setSelectionRange(startOffset, endOffset);
@@ -423,7 +469,19 @@ export function replaceTextRange(
     }
 
     if (!appliedNatively) {
-      // Stage 2: Native prototype setter fallback so React's value tracker detects the change
+      // Stage 2: Dispatch beforeinput + native prototype setter fallback so React's value tracker detects the change
+      try {
+        el.dispatchEvent(
+          new InputEvent('beforeinput', {
+            bubbles: true,
+            cancelable: true,
+            inputType: 'insertReplacementText',
+            data: replacement,
+          })
+        );
+      } catch {
+        // Fallback if InputEvent constructor options are restricted
+      }
       const proto =
         el instanceof HTMLTextAreaElement
           ? HTMLTextAreaElement.prototype
@@ -469,10 +527,17 @@ export function replaceTextRange(
   }
 
   // ContentEditable replacement (hardened for Lexical, Slate, ProseMirror, Draft.js, Gmail, Telegram Web)
+  const beforeText = getFieldText(el);
+  if (startOffset < 0 || endOffset > beforeText.length || endOffset < startOffset) {
+    return false;
+  }
+  // Never wipe out non-editable inline mention chips / attachments (\uFFFC)
+  if (beforeText.slice(startOffset, endOffset).includes('\uFFFC')) {
+    return false;
+  }
   const range = createContentEditableRange(el, startOffset, endOffset);
   if (!range) return false;
 
-  const beforeText = getFieldText(el);
   const expectedText =
     beforeText.slice(0, startOffset) + replacement + beforeText.slice(endOffset);
   if (beforeText === expectedText) return true;
@@ -609,6 +674,29 @@ export function restoreFieldTextSnapshot(
     done = document.execCommand('insertText', false, previousText);
   } catch {
     done = false;
+  }
+
+  // Intermediate ClipboardEvent('paste') fallback for Slate / Lexical / Notion / Discord
+  if (!done || getFieldText(el) !== previousText) {
+    if (sel) {
+      const retryFull = document.createRange();
+      retryFull.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(retryFull);
+    }
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', previousText);
+      const pasteEv = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      el.dispatchEvent(pasteEv);
+      done = getFieldText(el) === previousText;
+    } catch {
+      done = false;
+    }
   }
 
   if (!done || getFieldText(el) !== previousText) {

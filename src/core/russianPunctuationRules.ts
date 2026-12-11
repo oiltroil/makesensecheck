@@ -75,10 +75,35 @@ const INTERJECTION_START_RE =
 
 // Careful sentence-start perfective adverbial participle phrase ("Проверив заказ мы отправили...")
 const GERUND_START_RE =
-  /(?:^|(?<=[.!?\n]\s*))((?:Проверив|Открыв|Получив|Увидев|Прочитав|Завершив|Вернувшись|Разобравшись|Убедившись|Уточнив|Подготовив|Закончив|Посмотрев|Отправив|Изучив|Обсудив|Сравнив|Оценив|Проанализировав|Учитывая|Принимая|Опираясь)(?:\s+[а-яё0-9-]{2,}){1,5})\s+(я|мы|ты|вы|он|она|оно|они)(?![А-Яа-яЁё])/g;
+  /(?:^|(?<=[.!?\n]\s*))((?:Проверив|Открыв|Получив|Увидев|Прочитав|Завершив|Вернувшись|Разобравшись|Убедившись|Уточнив|Подготовив|Закончив|Посмотрев|Отправив|Изучив|Обсудив|Сравнив|Оценив|Проанализировав|Учитывая|Принимая|Опираясь)(?:\s+[а-яё0-9-]+){1,5})\s+(я|мы|ты|вы|он|она|оно|они)(?![А-Яа-яЁё])/g;
 
-// Generalizing marker "а именно" without comma/colon
-const A_IMENNO_RE = /(?<![А-Яа-яЁё,])([а-яё]{2,})\s+а\s+именно(?![А-Яа-яЁё:])/gi;
+const GERUND_TAIL_CONJ_STOP = new Set([
+  'что', 'чтобы', 'если', 'когда', 'где', 'куда', 'как', 'почему', 'зачем',
+  'поскольку', 'хотя', 'ли', 'либо', 'или', 'но', 'а', 'и',
+]);
+
+// Generalizing marker "а именно" without comma before it
+const A_IMENNO_RE = /(?<![А-Яа-яЁё,])([а-яё]{2,})\s+а\s+именно(:)?(?![А-Яа-яЁё])/gi;
+
+// Guard for demonstrative pronoun "то" inside "Если / Когда ... то [noun]"
+const DEMO_TO_NEXT_RE =
+  /^\s+(?:же|самое|время|место|письмо|слово|дело|решение|здание|окно|поле|море|фото|видео|утро|лето|сообщение|число|правило|условие|задание|направление|предложение|объявление|уведомление|обстоятельство|событие|качество|количество)(?![А-Яа-яЁё])/i;
+const DEMO_TO_PREV_STOP = new Set([
+  'в', 'на', 'про', 'за', 'по', 'о', 'об', 'от', 'до', 'из', 'под', 'над', 'через', 'при', 'для',
+  'увидел', 'увидела', 'увидели', 'выбрать', 'выбрал', 'выбрали', 'открыть', 'открыл', 'открыли',
+  'нашёл', 'нашел', 'нашла', 'нашли', 'взял', 'взяла', 'взяли', 'получил', 'получила', 'получили',
+  'отправил', 'удалил', 'прочитал', 'проверил', 'показал', 'вспомнил', 'забыл', 'понял', 'сделал',
+]);
+
+// Linking / perception verbs where "словно / будто" is part of predicate (NO comma!)
+const SLOVNO_PREDICATE_PREV = new Set([
+  'как', 'то', 'что', 'или', 'не', 'ни', 'это', 'вот', 'выглядит', 'выглядят', 'выглядел',
+  'выглядела', 'выглядели', 'звучит', 'звучат', 'звучал', 'звучала', 'кажется', 'казалось',
+  'казался', 'казалась', 'стал', 'стала', 'стало', 'стали', 'был', 'была', 'было', 'были',
+  'будет', 'будут', 'есть', 'оказался', 'оказалась', 'оказалось', 'оказались', 'ощущается',
+  'смотрится', 'чувствуется', 'весь', 'вся', 'всё', 'все', 'сам', 'сама', 'само', 'сами',
+  'просто', 'прямо', 'почти', 'точно', 'ровно', 'уже', 'теперь', 'сейчас', 'тут', 'там', 'здесь',
+]);
 
 /**
  * Advanced offline Russian punctuation analyzer (0 ms, 0 API tokens),
@@ -150,9 +175,13 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // 3. Missing comma before "то" in "Если ... то ..."
+  // 3. Missing comma before "то" in "Если ... то ..." (guarded against demonstrative "то")
   ESLI_TO_COMMA_RE.lastIndex = 0;
   while ((m = ESLI_TO_COMMA_RE.exec(text)) !== null) {
+    const afterTo = text.slice(m.index + m[0].length);
+    if (DEMO_TO_NEXT_RE.test(afterTo)) continue;
+    const prevWord = m[2].trim().split(/\s+/).pop()?.toLowerCase() ?? '';
+    if (DEMO_TO_PREV_STOP.has(prevWord)) continue;
     const fixed = `${m[1]}${m[2].trimEnd()}, то`;
     pushIssue(
       `msc-local-p2-eslito-${m.index}`,
@@ -180,11 +209,14 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // 5. Missing comma before "словно / будто"
+  // 5. Missing comma before "словно / будто" (skipping predicate comparisons like "Выглядит словно новый" / "Небо словно зеркало")
   SLOVNO_COMMA_RE.lastIndex = 0;
   while ((m = SLOVNO_COMMA_RE.exec(text)) !== null) {
     const prevLower = m[1].toLowerCase();
-    if (['как', 'то', 'что', 'или', 'не', 'ни', 'это', 'вот'].includes(prevLower)) continue;
+    if (SLOVNO_PREDICATE_PREV.has(prevLower)) continue;
+    // Skip sentence-initial subject + predicate ("Небо словно зеркало", "День будто сказка")
+    const before = text.slice(Math.max(0, m.index - 3), m.index);
+    if (m.index === 0 || /[.!?\n]\s*$/.test(before)) continue;
     pushIssue(
       `msc-local-p2-slovno-${m.index}`,
       m.index,
@@ -235,9 +267,10 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // 8. Sentence-start interjections
+  // 8. Sentence-start interjections (skip fixed "Ой ли", "Увы и ах")
   INTERJECTION_START_RE.lastIndex = 0;
   while ((m = INTERJECTION_START_RE.exec(text)) !== null) {
+    if (m[1].toLowerCase() === 'ой' && m[2].toLowerCase() === 'ли') continue;
     pushIssue(
       `msc-local-p2-interj-${m.index}`,
       m.index,
@@ -248,9 +281,11 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // 9. Careful sentence-start gerund phrase (деепричастный оборот)
+  // 9. Careful sentence-start gerund phrase (never split before subordinating conjunction like "Учитывая что мы...")
   GERUND_START_RE.lastIndex = 0;
   while ((m = GERUND_START_RE.exec(text)) !== null) {
+    const lastPhraseWord = m[1].trim().split(/\s+/).pop()?.toLowerCase() ?? '';
+    if (GERUND_TAIL_CONJ_STOP.has(lastPhraseWord)) continue;
     pushIssue(
       `msc-local-p2-gerund-${m.index}`,
       m.index,
@@ -264,13 +299,16 @@ export function runRussianPunctuationCheck(
   // 10. Generalizing marker "а именно"
   A_IMENNO_RE.lastIndex = 0;
   while ((m = A_IMENNO_RE.exec(text)) !== null) {
+    const hasColon = Boolean(m[2]);
     pushIssue(
       `msc-local-p2-aimenno-${m.index}`,
       m.index,
       m.index + m[0].length,
       m[0],
-      [`${m[1]}, а именно:`],
-      'Перед уточняющим союзом «а именно» ставится запятая, а после него перед перечислением ставится двоеточие.'
+      hasColon ? [`${m[1]}, а именно:`] : [`${m[1]}, а именно:`, `${m[1]}, а именно`],
+      hasColon
+        ? 'Перед уточняющим союзом «а именно» ставится запятая.'
+        : 'Перед уточняющим союзом «а именно» ставится запятая, а после него перед перечислением ставится двоеточие.'
     );
   }
 

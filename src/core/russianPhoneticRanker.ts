@@ -41,7 +41,7 @@ const COMMON_RU_PHONETIC_TYPOS: Record<string, string[]> = {
   наверна: ['наверное'],
   севодня: ['сегодня'],
   сиводня: ['сегодня'],
-  сегодняшний: ['сегодняшний'],
+  севодняшний: ['сегодняшний'],
   зафтра: ['завтра'],
   вчира: ['вчера'],
   челавек: ['человек'],
@@ -261,6 +261,22 @@ export function suggestRussianWord(
       (s) => !direct.some((d) => d.toLowerCase() === s.toLowerCase())
     );
     return [...direct, ...rest].slice(0, 3);
+  }
+
+  // Deterministic -тся <-> -ться rescue for non-dictionary words (e.g. "разобратся" -> "разобраться"
+  // instead of Hunspell's past-tense "разобрался", and "получаеться" -> "получается")
+  if (lower.length >= 6 && lower.endsWith('тся')) {
+    const infCand = `${lower.slice(0, -3)}ться`;
+    if (isValidWord(infCand)) {
+      const rest = rawHunspellSuggestions.filter((s) => s.toLowerCase() !== infCand);
+      return [infCand, ...rest].slice(0, 3);
+    }
+  } else if (lower.length >= 7 && lower.endsWith('ться')) {
+    const finCand = `${lower.slice(0, -4)}тся`;
+    if (isValidWord(finCand)) {
+      const rest = rawHunspellSuggestions.filter((s) => s.toLowerCase() !== finCand);
+      return [finCand, ...rest].slice(0, 3);
+    }
   }
 
   const candidates = new Set<string>();

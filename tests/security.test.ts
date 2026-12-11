@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../src/core/constants';
+import {
+  containsSensitiveSecret,
+  isLocalOnlyProvider,
+  redactErrorSecrets,
+  validateProviderBaseUrl,
+} from '../src/core/urlSafety';
+
+describe('Безопасность MakeSenseCheck (URL, секреты, разрешения и локальные модели)', () => {
+  it('валидирует URL провайдеров: разрешает HTTPS и loopback HTTP, блокирует открытый HTTP наружу и невалидные протоколы', () => {
+    expect(validateProviderBaseUrl('https://ai.api.cloud.yandex.net/v1').ok).toBe(true);
+    expect(validateProviderBaseUrl('http://localhost:11434').ok).toBe(true);
+    expect(validateProviderBaseUrl('http://127.0.0.1:1234/v1').ok).toBe(true);
+    expect(validateProviderBaseUrl('http://[::1]:11434').ok).toBe(true);
+
+    // Reject remote plaintext HTTP (prevents API key + user text interception)
+    expect(validateProviderBaseUrl('http://api.example.com/v1').ok).toBe(false);
+    // Reject non-http(s) schemes and embedded credentials
+    expect(validateProviderBaseUrl('file:///etc/passwd').ok).toBe(false);
+    expect(validateProviderBaseUrl('javascript:alert(1)').ok).toBe(false);
+    expect(validateProviderBaseUrl('https://user:secret@api.example.com/v1').ok).toBe(false);
+  });
+
+  it('корректно различает локальных и облачных провайдеров', () => {
+    expect(isLocalOnlyProvider('ollama', DEFAULT_SETTINGS)).toBe(true);
+    expect(isLocalOnlyProvider('pollinations', DEFAULT_SETTINGS)).toBe(false);
+    expect(isLocalOnlyProvider('zai', DEFAULT_SETTINGS)).toBe(false);
+    expect(isLocalOnlyProvider('custom', DEFAULT_SETTINGS)).toBe(true); // default custom is localhost:1234
+
+    const remoteCustom = structuredClone(DEFAULT_SETTINGS);
+    remoteCustom.providers.custom.baseUrl = 'https://ai.api.cloud.yandex.net/v1';
+    expect(isLocalOnlyProvider('custom', remoteCustom)).toBe(false);
+  });
+
+  it('маскирует API-ключи и Bearer/Api-Key токены в текстах ошибок', () => {
+    const leaky =
+      'HTTP 401: header Authorization: Bearer sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456 failed for Api-Key AQVNy_secret_key_99887766';
+    const scrubbed = redactErrorSecrets(leaky);
+    expect(scrubbed).not.toContain('sk-proj-AbCdEfGh');
+    expect(scrubbed).not.toContain('AQVNy_secret_key');
+    expect(scrubbed).toContain('[REDACTED]');
+  });
+
+  it('распознаёт приватные ключи, API-токены и номера карт (Luhn), но не блокирует обычные заказы и телефоны', () => {
+    expect(containsSensitiveSecret('-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA')).toBe(true);
+    expect(containsSensitiveSecret('Мой ключ: sk-proj-1234567890abcdefghij123456')).toBe(true);
+    expect(containsSensitiveSecret('Токен ghp_1234567890abcdefghijklmnopqrstuv')).toBe(true);
+    // Standard test Visa Luhn-valid number
+    expect(containsSensitiveSecret('Переведите на карту 4111 1111 1111 1111 пожалуйста')).toBe(true);
+
+    // Ordinary Russian text, order IDs, phone numbers, non-Luhn 16-digit tracking codes MUST pass
+    expect(containsSensitiveSecret('Заказ № 4829103456789012 доставлен вовремя, тел. +7 999 123-45-67.')).toBe(false);
+    expect(containsSensitiveSecret('Привет, проверь пожалуйста текст письма перед отправкой клиенту.')).toBe(false);
+  });
+
+  it('manifest.json соблюдает принцип минимальных привилегий', () => {
+    const manifest = JSON.parse(
+      readFileSync(resolve(__dirname, '../public/manifest.json'), 'utf8')
+    ) as {
+      manifest_version: number;
+      permissions: string[];
+      host_permissions: string[];
+      web_accessible_resources?: unknown;
+    };
+
+    expect(manifest.manifest_version).toBe(3);
+    expect(manifest.permissions).not.toContain('tabs');
+    expect(manifest.permissions).not.toContain('webRequest');
+    expect(manifest.permissions).not.toContain('cookies');
+    expect(manifest.host_permissions).not.toContain('<all_urls>');
+    expect(manifest.host_permissions).not.toContain('https://*/*');
+    expect(manifest.host_permissions).not.toContain('http://*/*');
+    expect(manifest.web_accessible_resources).toBeUndefined();
+  });
+});

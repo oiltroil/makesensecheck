@@ -285,9 +285,11 @@ export function applyRussianTypograf(
     // Common abbreviations ("г. Москва", "ул. Арбат", "т. е.", "т. д.")
     working = working.replace(/(?<![А-Яа-яЁё])(г|ул|д|кв|оф|стр|рис|табл|им|проф)\.[ \t]+([А-ЯЁ0-9])/g, `$1.${NBSP}$2`);
     working = working.replace(/(?<![А-Яа-яЁё])(т)\.[ \t]+([едп])\./gi, `$1.${NBSP}$2.`);
-    // Short 1-2 letter Russian prepositions & conjunctions (avoid hanging at line ends)
+    // Particles "же / ли / бы" bind to the PRECEDING word (never orphan at start of next line!)
+    working = working.replace(/[ \t]+(же|ли|бы)(?![А-Яа-яЁё])/gi, `${NBSP}$1`);
+    // Short 1-2 letter Russian prepositions & conjunctions (avoid hanging at line ends, supports consecutive "и в дом")
     working = working.replace(
-      /(?<![А-Яа-яЁё\u00A0])(в|во|на|по|из|от|до|за|к|ко|с|со|у|о|об|и|а|но|да|не|ни|же|ли|бы)[ \t]+(?=[А-Яа-яЁё0-9«(])/gi,
+      /(?<![А-Яа-яЁё])(в|во|на|по|из|от|до|за|к|ко|с|со|у|о|об|и|а|но|да|не|ни)[ \t]+(?=[А-Яа-яЁё0-9«(])/gi,
       `$1${NBSP}`
     );
   }

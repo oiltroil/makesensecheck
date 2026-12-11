@@ -1,4 +1,5 @@
 import type { GeminiConfig, OllamaModelsResult } from '../types';
+import { redactErrorSecrets } from '../core/urlSafety';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 export async function callGeminiJson(
@@ -105,18 +106,20 @@ export async function callGeminiJson(
         status: response.status,
         message:
           'Google Gemini недоступен из вашего региона (нужен VPN). Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.',
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
     if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After')?.trim();
+      const retryHint =
+        retryAfter && /^\d+$/.test(retryAfter) ? ` Повторите через ${retryAfter} сек.` : '';
       throw new ProviderError({
         provider: 'gemini',
         code: 'RATE_LIMIT',
         status: 429,
-        message:
-          'Превышен бесплатный лимит запросов Google Gemini (429). Подождите минуту или используйте экономный режим / резервный провайдер.',
-        details: errBody.slice(0, 300),
+        message: `Превышен бесплатный лимит запросов Google Gemini (429).${retryHint} Подождите минуту или используйте экономный режим / резервный провайдер.`,
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -127,7 +130,7 @@ export async function callGeminiJson(
         status: response.status,
         message:
           'Ошибка авторизации Google Gemini (401). Проверьте корректность API-ключа в Google AI Studio.',
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -137,7 +140,7 @@ export async function callGeminiJson(
         code: 'MODEL_NOT_FOUND',
         status: 404,
         message: `Модель Gemini «${model}» не найдена. Выберите актуальную модель Flash в настройках.`,
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -146,16 +149,29 @@ export async function callGeminiJson(
       code: 'BAD_RESPONSE',
       status: response.status,
       message: `Ошибка Google Gemini API (HTTP ${response.status}).`,
-      details: errBody.slice(0, 300),
+      details: redactErrorSecrets(errBody),
       retryableForFallback: true,
     });
   }
 
-  const data = (await response.json()) as {
+  const rawBody = await response.text().catch(() => '');
+  let data: {
     candidates?: Array<{
       content?: { parts?: Array<{ text?: string }> };
     }>;
   };
+  try {
+    data = JSON.parse(rawBody) as typeof data;
+  } catch {
+    throw new ProviderError({
+      provider: 'gemini',
+      code: 'BAD_RESPONSE',
+      status: response.status,
+      message: 'Google Gemini вернул некорректный ответ (не JSON). Проверьте VPN или настройки сети.',
+      details: redactErrorSecrets(rawBody),
+      retryableForFallback: true,
+    });
+  }
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) {
     throw new ProviderError({
@@ -177,12 +193,15 @@ export async function fetchGeminiModels(apiKeyInput: string): Promise<OllamaMode
       error: 'Сначала введите API-ключ Google AI Studio.',
     };
   }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   try {
     const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       method: 'GET',
       headers: {
         'x-goog-api-key': apiKey,
       },
+      signal: ctrl.signal,
     });
     if (!resp.ok) {
       const errText = await resp.text().catch(() => '');
@@ -231,5 +250,7 @@ export async function fetchGeminiModels(apiKeyInput: string): Promise<OllamaMode
       models: [],
       error: 'Не удалось связаться с Google Gemini API.',
     };
+  } finally {
+    clearTimeout(timer);
   }
 }

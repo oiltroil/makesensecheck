@@ -35,6 +35,7 @@ import {
   isTextInputElement,
   replaceTextRange,
   resolveEditableTarget,
+  resolveSafeRange,
   restoreFieldTextSnapshot,
 } from '../dom/fieldAdapter';
 import {
@@ -58,9 +59,16 @@ import {
 import { Toast, type ToastItem } from './Toast';
 import { UnderlineOverlay } from './UnderlineOverlay';
 
+interface UndoOp {
+  start: number;
+  originalFragment: string;
+  replacement: string;
+}
+
 interface UndoSnapshot {
   text: string;
   cursor?: number;
+  ops?: UndoOp[];
 }
 
 function isContextInvalidatedError(err: unknown): boolean {
@@ -583,10 +591,11 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     [runDeepCheck, runLocalCheck]
   );
 
-  const pushUndoSnapshot = useCallback((el: EditableElement) => {
+  const pushUndoSnapshot = useCallback((el: EditableElement, ops?: UndoOp[]) => {
     const snap: UndoSnapshot = {
       text: getFieldText(el),
       cursor: isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined,
+      ops,
     };
     const existing = undoStackByFieldRef.current.get(el) ?? [];
     const next = [...existing.slice(-4), snap];
@@ -627,7 +636,29 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setCanUndo(remaining.length > 0);
 
     markExtensionEdit(el);
-    const restored = restoreFieldTextSnapshot(el, snap.text, snap.cursor);
+    // Prefer granular reverse-ops restore first so rich formatting (<b>, <a>, <p>, @mentions)
+    // in contenteditable editors is 100% preserved on 1-click Undo!
+    let restored = false;
+    if (snap.ops && snap.ops.length > 0 && !isTextInputElement(el)) {
+      let allReversed = true;
+      for (let i = snap.ops.length - 1; i >= 0; i--) {
+        const op = snap.ops[i];
+        const safe = resolveSafeRange(
+          getFieldText(el),
+          op.start,
+          op.start + op.replacement.length,
+          op.replacement
+        );
+        if (!safe || !replaceTextRange(el, safe[0], safe[1], op.originalFragment)) {
+          allReversed = false;
+          break;
+        }
+      }
+      restored = allReversed && getFieldText(el) === snap.text;
+    }
+    if (!restored) {
+      restored = restoreFieldTextSnapshot(el, snap.text, snap.cursor);
+    }
     if (restored) {
       setActivePopover(null);
       scheduleGeometryRefresh();
@@ -662,12 +693,27 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       const el = activeFieldRef.current;
       if (!el) return;
 
-      pushUndoSnapshot(el);
+      const currentText = getFieldText(el);
+      const safeRange = resolveSafeRange(
+        currentText,
+        issue.startOffset,
+        issue.endOffset,
+        issue.originalFragment
+      );
+      if (!safeRange) {
+        setActivePopover(null);
+        runLocalCheck(el, false);
+        return;
+      }
+      const [safeStart, safeEnd] = safeRange;
+      const origSlice = currentText.slice(safeStart, safeEnd);
+
+      pushUndoSnapshot(el, [{ start: safeStart, originalFragment: origSlice, replacement }]);
       markExtensionEdit(el);
-      const applied = replaceTextRange(el, issue.startOffset, issue.endOffset, replacement);
+      const applied = replaceTextRange(el, safeStart, safeEnd, replacement);
       if (!applied) return;
 
-      const delta = replacement.length - (issue.endOffset - issue.startOffset);
+      const delta = replacement.length - (safeEnd - safeStart);
       const remainingCount = issuesRef.current.filter((i) => i.id !== issue.id).length;
       void recordWeeklyFixes([issue.category], remainingCount === 0).catch(() => {});
       setActivePopover(null);
@@ -675,7 +721,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         prev
           .filter((i) => i.id !== issue.id)
           .map((i) =>
-            i.startOffset >= issue.endOffset
+            i.startOffset >= safeEnd
               ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
               : i
           )
@@ -719,26 +765,40 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
 
       if (nonOverlapping.length === 0) return;
 
-      pushUndoSnapshot(el);
+      const snapBeforeText = getFieldText(el);
+      const snapCursor = isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined;
       markExtensionEdit(el);
 
       let appliedCount = 0;
       const appliedEdits: Array<{ start: number; end: number; delta: number; id: string }> = [];
+      const undoOps: UndoOp[] = [];
       for (const iss of nonOverlapping) {
         const rep = iss.replacements[0];
-        const ok = replaceTextRange(el, iss.startOffset, iss.endOffset, rep);
+        const curText = getFieldText(el);
+        const safe = resolveSafeRange(curText, iss.startOffset, iss.endOffset, iss.originalFragment);
+        if (!safe) continue;
+        const [safeStart, safeEnd] = safe;
+        const origSlice = curText.slice(safeStart, safeEnd);
+        const ok = replaceTextRange(el, safeStart, safeEnd, rep);
         if (ok) {
           appliedCount++;
           appliedEdits.push({
-            start: iss.startOffset,
-            end: iss.endOffset,
-            delta: rep.length - (iss.endOffset - iss.startOffset),
+            start: safeStart,
+            end: safeEnd,
+            delta: rep.length - (safeEnd - safeStart),
             id: iss.id,
           });
+          undoOps.push({ start: safeStart, originalFragment: origSlice, replacement: rep });
         }
       }
 
       if (appliedCount > 0) {
+        const existingUndo = undoStackByFieldRef.current.get(el) ?? [];
+        undoStackByFieldRef.current.set(el, [
+          ...existingUndo.slice(-4),
+          { text: snapBeforeText, cursor: snapCursor, ops: undoOps },
+        ]);
+        setCanUndo(true);
         const appliedIds = new Set(appliedEdits.map((e) => e.id));
         const appliedCats = nonOverlapping
           .filter((i) => appliedIds.has(i.id))

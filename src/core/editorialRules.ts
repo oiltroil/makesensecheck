@@ -72,7 +72,7 @@ const FILLER_RULES = [
 // Euphony / phonetics: Russian prepositions в/во, с/со, к/ко before consonant clusters (100% deterministic!)
 const EUPHONY_RULES: Array<{ regex: RegExp; repl: (m: RegExpExecArray) => string; explanation: string }> = [
   {
-    regex: /(?<![А-Яа-яЁё])(в)\s+(вторник[а-яё]*|вход[а-яё]*|всех|вс[ёе]м|всей|всю|все|вс[ёе]|время|власт[а-яё]*|внимани[а-яё]*|внутренн[а-яё]*|вчерашн[а-яё]*|втор[а-яё]{2,})(?![А-Яа-яЁё])/gi,
+    regex: /(?<![А-Яа-яЁё])(в)\s+(вторник[а-яё]*|всех|вс[ёе]м|всей|всю|все|вс[ёе]|время|власт[иью]|внимание|внутренн[а-яё]*|вчерашн[а-яё]*|втор[а-яё]{2,})(?![А-Яа-яЁё])/gi,
     repl: (m) => `${matchInitialCase(m[1], 'во')} ${m[2]}`,
     explanation: 'Для благозвучия перед стечением согласных используется предлог «во».',
   },
@@ -82,15 +82,23 @@ const EUPHONY_RULES: Array<{ regex: RegExp; repl: (m: RegExpExecArray) => string
     explanation: 'Для благозвучия перед стечением согласных используется предлог «со».',
   },
   {
-    regex: /(?<![А-Яа-яЁё])(к)\s+(мне|встреч[а-яё]*|вторник[а-яё]*|вход[а-яё]*|вчерашн[а-яё]*|всем|всему|всей|всех)(?![А-Яа-яЁё])/gi,
+    regex: /(?<![А-Яа-яЁё])(к)\s+(мне|встреч[а-яё]*|вторник[а-яё]*|вчерашн[а-яё]*|всем|всему|всей|всех)(?![А-Яа-яЁё])/gi,
     repl: (m) => `${matchInitialCase(m[1], 'ко')} ${m[2]}`,
     explanation: 'Для благозвучия перед стечением согласных используется предлог «ко».',
   },
 ];
 
 // Passive reflexive verb + instrumental case agent ("задача выполняется сотрудником")
+// Restricted to bureaucratic passive verbs OR explicit human/org agents so active reflexive verbs
+// ("расплатился картой", "ошиблась номером", "поделились опытом", "закончилась успехом") never false-positive.
 const PASSIVE_AGENT_RE =
-  /(?<![А-Яа-яЁё])([а-яё]{4,}(?:ется|ются|ится|ятся|лся|лась|лось|лись))\s+([а-яё]{4,}(?:ом|ем|ём|ой|ей|ами|ями))(?![А-Яа-яЁё])/gi;
+  /(?<![А-Яа-яЁё])([а-яё]{4,}(?:ется|ются|ится|ятся|лся|лась|лось|лись))\s+([а-яё]{4,}(?:ом|ем|ём|ой|ей|ами|ями)|нами|вами|ими|мной)(?![А-Яа-яЁё])/gi;
+
+const PASSIVE_BUREAUCRATIC_VERB_RE =
+  /^(?:выполня|рассматрива|обрабатыва|проверя|утвержда|подписыва|согласовыва|осуществля|провод|производ|реализу|обеспечива|оформля|доставля|отправля|формиру|созда[её]|разрабатыва|поддержива|контролиру|регулиру|оплачива|возвраща|принима|предоставля|начисля|выда[её]|реша|рассыла|использу|применя|определя|устанавлива|учитыва)/;
+
+const PASSIVE_HUMAN_ORG_AGENT_RE =
+  /^(?:сотрудник|менеджер|специалист|оператор|клиент|пользовател|автор|директор|руководител|руководств|отдел|команд|компани|служб|поддержк|банк|систем|сервис|программ|курьер|подрядчик|исполнител|администратор|модератор|редактор|бухгалтери|юрист|разработчик|аналитик|коллег|партн[ёе]р|заказчик|поставщик|врач|учител|преподавател|комисси|организаци|администраци|нами|вами|ими|мной)/;
 
 const INSTRUMENTAL_NON_AGENT_STOP = new Set([
   'образом', 'случаем', 'временем', 'утром', 'вечером', 'днём', 'днем', 'ночью',
@@ -314,9 +322,16 @@ export function runEditorialCheck(
     while ((m = PASSIVE_AGENT_RE.exec(text)) !== null) {
       const agentLower = m[2].toLowerCase();
       if (INSTRUMENTAL_NON_AGENT_STOP.has(agentLower)) continue;
-      // Avoid natural reflexive verbs with objects ("занимается спортом", "интересуется дизайном", "гордится успехом")
       const verbLower = m[1].toLowerCase();
-      if (/^(?:занима|интересу|горди|любу|пользу|увлека|наслажда|восхища|обща|встреча|дели|меня|боит|стара)/.test(verbLower)) {
+      // Only flag bureaucratic passive verbs paired with an agent/instrument OR any passive verb with a human/org agent
+      const isBureaucraticVerb = PASSIVE_BUREAUCRATIC_VERB_RE.test(verbLower);
+      const isHumanOrgAgent = PASSIVE_HUMAN_ORG_AGENT_RE.test(agentLower);
+      if (!isBureaucraticVerb && !isHumanOrgAgent) continue;
+      if (
+        /^(?:занима|позанима|интересу|поинтересу|горди|любу|пользу|воспольз|увлека|наслажда|восхища|восхити|обща|пообща|встреча|дели|подели|меня|обменя|боит|стара|расплати|ошиб|закончи|пита|лечи|вдохнови|верну|добра|начина)/.test(
+          verbLower
+        )
+      ) {
         continue;
       }
       pushIssue(
@@ -402,8 +417,11 @@ export function runEditorialCheck(
       }
     }
 
-    // 7b. Mixed ё and е consistency (only if author ALREADY uses ё elsewhere in the text!)
-    if (/[ёЁ]/.test(text)) {
+    // 7b. Mixed ё and е consistency (only if author deliberately uses 2+ distinct ё-words elsewhere in the text!)
+    const distinctYoWords = new Set(
+      (text.match(/[А-Яа-яЁё]*[ёЁ][А-Яа-яЁё]*/g) ?? []).map((w) => w.toLowerCase())
+    );
+    if (distinctYoWords.size >= 2) {
       const wordRe = /[А-Яа-яЁё]{3,}/g;
       let wm: RegExpExecArray | null;
       let yoInconsistencyCount = 0;
@@ -416,12 +434,12 @@ export function runEditorialCheck(
           const fixed = matchInitialCase(w, yoTarget);
           pushIssue(
             `msc-local-edit-yoconsist-${wm.index}`,
-            'spelling',
+            'style',
             wm.index,
             wm.index + w.length,
             w,
             [fixed],
-            `В тексте уже используется буква «ё»: для единообразия лучше написать «${fixed}».`
+            `В тексте уже используется буква «ё»: для единообразия можно написать «${fixed}».`
           );
         }
       }

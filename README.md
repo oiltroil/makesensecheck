@@ -8,7 +8,7 @@
 
 Расширение для браузера (Manifest V3), которое проверяет русский текст прямо в полях ввода: в почте, мессенджерах и веб-редакторах.
 
-Скачать готовый архив `v2.0.0`, попробовать два живых примера и покликать все 5 настроений маскота можно на [странице проекта](https://oiltroil.github.io/makesensecheck/) или в [разделе релизов](https://github.com/oiltroil/makesensecheck/releases/latest).
+Скачать готовый архив `v2.0.1`, попробовать два живых примера и покликать все 5 настроений маскота можно на [странице проекта](https://oiltroil.github.io/makesensecheck/) или в [разделе релизов](https://github.com/oiltroil/makesensecheck/releases/latest).
 
 ## Как это выглядит
 
@@ -89,18 +89,18 @@
    ollama pull qwen2.5:7b
    ```
    Для машин с 8 ГБ ОЗУ подойдут `ollama pull qwen2.5:3b` или `ollama pull gemma3:4b`.
-3. Разрешите запросы из расширения Chrome (иначе вернётся `403 / CORS`):
+3. Разрешите запросы только из расширений Chrome (иначе вернётся `403 / CORS`, при этом сайты из интернета не получат доступ к Ollama):
    - Windows (PowerShell):
      ```powershell
-     [System.Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS", "*", "User")
+     [System.Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS", "chrome-extension://*", "User")
      ```
      Закройте Ollama в трее и запустите снова.
    - macOS:
      ```bash
-     launchctl setenv OLLAMA_ORIGINS "*"
+     launchctl setenv OLLAMA_ORIGINS "chrome-extension://*"
      ```
      Перезапустите Ollama.
-   - Linux (systemd): добавьте `Environment="OLLAMA_ORIGINS=*"` в `ollama.service` и выполните `sudo systemctl daemon-reload && sudo systemctl restart ollama`.
+   - Linux (systemd): добавьте `Environment="OLLAMA_ORIGINS=chrome-extension://*"` в `ollama.service` и выполните `sudo systemctl daemon-reload && sudo systemctl restart ollama`.
 4. Выберите Ollama в настройках (`http://localhost:11434`), загрузите список моделей и нажмите «Проверить подключение».
 
 ## Управление

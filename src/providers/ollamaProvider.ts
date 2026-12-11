@@ -1,4 +1,5 @@
 import type { OllamaConfig, OllamaModelsResult } from '../types';
+import { redactErrorSecrets, validateProviderBaseUrl } from '../core/urlSafety';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 function normalizeBaseUrl(url: string): string {
@@ -10,6 +11,15 @@ export async function callOllamaJson(
   req: LlmJsonRequest
 ): Promise<string> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const urlCheck = validateProviderBaseUrl(baseUrl);
+  if (!urlCheck.ok) {
+    throw new ProviderError({
+      provider: 'ollama',
+      code: 'NETWORK',
+      message: urlCheck.error ?? 'Некорректный адрес Ollama.',
+      retryableForFallback: true,
+    });
+  }
   const model = (config.model || 'qwen2.5:7b').trim();
   const endpoint = `${baseUrl}/api/chat`;
 
@@ -59,8 +69,8 @@ export async function callOllamaJson(
         code: 'OLLAMA_CORS',
         status: 403,
         message:
-          'Ollama отклонила запрос расширения (403 Forbidden / CORS). Задайте переменную окружения OLLAMA_ORIGINS="*" (или "chrome-extension://*") и перезапустите Ollama.',
-        details: errBody.slice(0, 300),
+          'Ollama отклонила запрос расширения (403 Forbidden / CORS). Задайте переменную окружения OLLAMA_ORIGINS="chrome-extension://*" и перезапустите Ollama.',
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -70,7 +80,7 @@ export async function callOllamaJson(
         code: 'MODEL_NOT_FOUND',
         status: 404,
         message: `Модель «${model}» не установлена в Ollama. Выполните в терминале: ollama pull ${model}`,
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -79,15 +89,28 @@ export async function callOllamaJson(
       code: 'BAD_RESPONSE',
       status: response.status,
       message: `Ошибка локальной Ollama (HTTP ${response.status}).`,
-      details: errBody.slice(0, 300),
+      details: redactErrorSecrets(errBody),
       retryableForFallback: true,
     });
   }
 
-  const data = (await response.json()) as {
+  const rawBody = await response.text().catch(() => '');
+  let data: {
     message?: { content?: string };
     response?: string;
   };
+  try {
+    data = JSON.parse(rawBody) as typeof data;
+  } catch {
+    throw new ProviderError({
+      provider: 'ollama',
+      code: 'BAD_RESPONSE',
+      status: response.status,
+      message: 'Локальная Ollama вернула некорректный ответ (не JSON).',
+      details: redactErrorSecrets(rawBody),
+      retryableForFallback: true,
+    });
+  }
   const content = data.message?.content ?? data.response;
   if (!content) {
     throw new ProviderError({
@@ -102,14 +125,24 @@ export async function callOllamaJson(
 
 export async function fetchOllamaModels(baseUrlInput: string): Promise<OllamaModelsResult> {
   const baseUrl = normalizeBaseUrl(baseUrlInput);
+  const urlCheck = validateProviderBaseUrl(baseUrl);
+  if (!urlCheck.ok) {
+    return {
+      ok: false,
+      models: [],
+      error: urlCheck.error ?? 'Некорректный адрес Ollama.',
+    };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   try {
-    const resp = await fetch(`${baseUrl}/api/tags`, { method: 'GET' });
+    const resp = await fetch(`${baseUrl}/api/tags`, { method: 'GET', signal: ctrl.signal });
     if (resp.status === 403) {
       return {
         ok: false,
         models: [],
         error:
-          'Ollama вернула 403 (CORS). Установите переменную окружения OLLAMA_ORIGINS="*" и перезапустите Ollama.',
+          'Ollama вернула 403 (CORS). Установите переменную окружения OLLAMA_ORIGINS="chrome-extension://*" и перезапустите Ollama.',
       };
     }
     if (!resp.ok) {
@@ -130,7 +163,9 @@ export async function fetchOllamaModels(baseUrlInput: string): Promise<OllamaMod
     return {
       ok: false,
       models: [],
-      error: `Не удалось подключиться к ${baseUrl}. Проверьте, запущена ли Ollama.`,
+      error: `Не удалось подключиться к ${baseUrl} (таймаут или сервер не запущен). Проверьте, запущена ли Ollama.`,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }

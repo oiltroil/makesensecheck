@@ -1,4 +1,5 @@
 import type { OllamaModelsResult, ProviderId } from '../types';
+import { redactErrorSecrets, validateProviderBaseUrl } from '../core/urlSafety';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 export interface OpenAiCompatConfig {
@@ -38,11 +39,12 @@ export async function callOpenAiCompatJson(
   const model = config.model.trim();
   const name = getProviderDisplayName(config.provider);
 
-  if (!baseUrl) {
+  const urlCheck = validateProviderBaseUrl(baseUrl);
+  if (!urlCheck.ok) {
     throw new ProviderError({
       provider: config.provider,
       code: 'NETWORK',
-      message: `Не указан URL для ${name}. Проверьте настройки провайдера.`,
+      message: urlCheck.error ?? `Некорректный URL для ${name}. Проверьте настройки провайдера.`,
       retryableForFallback: true,
     });
   }
@@ -143,12 +145,23 @@ export async function callOpenAiCompatJson(
     }
   }
 
-  // Z.ai free flash models occasionally return code 1305 (brief high load) -> single gentle retry
-  if (config.provider === 'zai' && response.status === 429 && !req.signal?.aborted) {
-    const preview = await response.clone().text().catch(() => '');
-    if (/1305/.test(preview)) {
+  // Single brief retry on transient gateway blips (502/503/504) or Z.ai 1305 high-load
+  const shouldTransientRetry =
+    !req.signal?.aborted &&
+    (response.status === 502 ||
+      response.status === 503 ||
+      response.status === 504 ||
+      (config.provider === 'zai' && response.status === 429));
+
+  if (shouldTransientRetry) {
+    let allowRetry = response.status !== 429;
+    if (response.status === 429) {
+      const preview = await response.clone().text().catch(() => '');
+      allowRetry = /1305/.test(preview);
+    }
+    if (allowRetry) {
       await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, 1200);
+        const t = setTimeout(resolve, response.status === 429 ? 1200 : 900);
         req.signal?.addEventListener(
           'abort',
           () => {
@@ -167,16 +180,21 @@ export async function callOpenAiCompatJson(
   if (!response.ok) {
     const errBody = await response.text().catch(() => '');
     if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After')?.trim();
+      const retryHint =
+        retryAfter && /^\d+$/.test(retryAfter)
+          ? ` Повторите через ${retryAfter} сек.`
+          : '';
       const rateMsg =
         config.provider === 'pollinations'
-          ? 'Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами. Подождите немного или подключите бесплатный Z.ai в настройках.'
-          : `Офлайн-проверка продолжает работать. Превышен бесплатный лимит ${name} (429): подождите немного или переключитесь на резервный провайдер.`;
+          ? `Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами.${retryHint} Подождите немного или подключите бесплатный Z.ai в настройках.`
+          : `Офлайн-проверка продолжает работать. Превышен бесплатный лимит ${name} (429).${retryHint} Подождите немного или переключитесь на резервный провайдер.`;
       throw new ProviderError({
         provider: config.provider,
         code: 'RATE_LIMIT',
         status: 429,
         message: rateMsg,
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -197,7 +215,7 @@ export async function callOpenAiCompatJson(
         code: 'AUTH_ERROR',
         status: response.status,
         message: authMsg,
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -213,7 +231,7 @@ export async function callOpenAiCompatJson(
         code: 'RATE_LIMIT',
         status: 402,
         message: limitMsg,
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -223,7 +241,7 @@ export async function callOpenAiCompatJson(
         code: 'MODEL_NOT_FOUND',
         status: 404,
         message: `Модель «${model}» не найдена в ${name}. Выберите другую модель в настройках.`,
-        details: errBody.slice(0, 300),
+        details: redactErrorSecrets(errBody),
         retryableForFallback: true,
       });
     }
@@ -232,7 +250,7 @@ export async function callOpenAiCompatJson(
       code: 'BAD_RESPONSE',
       status: response.status,
       message: `Ошибка ${name} (HTTP ${response.status}).`,
-      details: errBody.slice(0, 300),
+      details: redactErrorSecrets(errBody),
       retryableForFallback: true,
     });
   }
@@ -285,6 +303,13 @@ export async function fetchOpenAiCompatModels(
     return { ok: false, models: [], error: `Сначала введите API-ключ ${name}.` };
   }
 
+  if (provider === 'custom') {
+    const urlCheck = validateProviderBaseUrl(baseUrl);
+    if (!urlCheck.ok) {
+      return { ok: false, models: [], error: urlCheck.error ?? 'Некорректный URL сервера.' };
+    }
+  }
+
   const endpoint =
     provider === 'pollinations'
       ? 'https://text.pollinations.ai/models'
@@ -293,11 +318,16 @@ export async function fetchOpenAiCompatModels(
         : baseUrl.endsWith('/models')
           ? baseUrl
           : `${baseUrl}/models`;
+  const isYandexCloud = /api\.cloud\.yandex\.net/i.test(baseUrl);
   const headers: Record<string, string> = {};
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  if (apiKey) {
+    headers.Authorization = isYandexCloud ? `Api-Key ${apiKey}` : `Bearer ${apiKey}`;
+  }
 
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   try {
-    const resp = await fetch(endpoint, { method: 'GET', headers });
+    const resp = await fetch(endpoint, { method: 'GET', headers, signal: ctrl.signal });
     if (!resp.ok) {
       const geoHint =
         (provider === 'groq' || provider === 'openrouter') && resp.status === 403
@@ -370,5 +400,7 @@ export async function fetchOpenAiCompatModels(
       models: [],
       error: `Не удалось загрузить список моделей из ${name}. Проверьте подключение.`,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
