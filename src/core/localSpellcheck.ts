@@ -144,11 +144,12 @@ function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: 
     }
   }
 
-  // Handle Russian reflexive verbs in "-ся/-сь" whose non-reflexive base is in the dictionary
+  // Handle Russian reflexive verbs in "-ся/-сь" whose non-reflexive base is in the exact dictionary
   // (e.g., "засчитались" -> "засчитали", "начислился" -> "начислил")
   if (lower.length >= 6 && (lower.endsWith('ся') || lower.endsWith('сь'))) {
     const base = lower.slice(0, -2);
-    if (base.length >= 4 && checker.correct(base)) {
+    const checkBase = checker.correctExact ? checker.correctExact(base) : checker.correct(base);
+    if (base.length >= 4 && checkBase) {
       return true;
     }
   }
@@ -451,11 +452,14 @@ export async function runLocalSpellcheck(
 
       // Main fast dictionary check (skip if already covered by contextual grammar rule)
       if (!grammarCovers(start, end) && !isCorrectRussianWord(checker, word, customSet)) {
+        const isExactDictWord = (cand: string) =>
+          customSet.has(cand.toLowerCase()) ||
+          (checker.correctExact ? checker.correctExact(cand) : checker.correct(cand));
         const isCandValid = isCapitalized
           ? (cand: string) =>
-              isCorrectRussianWord(checker, cand, customSet) ||
-              isCorrectRussianWord(checker, cand[0].toUpperCase() + cand.slice(1), customSet)
-          : (cand: string) => isCorrectRussianWord(checker, cand, customSet);
+              isExactDictWord(cand) ||
+              isExactDictWord(cand[0].toUpperCase() + cand.slice(1))
+          : (cand: string) => isExactDictWord(cand);
         const capPrefix = isCapitalized ? 'U:' : 'L:';
         const cacheKey = customSet.size > 0 ? `${capPrefix}${lower}|c:${customSet.size}` : `${capPrefix}${lower}`;
         let rankedSuggestions = suggestionCache.get(cacheKey);

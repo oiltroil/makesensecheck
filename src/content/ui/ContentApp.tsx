@@ -1058,6 +1058,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       // Cleanly cancel pending timers & in-flight checks from the previous field (prevents race conditions)
       clearAllPendingTimers();
       clearCssHighlights();
+      suppressAutoCheckUntilRef.current = 0;
       if (activeFieldRef.current) {
         restoreSpellcheckAttribute(activeFieldRef.current);
         sendRuntimeMessage({

@@ -165,18 +165,25 @@ const COMPILED_SIMPLE_MORPH = SIMPLE_MORPH_RULES.map((rule, idx) => ({
 
 // Contextual regexes
 const TAKZHE_KAK_RE = /(?<![А-Яа-яЁё])также(?=(?:,)?\s+как(?![А-Яа-яЁё]))/gi;
-const CHTO_BY_INF_RE =
-  /(?<![А-Яа-яЁё])что\s+бы(?=\s+(?:не\s+)?[а-яё]{3,}(?:ить|ать|ять|еть|уть|оть|ыть|ться)(?![А-Яа-яЁё]))/gi;
+const CHTO_BY_RE = /(?<![А-Яа-яЁё])что\s+бы(?=\s+[А-Яа-яЁё])/gi;
+const CHTO_BY_INF_NEXT_RE = /^\s+(?:не\s+)?[а-яё]{3,}(?:ить|ать|ять|еть|уть|оть|ыть|ться)(?![А-Яа-яЁё])/i;
+const CHTO_BY_SUBJ_NEXT_RE =
+  /^\s+(?:не\s+(?:было|стало|вышло|получилось|пропало|сломалось|случилось|потерялись|терялись|пришлось)|(?:[а-яё]+\s+){1,3}(?:не\s+)?[а-яё]{2,}(?:л|ла|ло|ли|лся|лась|лось|лись)(?![А-Яа-яЁё]))/i;
 const CHTO_BY_QUESTION_PREV_RE =
   /(?:знаю|знает|знаем|знал[аои]?|понять|решить|выбрать|думаю|думает|думаем|подумай|подумать|ищу|ищет|ищем|подскажите|посоветуйте|спросил[аои]?|узнать|гадаю|интересно)\s*,?\s*$/i;
-const ZA_TO_ADV_RE =
-  /(?<=,\s*)за\s+то(?=\s+(?:быстро|дёшево|дешево|удобно|качественно|надёжно|надежно|понятно|просто|точно|честно|бесплатно|выгодно|красиво|вкусно|тепло|весело|спокойно|работает|помогает|экономит|успеем|успели|получилось|вышло|стало|будет|мы|я|он|она|они)(?![А-Яа-яЁё]))/gi;
+const ZA_TO_AFTER_COMMA_RE = /(?<=,\s*)за\s+то(?=\s+[А-Яа-яЁё])/gi;
+const ZA_TO_LITERAL_NEXT_RE =
+  /^\s+(?:же|самое|время|место|дело|слово|здание|дерево|окно|письмо|решение|сообщение|фото|видео|утро|лето|число|правило|условие|задание|направление|предложение|объявление|преступление|нарушение|поведение|отношение|обслуживание|качество|количество|что|как|куда|откуда)(?![А-Яа-яЁё])/i;
 const PO_ETOMU_RE = /(?<![А-Яа-яЁё])по\s+этому(?![А-Яа-яЁё])/gi;
+const PO_ETOMU_NEUTER_DATIVE_RE =
+  /^\s+(?:времени|имени|племени|знамени|пламени|семени|стремени|темени)(?![А-Яа-яЁё])/i;
 const PO_NOVOMU_RE = /(?<![А-Яа-яЁё])по\s+(новому|старому|моему|твоему|нашему|вашему)(?![А-Яа-яЁё])/gi;
 const POL_HYPHEN_RE =
   /(?<![А-Яа-яЁё])пол\s+([аеёиоуыэюял][а-яё]{2,}|[А-ЯЁ][а-яё]{2,})(?![А-Яа-яЁё])/g;
 const INDEF_TO_RE =
   /(?<![А-Яа-яЁё])(кто|что|где|куда|откуда|почему|зачем|когда|какой|какая|какое|какие)\s+то(?![А-Яа-яЁё])/gi;
+const INDEF_NIBUD_RE =
+  /(?<![А-Яа-яЁё])(кто|что|где|куда|откуда|когда|как|какой|какая|какое|какие|какого|какому|какую|каким|каком|каких|какими|чей|чья|чь[ёе]|чьи|сколько)\s+(нибудь|либо)(?![А-Яа-яЁё])/gi;
 
 // "далеко не(сложный)", "вовсе не(нужно)" -> separate "не"
 const NE_INTENSIFIER_RE =
@@ -297,15 +304,20 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 3. "что бы + infinitive" -> "чтобы" (guarded against questions & indirect questions!)
-  CHTO_BY_INF_RE.lastIndex = 0;
-  while ((m = CHTO_BY_INF_RE.exec(text)) !== null) {
-    const before = text.slice(Math.max(0, m.index - 25), m.index);
+  // 3. "что бы" -> "чтобы" in purpose clauses (infinitive OR subjunctive clause), guarded against questions & "что бы ни"
+  CHTO_BY_RE.lastIndex = 0;
+  while ((m = CHTO_BY_RE.exec(text)) !== null) {
+    const before = text.slice(Math.max(0, m.index - 28), m.index);
+    const after = text.slice(m.index + m[0].length);
+    if (/^\s+ни(?![А-Яа-яЁё])/i.test(after)) continue;
     if (CHTO_BY_QUESTION_PREV_RE.test(before)) continue;
-    // Skip any question sentence containing "что бы ...?" (e.g. "Что бы почитать?")
     const restOfSentence = text.slice(m.index, text.indexOf('\n', m.index) === -1 ? text.length : text.indexOf('\n', m.index));
     const endPunct = restOfSentence.match(/[.!?]/)?.[0];
     if (endPunct === '?') continue;
+    const hasInfinitive = CHTO_BY_INF_NEXT_RE.test(after);
+    const hasNegImpersonal = /^\s+не\s+(?:было|стало|вышло|получилось|пропало|сломалось|случилось|потерялись|терялись|пришлось)(?![А-Яа-яЁё])/i.test(after);
+    const hasSubjunctiveClause = /,\s*$/.test(before) && CHTO_BY_SUBJ_NEXT_RE.test(after);
+    if (!hasInfinitive && !hasNegImpersonal && !hasSubjunctiveClause) continue;
     pushIssue(
       `msc-local-morph-chtoby-${m.index}`,
       'spelling',
@@ -317,9 +329,11 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 4. ", за то + adverb/predicate" -> ", зато"
-  ZA_TO_ADV_RE.lastIndex = 0;
-  while ((m = ZA_TO_ADV_RE.exec(text)) !== null) {
+  // 4. ", за то" -> ", зато" (structural check with literal demonstrative noun blacklist)
+  ZA_TO_AFTER_COMMA_RE.lastIndex = 0;
+  while ((m = ZA_TO_AFTER_COMMA_RE.exec(text)) !== null) {
+    const after = text.slice(m.index + m[0].length);
+    if (ZA_TO_LITERAL_NEXT_RE.test(after)) continue;
     pushIssue(
       `msc-local-morph-zato-${m.index}`,
       'spelling',
@@ -331,16 +345,15 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 5. "по этому" -> "поэтому" ONLY when followed by a clause starter (never before any dative noun!)
+  // 5. "по этому" -> "поэтому" (structural dative-case check: masculine/neuter dative ends in -у/-ю/-ому/-ему)
   PO_ETOMU_RE.lastIndex = 0;
   while ((m = PO_ETOMU_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
-    if (INDECLINABLE_NEUTER_RE.test(after)) continue;
+    if (INDECLINABLE_NEUTER_RE.test(after) || PO_ETOMU_NEUTER_DATIVE_RE.test(after)) continue;
     const nextWord = after.match(/^\s+([а-яё]+)/i)?.[1]?.toLowerCase() ?? '';
     if (!nextWord) continue;
-    // Dative singular nouns/adjectives end in -у/-ю/-ому/-ему: keep separate ("по этому мосту / парку / делу")
+    // Dative singular nouns/adjectives agreeing with "этому" end in -у/-ю/-ому/-ему
     if (/(?:у|ю|ому|ему)$/.test(nextWord) && !POETOMU_CLAUSE_NEXT_RE.test(after)) continue;
-    if (!POETOMU_CLAUSE_NEXT_RE.test(after)) continue;
     pushIssue(
       `msc-local-morph-poetomu-${m.index}`,
       'spelling',
@@ -413,16 +426,14 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 8. "кто то / что то / где то" -> "кто-то / что-то / где-то"
+  // 8. "кто то / что то / где то / какая то" -> "кто-то / что-то / где-то / какая-то"
   INDEF_TO_RE.lastIndex = 0;
   while ((m = INDEF_TO_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
-    // Avoid conditional "если кто то" or "то ..., то ..." or "что то [noun]" ("что то письмо")
+    // Avoid demonstrative "что то письмо" / "что то же самое"
     if (/^\s+(?:самое|же|дело|письмо|здание|место|время|слово|решение|сообщение|утро|лето|фото|видео|окно|поле|море|дерево)/i.test(after)) {
       continue;
     }
-    const before = text.slice(Math.max(0, m.index - 15), m.index).toLowerCase();
-    if (/\b(?:если|когда|раз)\s+$/.test(before)) continue;
     const fixed = matchInitialCase(m[0], `${m[1].toLowerCase()}-то`);
     pushIssue(
       `msc-local-morph-to-${m.index}`,
@@ -432,6 +443,21 @@ export function runRussianMorphologyCheck(
       m[0],
       [fixed],
       `Неопределённая частица «-то» пишется через дефис: «${fixed}».`
+    );
+  }
+
+  // 8b. Universal indefinite pronouns with "-нибудь / -либо" ("какой нибудь" -> "какой-нибудь")
+  INDEF_NIBUD_RE.lastIndex = 0;
+  while ((m = INDEF_NIBUD_RE.exec(text)) !== null) {
+    const fixed = matchInitialCase(m[0], `${m[1].toLowerCase()}-${m[2].toLowerCase()}`);
+    pushIssue(
+      `msc-local-morph-nibud-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      `Суффикс «-${m[2].toLowerCase()}» пишется через дефис: «${fixed}».`
     );
   }
 

@@ -249,15 +249,21 @@ export function russianPhoneticDistance(a: string, b: string): number {
       let subCost = 1.0;
       if (ca === cb) {
         subCost = 0;
+      } else if (ca === 'е' && cb === 'ё') {
+        subCost = 0.02;
       } else if (PHONETIC_LOW_COST_PAIRS.has(`${ca}:${cb}`)) {
         subCost = 'аоиеяёы'.includes(ca) && 'аоиеяёы'.includes(cb) ? 0.22 : 0.35;
       } else if (YCUKEN_ADJACENT.has(`${ca}:${cb}`)) {
         subCost = 0.65;
       }
 
+      // Doubled-letter insertion/deletion discount ("суботу" -> "субботу", "бизнесс" -> "бизнес")
+      const delCost = i > 1 && s[i - 1] === s[i - 2] ? 0.20 : 1.15;
+      const insCost = j > 1 && t[j - 1] === t[j - 2] ? 0.20 : 1.15;
+
       let best = Math.min(
-        dp[i - 1][j] + 1.15,
-        dp[i][j - 1] + 1.15,
+        dp[i - 1][j] + delCost,
+        dp[i][j - 1] + insCost,
         dp[i - 1][j - 1] + subCost
       );
 
@@ -273,7 +279,11 @@ export function russianPhoneticDistance(a: string, b: string): number {
   let score = dp[m][n];
   // Prefer same first letter and same length when phonetic distances tie
   if (m > 0 && n > 0 && s[0] !== t[0]) score += 0.25;
-  if (m !== n) score += Math.abs(m - n) * 0.12;
+  if (m !== n) score += Math.abs(m - n) * 0.08;
+  // Small ё-preference bonus so "самалет" -> "самолёт" beats "самолет"
+  if (!s.includes('ё') && t.includes('ё')) {
+    score = Math.max(0.05, score - 0.06);
+  }
   return score;
 }
 
@@ -312,8 +322,24 @@ export function suggestRussianWord(
 
   const candidates = new Set<string>();
   const tryAdd = (cand: string) => {
-    if (cand && cand !== lower && isValidWord(cand)) {
+    if (!cand || cand === lower) return;
+    // Prevent bizarre cross-hyphen shifts like "чак-чак" -> "ча-как"
+    if (lower.includes('-') && cand.includes('-') && lower.indexOf('-') !== cand.indexOf('-')) {
+      return;
+    }
+    if (isValidWord(cand)) {
       candidates.add(cand);
+      // Also probe ё-variant when candidate contains 'е' (e.g. "самалет" -> "самолет" -> "самолёт")
+      if (cand.includes('е') && !cand.includes('ё')) {
+        for (let idx = 0; idx < cand.length; idx++) {
+          if (cand[idx] === 'е') {
+            const yoCand = cand.slice(0, idx) + 'ё' + cand.slice(idx + 1);
+            if (yoCand !== lower && isValidWord(yoCand)) {
+              candidates.add(yoCand);
+            }
+          }
+        }
+      }
     }
   };
 
@@ -460,6 +486,16 @@ export function suggestRussianWord(
       cand,
       score: russianPhoneticDistance(lower, cand),
     }))
+    .filter(({ cand, score }) => {
+      // Confidence gate: prevent destructive random-neighbor replacements on unknown words
+      // (e.g. "хаб" -> "хал", "бриф" -> "брит", "капс" -> "капа", "флешки" -> "плешки", "ранжировщик" -> "аранжировщик")
+      if (score >= 1.35) return false;
+      if (lower.length <= 4 && score >= 0.55) return false;
+      if (lower.length > 0 && cand.length > 0 && lower[0] !== cand[0].toLowerCase() && score >= 0.90) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => a.score - b.score || a.cand.length - b.cand.length);
 
   return ranked.slice(0, 3).map((r) => r.cand);

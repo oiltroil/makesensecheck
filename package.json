@@ -1,6 +1,6 @@
 {
   "name": "makesensecheck",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "private": true,
   "author": "oiltroil",
   "license": "SEE LICENSE IN LICENSE",
@@ -8,6 +8,7 @@
   "type": "module",
   "scripts": {
     "generate:icons": "node scripts/generate-icons.mjs",
+    "dict:validate": "node scripts/build-modern-dict.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",

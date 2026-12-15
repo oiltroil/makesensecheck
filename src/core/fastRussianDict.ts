@@ -1,3 +1,6 @@
+import modernLexicon from './data/modernRussianLemmas.json';
+import { isValidProductiveRussianWord } from './russianCompoundDecomposer';
+
 export interface FastSuffixRule {
   flag: string;
   strip: string;
@@ -6,6 +9,7 @@ export interface FastSuffixRule {
 
 export interface DictionaryLike {
   correct(word: string): boolean;
+  correctExact?(word: string): boolean;
   add(word: string, model?: string): void;
 }
 
@@ -18,6 +22,7 @@ export class FastRussianDictionary implements DictionaryLike {
   private readonly stems: Map<string, string>;
   private readonly rulesByAdd: Map<string, FastSuffixRule[]>;
   private readonly maxSuffixLen: number;
+  private readonly productiveCache = new Map<string, boolean>();
 
   private constructor(
     stems: Map<string, string>,
@@ -147,13 +152,12 @@ export class FastRussianDictionary implements DictionaryLike {
     return false;
   }
 
-  correct(word: string): boolean {
+  correctExact(word: string): boolean {
     if (!word) return false;
     if (this.checkExact(word)) return true;
 
     const lower = word.toLowerCase();
     if (lower !== word) {
-      // Title-case ("Привет") or ALL-CAPS ("ПРИВЕТ")
       const isAllUpper = word === word.toUpperCase();
       const isTitleCase =
         word[0] === word[0].toUpperCase() && word.slice(1) === lower.slice(1);
@@ -168,396 +172,48 @@ export class FastRussianDictionary implements DictionaryLike {
 
     return false;
   }
+
+  correct(word: string): boolean {
+    if (this.correctExact(word)) return true;
+
+    const lower = word.toLowerCase();
+    // Productive Russian compound / prefix decomposition (0 KB dictionary overhead)
+    const canCheckProductive =
+      lower === word ||
+      word === word.toUpperCase() ||
+      (word[0] === word[0].toUpperCase() && word.slice(1) === lower.slice(1));
+    if (canCheckProductive && lower.length >= 6) {
+      const cached = this.productiveCache.get(lower);
+      if (cached !== undefined) return cached;
+      const valid = isValidProductiveRussianWord(lower, (cand) => this.checkExact(cand));
+      if (this.productiveCache.size < 8192) {
+        this.productiveCache.set(lower, valid);
+      }
+      if (valid) return true;
+    }
+
+    return false;
+  }
+}
+
+interface ModernLexiconData {
+  models: Record<string, string[]>;
+  invariants: string[];
 }
 
 /**
  * Shared modern Russian IT / support / everyday vocabulary with Hunspell affix models.
- * Applied identically to both FastRussianDictionary (Tier 1) and lazy nspell (Tier 2).
+ * Loaded from declarative `modernRussianLemmas.json` and applied identically to both
+ * FastRussianDictionary (Tier 1) and lazy nspell (Tier 2).
  */
 export function applyModernRussianVocabulary(dict: DictionaryLike): void {
-  const modeledNounsMasc = [
-    'чат',
-    'скриншот',
-    'скринкаст',
-    'фидбэк',
-    'фидбек',
-    'саппорт',
-    'тикет',
-    'дедлайн',
-    'митап',
-    'промпт',
-    'чатбот',
-    'фронтенд',
-    'бэкенд',
-    'фуллстек',
-    'деплой',
-    'рефакторинг',
-    'релиз',
-    'багфикс',
-    'таск',
-    'трекер',
-    'браузер',
-    'телеграм',
-    'мессенджер',
-    'подкаст',
-    'блогер',
-    'маркетплейс',
-    'кешбэк',
-    'кэшбэк',
-    'кэш',
-    'кеш',
-    'провайдер',
-    'токен',
-    'эндпоинт',
-    'коммит',
-    'пуллреквест',
-    'мердж',
-    'воркер',
-    'виджет',
-    'интерфейс',
-    'контент',
-    'оверлей',
-    'попап',
-    'тултип',
-    'синонимайзер',
-    'канцелярит',
-    'плеоназм',
-    'баннер',
-    'аккаунт',
-    'логин',
-    'пароль',
-    'сервис',
-    'клиент',
-    'профиль',
-    'сайт',
-    'домен',
-    'плагин',
-    'смайлик',
-    'эмодзи',
-    'стикер',
-    'бот',
-    'пост',
-    'репост',
-    'лайк',
-    'дизлайк',
-    'коммент',
-    'фолловер',
-    'подписчик',
-    'менеджер',
-    'дизайнер',
-    'разработчик',
-    'тестировщик',
-    'копирайтер',
-    'фрилансер',
-    'бренд',
-    'тренд',
-    'гайд',
-    'чек-лист',
-    'чеклист',
-    'дашборд',
-    'апдейт',
-    'баг',
-    'патч',
-    'скрипт',
-    'сервер',
-    'хостинг',
-    'трафик',
-    'таргет',
-    'оффер',
-    'лид',
-    'кейс',
-    'инсайт',
-    'воркшоп',
-    'вебинар',
-    'онбординг',
-    'скролл',
-    'свайп',
-    'клик',
-    'даблклик',
-    'ховер',
-    'фокус',
-    'дропдаун',
-    'модал',
-    'инпут',
-    'кэшбек',
-    'промокод',
-    'бонус',
-    'кешбек',
-    'ролл',
-    'бокс',
-    'лутбокс',
-    'чизкейк',
-    'круассан',
-    'сэндвич',
-    'маффин',
-    'меланж',
-    'стафилококк',
-    'вайб',
-    'кринж',
-    'рилс',
-    'самовывоз',
-    'предзаказ',
-    'курьер',
-    'созвон',
-    'стартап',
-    'подрядчик',
-    'менеджмент',
-    'брендинг',
-    'ретеншн',
-    'раф',
-    'таймаут',
-    'скан',
-    'спринт',
-    'бэклог',
-    'тред',
-    'сабмит',
-    'мерч',
-    'дрип',
-    'директ',
-    'эмотикон',
-    'стор',
-    'стартер',
-    'багет',
-    'конфиг',
-    'бенчмарк',
-    'фрейм',
-    'медиаплан',
-    'автотест',
-    'продакшен',
-    'юнит',
-  ];
-  for (const w of modeledNounsMasc) {
-    dict.add(w, 'блокнот');
+  const data = modernLexicon as ModernLexiconData;
+  for (const [model, words] of Object.entries(data.models)) {
+    for (let i = 0; i < words.length; i++) {
+      dict.add(words[i], model);
+    }
   }
-
-  dict.add('отзовик', 'грузовик');
-  dict.add('супергерой', 'герой');
-  dict.add('милаш', 'шалаш');
-  dict.add('зависание', 'задание');
-
-  const modeledAdjectives = [
-    'релизный',
-    'кастомный',
-    'дефолтный',
-    'акционный',
-    'бонусный',
-    'скидочный',
-    'тестовый',
-    'офлайновый',
-    'онлайновый',
-    'вайбовый',
-    'суперлояльный',
-    'свежевыжатый',
-    'свежемолотый',
-    'однострочный',
-    'многострочный',
-    'поисковый',
-    'регрессионный',
-    'адаптивный',
-    'интерактивный',
-    'клиентский',
-    'серверный',
-  ];
-  for (const w of modeledAdjectives) {
-    dict.add(w, 'новый');
-  }
-
-  const modeledNounsFem = [
-    'фича',
-    'техподдержка',
-    'поддержка',
-    'рассылка',
-    'подписка',
-    'настройка',
-    'обновка',
-    'кнопка',
-    'вкладка',
-    'ссылка',
-    'аватарка',
-    'фотка',
-    'картинка',
-    'сторис',
-    'аналитика',
-    'метрика',
-    'сальмонелла',
-    'удалёнка',
-    'удаленка',
-    'личка',
-  ];
-  for (const w of modeledNounsFem) {
-    dict.add(w, 'карта');
-  }
-
-  const modeledNounsFemKa = ['отгрузка', 'подгрузка', 'догрузка', 'доработка', 'распаковка'];
-  for (const w of modeledNounsFemKa) {
-    dict.add(w, 'загрузка');
-  }
-
-  const modeledNounsFemIa = [
-    'листерия',
-    'эмпатия',
-    'кастомизация',
-    'валидация',
-    'синхронизация',
-    'авторизация',
-    'аутентификация',
-    'верификация',
-    'персонализация',
-    'компенсация',
-    'детализация',
-    'оптимизация',
-    'автоматизация',
-    'локализация',
-    'ёфикация',
-    'тавтология',
-    'геолокация',
-    'регистрация',
-    'интеграция',
-    'презентация',
-    'коммуникация',
-    'модерация',
-    'конверсия',
-    'релокация',
-    'коллаборация',
-  ];
-  for (const w of modeledNounsFemIa) {
-    dict.add(w, 'история');
-  }
-
-  const modeledInvariants = [
-    'онлайн',
-    'офлайн',
-    'оффлайн',
-    'локально',
-    'эспрессо',
-    'американо',
-    'маккиато',
-    'фраппе',
-    'капучино',
-    'латте',
-    'матча',
-    'смузи',
-    'брауни',
-    'бариста',
-    'кофейня',
-    'кофейни',
-    'кофейне',
-    'кофейню',
-    'кофейней',
-    'кофеен',
-    'кофейням',
-    'кофейнями',
-    'кофейнях',
-    'выгорание',
-    'выгорания',
-    'выгорании',
-    'нейросеть',
-    'нейросети',
-    'нейросетей',
-    'нейросетями',
-    'нейросетях',
-    'апи',
-    'репозиторий',
-    'репозитория',
-    'репозитории',
-    'репозиториев',
-    'кэширование',
-    'кэширования',
-    'кэшировании',
-    'расширение',
-    'расширения',
-    'расширении',
-    'расширений',
-    'приложение',
-    'приложения',
-    'приложении',
-    'приложений',
-    'обновление',
-    'обновления',
-    'обновлении',
-    'уведомление',
-    'уведомления',
-    'уведомлений',
-    'сообщение',
-    'сообщения',
-    'сообщений',
-    'ок',
-    'окей',
-    'норм',
-    'плиз',
-    'сорри',
-    'спс',
-    'пж',
-    'прив',
-    'угу',
-    'ага',
-    'вау',
-    'демо',
-    'ревью',
-    'мержа',
-    'мержу',
-    'мержем',
-    'мерже',
-    'тг',
-    'мск',
-    'комбо',
-    'пепперони',
-    'чоризо',
-    'маракуйя',
-    'маракуйи',
-    'маракуйе',
-    'маракуйю',
-    'маракуйей',
-    'сдэк',
-    'пачка',
-  ];
-  for (const w of modeledInvariants) {
-    dict.add(w);
-  }
-
-  const modeledVerbs = [
-    ['начислить', 'отчислить'],
-    ['начислиться', 'случиться'],
-    ['зачислить', 'отчислить'],
-    ['перечислить', 'отчислить'],
-    ['засчитать', 'прочитать'],
-    ['засчитаться', 'остаться'],
-    ['отписать', 'написать'],
-    ['отписаться', 'подписаться'],
-    ['созвониться', 'позвонить'],
-    ['залогиниться', 'случиться'],
-    ['разлогиниться', 'случиться'],
-    ['зафикситься', 'случиться'],
-    ['апдейтиться', 'случиться'],
-    ['кастомизировать', 'организовать'],
-    ['продублировать', 'организовать'],
-    ['синхронизировать', 'организовать'],
-    ['валидировать', 'организовать'],
-    ['подгрузить', 'погрузить'],
-    ['догрузить', 'погрузить'],
-    ['отгрузить', 'погрузить'],
-    ['скроллить', 'строить'],
-    ['кликнуть', 'крикнуть'],
-    ['лайкнуть', 'крикнуть'],
-    ['пофиксить', 'строить'],
-    ['задеплоить', 'строить'],
-    ['закоммитить', 'строить'],
-    ['заскринить', 'строить'],
-    ['зарегать', 'прочитать'],
-    ['гуглить', 'строить'],
-    ['загуглить', 'строить'],
-    ['пересобрать', 'собрать'],
-    ['дособрать', 'собрать'],
-    ['чекнуть', 'крикнуть'],
-    ['чекать', 'прочитать'],
-    ['тегнуть', 'крикнуть'],
-    ['тегать', 'прочитать'],
-    ['законнектить', 'строить'],
-    ['зеркалить', 'строить'],
-    ['кэшировать', 'организовать'],
-    ['кешировать', 'организовать'],
-  ] as const;
-  for (const [verb, model] of modeledVerbs) {
-    dict.add(verb, model);
+  for (let i = 0; i < data.invariants.length; i++) {
+    dict.add(data.invariants[i]);
   }
 }
