@@ -90,6 +90,7 @@ export function isLocalOnlyProvider(provider: ProviderId, settings: MscSettings)
  * always pass; cloud providers require explicit user consent (`cloudConsentGranted === true`).
  */
 export function canSendTextToProvider(provider: ProviderId, settings: MscSettings): boolean {
+  if (settings.offlineOnly) return false;
   if (isLocalOnlyProvider(provider, settings)) return true;
   return settings.cloudConsentGranted === true;
 }

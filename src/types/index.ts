@@ -103,6 +103,7 @@ export interface EnabledCategories {
 
 export interface MscSettings {
   enabled: boolean;
+  offlineOnly?: boolean;
   mode: CheckMode;
   cloudConsentGranted: boolean;
   debounceMs: number;

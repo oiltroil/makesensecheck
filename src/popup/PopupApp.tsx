@@ -3,7 +3,7 @@ import {
   Settings,
   Power,
   Globe,
-  Sparkles,
+  ChevronDown,
   Loader2,
   AlertTriangle,
   ArrowRight,
@@ -24,7 +24,6 @@ import {
 import type {
   CheckResult,
   MscSettings,
-  ProviderId,
   TextIssue,
   TextTone,
   UpdateCheckResult,
@@ -35,7 +34,6 @@ import {
   CATEGORY_META,
   DEFAULT_SETTINGS,
   PROVIDER_META,
-  PROVIDER_ORDER,
   TONE_LABELS,
 } from '../core/constants';
 import {
@@ -77,6 +75,11 @@ export const PopupApp: React.FC = () => {
   const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
   const [currentHost, setCurrentHost] = useState<string>('');
   const [isRestrictedPage, setIsRestrictedPage] = useState(false);
+
+  const isSidePanel =
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('panel=1') || window.innerHeight > 640);
+  const [quickCheckOpen, setQuickCheckOpen] = useState(isSidePanel);
 
   // Compact quick-check state (no persistent text history stored on disk)
   const [sandboxText, setSandboxText] = useState('');
@@ -135,11 +138,19 @@ export const PopupApp: React.FC = () => {
   );
 
   const activeProviderMeta = PROVIDER_META[settings.primaryProvider];
+  const activeModeValue: 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini' = settings.offlineOnly
+    ? 'offline'
+    : settings.primaryProvider === 'ollama' ||
+        settings.primaryProvider === 'pollinations' ||
+        settings.primaryProvider === 'gemini'
+      ? settings.primaryProvider
+      : 'custom';
   const isLocalProvider = useMemo(
-    () => isLocalOnlyProvider(settings.primaryProvider, settings),
+    () => Boolean(settings.offlineOnly) || isLocalOnlyProvider(settings.primaryProvider, settings),
     [settings]
   );
   const providerConfigured = useMemo(() => {
+    if (settings.offlineOnly) return true;
     const p = settings.primaryProvider;
     if (p === 'pollinations' || p === 'ollama' || p === 'custom') return true;
     return Boolean(settings.providers[p].apiKey.trim());
@@ -161,8 +172,15 @@ export const PopupApp: React.FC = () => {
     setSettings(next);
   };
 
-  const handleProviderChange = async (primaryProvider: ProviderId) => {
-    const next = await updateSettings({ primaryProvider });
+  const handleAiModeChange = async (
+    value: 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini'
+  ) => {
+    if (value === 'offline') {
+      const next = await updateSettings({ offlineOnly: true, mode: 'manual' });
+      setSettings(next);
+      return;
+    }
+    const next = await updateSettings({ offlineOnly: false, primaryProvider: value });
     setSettings(next);
   };
 
@@ -554,7 +572,14 @@ export const PopupApp: React.FC = () => {
 
         {/* Privacy / Cloud consent status */}
         <section className="rounded-[10px] border border-slate-200/80 bg-white px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
-          {isLocalProvider ? (
+          {settings.offlineOnly ? (
+            <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="font-medium">
+                Режим «Только офлайн»: 0 запросов в сеть.
+              </span>
+            </div>
+          ) : isLocalProvider ? (
             <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="font-medium">
@@ -572,7 +597,7 @@ export const PopupApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSetCloudConsent(false)}
-                className="shrink-0 cursor-pointer rounded-[6px] border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:text-slate-200 dark:hover:text-red-300"
+                className="shrink-0 cursor-pointer rounded-[6px] border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:text-slate-200 dark:hover:text-red-300"
               >
                 Отозвать
               </button>
@@ -580,7 +605,7 @@ export const PopupApp: React.FC = () => {
           ) : (
             <div className="space-y-2">
               <div className="flex items-start gap-2 text-slate-700 dark:text-slate-200">
-                <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
                 <span>
                   Сейчас работает только офлайн-проверка (0 запросов в сеть). Чтобы подключить облачный ИИ ({activeProviderMeta.shortName}), дайте согласие.
                 </span>
@@ -588,7 +613,7 @@ export const PopupApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSetCloudConsent(true)}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Разрешить отправку в {activeProviderMeta.shortName}
@@ -600,58 +625,69 @@ export const PopupApp: React.FC = () => {
         {/* Core controls */}
         <section className="space-y-2.5 rounded-[10px] border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Режим ИИ-проверки
-            </span>
-            <div className="inline-flex rounded-[8px] bg-slate-100 p-0.5 dark:bg-slate-800">
-              <button
-                type="button"
-                onClick={() => handleModeChange('manual')}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  settings.mode === 'manual'
-                    ? 'bg-white text-blue-700 shadow-sm dark:bg-slate-700 dark:text-blue-300'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                }`}
-              >
-                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                По кнопке
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('auto')}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  settings.mode === 'auto'
-                    ? 'bg-white text-blue-700 shadow-sm dark:bg-slate-700 dark:text-blue-300'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                }`}
-              >
-                <Zap className="h-3 w-3" aria-hidden="true" />
-                Авто
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="msc-popup-provider"
               className="text-xs font-medium text-slate-700 dark:text-slate-300"
             >
-              Провайдер ИИ
+              Режим и ИИ
             </label>
             <select
               id="msc-popup-provider"
-              value={settings.primaryProvider}
-              onChange={(e) => handleProviderChange(e.target.value as ProviderId)}
-              className="w-48 cursor-pointer rounded-[8px] border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              value={activeModeValue}
+              onChange={(e) =>
+                void handleAiModeChange(
+                  e.target.value as 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini'
+                )
+              }
+              className="w-52 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
-              {PROVIDER_ORDER.map((id) => (
-                <option key={id} value={id}>
-                  {PROVIDER_META[id].name}
-                  {PROVIDER_META[id].vpnRequired ? ' · VPN' : ''}
-                </option>
-              ))}
+              <option value="offline">Только офлайн (без сети)</option>
+              <option value="ollama">Ollama (локально)</option>
+              <option value="pollinations">Pollinations (бесплатное облако)</option>
+              <option value="custom">
+                {settings.providers.custom.label
+                  ? `Свой API (${settings.providers.custom.label})`
+                  : 'Свой OpenAI API'}
+              </option>
+              <option value="gemini">Gemini (Google API)</option>
             </select>
           </div>
+
+          {!settings.offlineOnly && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Запуск ИИ
+              </span>
+              <div className="inline-flex rounded-[8px] bg-slate-100 p-0.5 dark:bg-slate-800">
+                <button
+                  type="button"
+                  aria-pressed={settings.mode === 'manual'}
+                  onClick={() => handleModeChange('manual')}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    settings.mode === 'manual'
+                      ? 'bg-white text-teal-800 shadow-sm dark:bg-slate-700 dark:text-teal-300'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  По кнопке
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={settings.mode === 'auto'}
+                  onClick={() => handleModeChange('auto')}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    settings.mode === 'auto'
+                      ? 'bg-white text-teal-800 shadow-sm dark:bg-slate-700 dark:text-teal-300'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  <Zap className="h-3 w-3" aria-hidden="true" />
+                  Авто
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2">
             <label
@@ -664,7 +700,7 @@ export const PopupApp: React.FC = () => {
               id="msc-popup-tone"
               value={settings.tone}
               onChange={(e) => handleToneChange(e.target.value as TextTone)}
-              className="w-48 cursor-pointer rounded-[8px] border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-52 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {(Object.keys(TONE_LABELS) as TextTone[]).map((toneId) => (
                 <option key={toneId} value={toneId}>
@@ -678,122 +714,142 @@ export const PopupApp: React.FC = () => {
             <button
               type="button"
               onClick={() => chrome.runtime.openOptionsPage()}
-              className="flex w-full cursor-pointer items-center justify-between rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+              className="flex w-full cursor-pointer items-center justify-between rounded-[8px] border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-950 transition-colors hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
             >
               <span>
-                Укажите API-ключ {activeProviderMeta.shortName} или выберите Ollama (локально)
+                Укажите API-ключ {activeProviderMeta.shortName} или переключитесь на офлайн / Ollama
               </span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </button>
           )}
         </section>
 
-        {/* Compact quick-check field (useful in Side Panel / Google Docs; never saved to history) */}
-        <section className="rounded-[10px] border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <label
-              htmlFor="msc-quick-check-input"
-              className="text-xs font-semibold text-slate-800 dark:text-slate-100"
-            >
-              Быстрая проверка текста
-            </label>
-            <div className="flex items-center gap-1.5">
-              {sandboxPrevText !== null && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSandboxText(sandboxPrevText);
-                    setSandboxPrevText(null);
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] font-medium text-blue-700 hover:underline dark:text-blue-400"
-                >
-                  <Undo2 className="h-3 w-3" aria-hidden="true" />
-                  Назад
-                </button>
-              )}
+        {/* Collapsible quick-check field (collapsed by default in Popup, always open in Side Panel) */}
+        <section className="rounded-[10px] border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+            {isSidePanel ? (
+              <label
+                htmlFor="msc-quick-check-input"
+                className="text-xs font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Быстрая проверка текста
+              </label>
+            ) : (
               <button
                 type="button"
-                onClick={handlePasteSandbox}
-                aria-label="Вставить из буфера обмена"
-                title="Вставить из буфера обмена"
-                className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-blue-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                aria-expanded={quickCheckOpen}
+                onClick={() => setQuickCheckOpen((v) => !v)}
+                className="flex flex-1 items-center justify-between gap-2 text-left text-xs font-semibold text-slate-900 dark:text-slate-100"
               >
-                <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Быстрая проверка текста</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`h-4 w-4 text-slate-600 transition-transform dark:text-slate-300 ${
+                    quickCheckOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-              {sandboxText && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleCopySandbox}
-                    aria-label="Копировать текст"
-                    title="Копировать текст"
-                    className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                  >
-                    {copied ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                  </button>
+            )}
+
+            {quickCheckOpen && (
+              <div className="flex items-center gap-1.5">
+                {sandboxPrevText !== null && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSandboxText('');
+                      setSandboxText(sandboxPrevText);
                       setSandboxPrevText(null);
-                      setSandboxIssues([]);
-                      setSandboxError(null);
-                      setSandboxErrorCode(null);
-                      setSandboxNotice(null);
-                      setSandboxMeta(null);
                     }}
-                    aria-label="Очистить поле"
-                    title="Очистить поле"
-                    className="cursor-pointer rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:text-slate-400 dark:hover:bg-slate-800"
+                    className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] font-medium text-teal-800 hover:underline dark:text-teal-300"
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Undo2 className="h-3 w-3" aria-hidden="true" />
+                    Назад
                   </button>
-                </>
-              )}
-            </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handlePasteSandbox}
+                  aria-label="Вставить из буфера обмена"
+                  title="Вставить из буфера обмена"
+                  className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-teal-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                {sandboxText && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopySandbox}
+                      aria-label="Копировать текст"
+                      title="Копировать текст"
+                      className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {copied ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSandboxText('');
+                        setSandboxPrevText(null);
+                        setSandboxIssues([]);
+                        setSandboxError(null);
+                        setSandboxErrorCode(null);
+                        setSandboxNotice(null);
+                        setSandboxMeta(null);
+                      }}
+                      aria-label="Очистить поле"
+                      title="Очистить поле"
+                      className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-red-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
-          <textarea
-            id="msc-quick-check-input"
-            value={sandboxText}
-            onChange={(e) => setSandboxText(e.target.value)}
-            rows={3}
-            placeholder="Вставьте русский текст для проверки (нигде не сохраняется)..."
-            className="w-full resize-none rounded-[8px] border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-800 transition-colors focus:border-blue-600 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
-          />
+          {quickCheckOpen && (
+            <div className="border-t border-slate-200/80 p-3 dark:border-slate-800">
+              <textarea
+                id="msc-quick-check-input"
+                aria-label="Текст для быстрой проверки"
+                value={sandboxText}
+                onChange={(e) => setSandboxText(e.target.value)}
+                rows={3}
+                placeholder="Вставьте русский текст для проверки (нигде не сохраняется)..."
+                className="w-full resize-none rounded-[8px] border border-slate-300 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-900 transition-colors focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
+              />
 
-          <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              disabled={sandboxLoading || !sandboxText.trim()}
-              onClick={() => runQuickCheck('local')}
-              className="flex-1 cursor-pointer rounded-[8px] border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-            >
-              Офлайн
-            </button>
-            <button
-              type="button"
-              disabled={sandboxLoading || !sandboxText.trim()}
-              onClick={() => runQuickCheck('deep')}
-              className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {sandboxLoading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  Проверка...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  Глубокая (ИИ)
-                </>
-              )}
-            </button>
-          </div>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={sandboxLoading || !sandboxText.trim()}
+                  onClick={() => runQuickCheck('local')}
+                  className="flex-1 cursor-pointer rounded-[8px] border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                >
+                  Офлайн
+                </button>
+                <button
+                  type="button"
+                  disabled={sandboxLoading || !sandboxText.trim() || Boolean(settings.offlineOnly)}
+                  onClick={() => runQuickCheck('deep')}
+                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500"
+                >
+                  {sandboxLoading ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      Проверка...
+                    </>
+                  ) : (
+                    'Глубокая (ИИ)'
+                  )}
+                </button>
+              </div>
 
           {sandboxNotice && (
             <div className="mt-2 rounded-[8px] border border-blue-200 bg-blue-50 px-2.5 py-2 text-[11px] text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
@@ -888,7 +944,9 @@ export const PopupApp: React.FC = () => {
                     </div>
                   );
                 })}
+                </div>
               </div>
+            )}
             </div>
           )}
         </section>
@@ -901,7 +959,7 @@ export const PopupApp: React.FC = () => {
         <button
           type="button"
           onClick={() => chrome.runtime.openOptionsPage()}
-          className="cursor-pointer font-semibold text-blue-700 hover:underline dark:text-blue-400"
+          className="cursor-pointer font-semibold text-teal-800 hover:underline dark:text-teal-300"
         >
           Все настройки
         </button>

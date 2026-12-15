@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/constants';
+import { deepMergeSettings } from '../src/core/storage';
 import {
   applyPrivacyGateToSettings,
   canSendTextToProvider,
@@ -154,5 +155,31 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(sanitizeMentionsForLlm('\uFFFC, привет! Проверь заказ.')).toBe(
       '@упоминание, привет! Проверь заказ.'
     );
+  });
+
+  it('offlineOnly полностью отключает любые запросы, а старые OpenAI-провайдеры мигрируют в custom без потери ключа', () => {
+    const offline = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      offlineOnly: true,
+      primaryProvider: 'ollama' as const,
+      cloudConsentGranted: true,
+    };
+    expect(canSendTextToProvider('ollama', offline)).toBe(false);
+    expect(canSendTextToProvider('pollinations', offline)).toBe(false);
+    expect(applyPrivacyGateToSettings(offline).allowed).toBe(false);
+
+    const migrated = deepMergeSettings({
+      primaryProvider: 'openrouter',
+      fallbackProvider: 'groq',
+      providers: {
+        ...structuredClone(DEFAULT_SETTINGS.providers),
+        openrouter: { apiKey: 'sk-or-test-key', model: 'openai/gpt-4.1-mini' },
+      },
+    });
+    expect(migrated.primaryProvider).toBe('custom');
+    expect(migrated.fallbackProvider).toBe('none');
+    expect(migrated.providers.custom.baseUrl).toBe('https://openrouter.ai/api/v1');
+    expect(migrated.providers.custom.apiKey).toBe('sk-or-test-key');
+    expect(migrated.providers.custom.model).toBe('openai/gpt-4.1-mini');
   });
 });
