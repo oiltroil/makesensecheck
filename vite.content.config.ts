@@ -3,9 +3,8 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
 /**
- * Separate single-file IIFE build for MV3 content script.
- * Ensures zero ES module chunk loading issues on arbitrary websites
- * and allows Tailwind CSS to be imported with ?inline directly into Shadow DOM.
+ * Self-contained ES module UI bundle dynamically imported by `content-loader.js`
+ * only when the user actually interacts with an editable field or runs a command.
  */
 export default defineConfig({
   plugins: [react()],
@@ -21,10 +20,10 @@ export default defineConfig({
     cssCodeSplit: false,
     rollupOptions: {
       input: resolve(__dirname, 'src/content/index.tsx'),
+      preserveEntrySignatures: 'exports-only',
       output: {
-        format: 'iife',
-        name: 'MakeSenseCheckContent',
-        entryFileNames: 'content.js',
+        format: 'es',
+        entryFileNames: 'content-ui.js',
         inlineDynamicImports: true,
       },
     },

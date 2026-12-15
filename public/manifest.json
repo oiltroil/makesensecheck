@@ -28,9 +28,15 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["content-loader.js"],
       "run_at": "document_idle",
       "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["content-ui.js"],
+      "matches": ["<all_urls>"]
     }
   ],
   "permissions": [

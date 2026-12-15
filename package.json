@@ -13,8 +13,9 @@
     "test:e2e": "playwright test",
     "eval": "node scripts/eval-quality.mjs --strict",
     "build:main": "vite build",
+    "build:loader": "vite build --config vite.loader.config.ts",
     "build:content": "vite build --config vite.content.config.ts",
-    "build": "npm run generate:icons && npm run typecheck && npm run build:main && npm run build:content",
+    "build": "npm run generate:icons && npm run typecheck && npm run build:main && npm run build:loader && npm run build:content",
     "build:release": "node scripts/pack-release.mjs",
     "dev:main": "vite build --watch",
     "dev:content": "vite build --config vite.content.config.ts --watch"
