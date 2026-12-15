@@ -1,6 +1,6 @@
 {
   "name": "makesensecheck",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "author": "oiltroil",
   "license": "SEE LICENSE IN LICENSE",
@@ -23,6 +23,7 @@
     "dev:content": "vite build --config vite.content.config.ts --watch"
   },
   "dependencies": {
+    "az": "^0.2.3",
     "dictionary-ru": "^3.0.0",
     "lucide-react": "^0.469.0",
     "nspell": "^2.1.5",

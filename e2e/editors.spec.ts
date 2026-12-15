@@ -162,6 +162,29 @@ test.describe('MakeSenseCheck Chromium E2E: редакторы и UI расши�
     await page.close();
   });
 
+  test('MV3 Service Worker OpenCorpora синтаксис: согласование падежей и обособление причастного оборота офлайн', async () => {
+    const page = await context.newPage();
+    await page.goto(baseUrl);
+
+    const ta = page.locator('#ta');
+    await ta.click();
+    await ta.fill('Мы живём в большой городе. Книга написанная автором лежит на столе.');
+
+    const badge = page.locator('#msc-shadow-host button').filter({ hasText: '2' }).first();
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+
+    await badge.click();
+    const fixAllBtn = page.locator('#msc-shadow-host button', { hasText: 'Исправить всё' });
+    await expect(fixAllBtn).toBeVisible({ timeout: 5_000 });
+    await fixAllBtn.click();
+
+    await expect(ta).toHaveValue(
+      'Мы живём в большом городе. Книга, написанная автором, лежит на столе.',
+      { timeout: 5_000 }
+    );
+    await page.close();
+  });
+
   test('OptionsApp и PopupApp: переключение режимов, вкладок, тем и свёрнутой «Быстрой проверки» без ошибок в консоли', async () => {
     const consoleErrors: string[] = [];
 

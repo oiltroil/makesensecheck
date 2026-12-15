@@ -16,7 +16,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const ROOT = resolve(__dirname, '..');
 
-const outFile = join(tmpdir(), `msc-eval-bundle-${process.pid}.mjs`);
+const outFile = join(ROOT, `.tmp-msc-eval-bundle-${process.pid}.mjs`);
 const constOutFile = join(tmpdir(), `msc-eval-const-${process.pid}.mjs`);
 
 try {
@@ -26,6 +26,7 @@ try {
     format: 'esm',
     platform: 'node',
     target: 'node20',
+    external: ['az'],
     outfile: outFile,
     logLevel: 'silent',
   });

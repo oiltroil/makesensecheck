@@ -13,6 +13,8 @@ import { runRussianGrammarCheck } from './russianGrammarRules';
 import { runRussianMorphologyCheck } from './russianMorphologyRules';
 import { russianPhoneticDistance, suggestRussianWord } from './russianPhoneticRanker';
 import { runRussianPunctuationCheck } from './russianPunctuationRules';
+import { ensureRussianMorphLoaded } from './russianMorphAnalyzer';
+import { runRussianSyntaxCheck } from './russianSyntaxEngine';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
@@ -221,9 +223,15 @@ export async function runLocalSpellcheck(
 
   let loadedChecker: FastRussianDictionary | null = null;
   const loadedCustomSet = new Set(options.customDictionary.map((w) => w.toLowerCase()));
-  if (options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
-    loadedChecker = await getFastRussianDictionary();
-  }
+  const [checkerRes, morphAnalyzer] = await Promise.all([
+    options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))
+      ? getFastRussianDictionary()
+      : Promise.resolve(null),
+    hasCyrillic && (options.enableSpelling || options.enablePunctuation || options.enableLogic)
+      ? ensureRussianMorphLoaded()
+      : Promise.resolve(null),
+  ]);
+  loadedChecker = checkerRes;
   const isValidDictWord = loadedChecker
     ? (w: string) => isCorrectRussianWord(loadedChecker!, w, loadedCustomSet)
     : undefined;
@@ -251,6 +259,15 @@ export async function runLocalSpellcheck(
         isValidWord: isValidDictWord,
       })
     );
+    if (morphAnalyzer) {
+      pushUnique(
+        runRussianSyntaxCheck(text, mask, morphAnalyzer, {
+          enableSpelling: options.enableSpelling,
+          enablePunctuation: options.enablePunctuation && options.enableLocalPunctuation,
+          enableLogic: options.enableLogic,
+        })
+      );
+    }
     // Run explicit team stop-words BEFORE generic spellcheck so non-dictionary slang/diminutives
     // (e.g. "промокодик" -> "промокод") receive the exact team replacement without waking nspell
     if (options.enableStyle && options.teamStopWords && options.teamStopWords.length > 0) {

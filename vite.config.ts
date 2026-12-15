@@ -10,6 +10,16 @@ import { copyFileSync, existsSync, mkdirSync } from 'fs';
 function copyRussianDictionaryPlugin(): Plugin {
   return {
     name: 'msc-copy-russian-dictionary',
+    transform(code, id) {
+      if (process.env.VITEST) return null;
+      if (id.replace(/\\/g, '/').endsWith('/node_modules/az/dist/az.js')) {
+        return {
+          code: code.replace(/var fs = require\('fs'\);/g, 'var fs = null;'),
+          map: null,
+        };
+      }
+      return null;
+    },
     closeBundle() {
       if (process.env.VITEST) return;
       const dictSrcDir = resolve(__dirname, 'node_modules/dictionary-ru');
@@ -28,6 +38,34 @@ function copyRussianDictionaryPlugin(): Plugin {
         copyFileSync(affSrc, resolve(dictDestDir, 'ru.aff'));
         copyFileSync(dicSrc, resolve(dictDestDir, 'ru.dic'));
         console.log('[MakeSenseCheck] Русский словарь (ru.aff, ru.dic) скопирован в dist/dictionaries/');
+      }
+
+      // Copy OpenCorpora morphological analyzer dictionaries (az/dicts) into dist/morph-dicts
+      const morphSrcDir = resolve(__dirname, 'node_modules/az/dicts');
+      const morphDestDir = resolve(__dirname, 'dist/morph-dicts');
+      const morphFiles = [
+        'words.dawg',
+        'prediction-suffixes-0.dawg',
+        'prediction-suffixes-1.dawg',
+        'prediction-suffixes-2.dawg',
+        'p_t_given_w.intdawg',
+        'grammemes.json',
+        'gramtab-opencorpora-int.json',
+        'gramtab-opencorpora-ext.json',
+        'suffixes.json',
+        'paradigms.array',
+      ];
+      if (existsSync(morphSrcDir)) {
+        mkdirSync(morphDestDir, { recursive: true });
+        let copied = 0;
+        for (const f of morphFiles) {
+          const src = resolve(morphSrcDir, f);
+          if (existsSync(src)) {
+            copyFileSync(src, resolve(morphDestDir, f));
+            copied++;
+          }
+        }
+        console.log(`[MakeSenseCheck] OpenCorpora морфословарь (${copied} файлов) скопирован в dist/morph-dicts/`);
       }
     },
   };

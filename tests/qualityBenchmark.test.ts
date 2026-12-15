@@ -273,9 +273,9 @@ describe('Бенчмарк качества офлайн-проверки (180 �
       `Слишком много ложных срабатываний (${(fpRate * 100).toFixed(1)}%, ${falsePositives.length}/${REAL_WORLD_CLEAN_MESSAGES.length}): ${JSON.stringify(falsePositives, null, 2)}`
     ).toBeLessThanOrEqual(0.02);
 
-    // Tier-1 fast dictionary must handle the entire clean corpus quickly without waking heavy nspell
+    // Tier-1 fast dictionary + OpenCorpora morph analyzer must handle the entire clean corpus quickly without waking heavy nspell
     expect(isFullSpellcheckerLoaded()).toBe(false);
-    expect(elapsedMs).toBeLessThan(600);
+    expect(elapsedMs).toBeLessThan(1200);
   });
 
   it('ловит >= 90% из 60 реальных русских ошибок (опечатки, раскладка, пробелы, -тся/-ться, запятые)', async () => {
