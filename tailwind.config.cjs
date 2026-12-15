@@ -9,7 +9,7 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Chistovik calm Scandinavian-editorial neutrals
+        // Calm warm-editorial neutrals
         slate: {
           50: '#F6F7F4',
           100: '#ECEFEA',
@@ -23,8 +23,8 @@ module.exports = {
           900: '#171F1D',
           950: '#0F1413',
         },
-        // Deliberate pine-teal accent (WCAG AA verified on light & dark)
-        blue: {
+        // Explicit brand pine-teal scale (WCAG AA verified: #FFFFFF on #0F766E = 5.47:1, #081715 on #2DD4BF = 9.86:1)
+        brand: {
           50: '#F0FAF8',
           100: '#D8F3EE',
           200: '#B0E6DC',
@@ -41,9 +41,9 @@ module.exports = {
           brand: '#0F766E',
           brandDark: '#2DD4BF',
           spelling: '#DC2626',
-          punctuation: '#EA580C',
-          logic: '#2563EB',
-          style: '#7C3AED',
+          punctuation: '#C2410C',
+          logic: '#1D4ED8',
+          style: '#6D28D9',
           clean: '#15803D',
         },
       },
@@ -58,8 +58,8 @@ module.exports = {
         ],
       },
       boxShadow: {
-        'msc-card': '0 14px 32px -8px rgba(17, 24, 22, 0.22), 0 4px 12px -4px rgba(17, 24, 22, 0.08)',
-        'msc-badge': '0 2px 8px rgba(17, 24, 22, 0.14)',
+        'msc-card': '0 12px 28px -8px rgba(17, 24, 22, 0.2), 0 2px 8px -2px rgba(17, 24, 22, 0.08)',
+        'msc-badge': '0 2px 6px rgba(17, 24, 22, 0.14)',
       },
     },
   },

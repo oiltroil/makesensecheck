@@ -1,10 +1,7 @@
 import type {
-  CheckHistoryEntry,
   FallbackProviderId,
-  IssueCategory,
   MscSettings,
   ProviderId,
-  WeeklyStats,
 } from '../types';
 import { DEFAULT_SETTINGS, MSC_STORAGE_KEYS, PROVIDER_ORDER } from './constants';
 
@@ -35,18 +32,18 @@ function normalizePrimaryProvider(raw: unknown): ProviderId {
   return DEFAULT_SETTINGS.primaryProvider;
 }
 
-function normalizeFallbackProvider(raw: unknown, primary: ProviderId): FallbackProviderId {
+function normalizeFallbackProvider(raw: unknown): FallbackProviderId {
   if (raw === 'none') return 'none';
   if (typeof raw === 'string' && VALID_PROVIDERS.has(raw)) {
     return raw as FallbackProviderId;
   }
-  return primary === 'zai' ? 'pollinations' : DEFAULT_SETTINGS.fallbackProvider;
+  return 'none';
 }
 
 export function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
   if (!raw) return structuredClone(DEFAULT_SETTINGS);
   let primaryProvider = normalizePrimaryProvider(raw.primaryProvider);
-  let fallbackProvider = normalizeFallbackProvider(raw.fallbackProvider, primaryProvider);
+  let fallbackProvider = normalizeFallbackProvider(raw.fallbackProvider);
   const geminiCfg = { ...DEFAULT_SETTINGS.providers.gemini, ...(raw.providers?.gemini ?? {}) };
   if (RETIRED_GEMINI_MODELS.has(geminiCfg.model)) {
     geminiCfg.model = 'gemini-3.5-flash-lite';
@@ -88,14 +85,24 @@ export function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSet
     fallbackProvider = 'none';
   }
 
+  // Preserve existing users who had already enabled cloud consent or local Ollama before v2.3.0
+  const resolvedOfflineOnly =
+    typeof raw.offlineOnly === 'boolean'
+      ? raw.offlineOnly
+      : !(raw.cloudConsentGranted === true || primaryProvider === 'ollama');
+
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
+    offlineOnly: resolvedOfflineOnly,
     primaryProvider,
     fallbackProvider,
     siteTones: {
       ...(raw.siteTones ?? {}),
     },
+    preSendGuardDomains: Array.isArray(raw.preSendGuardDomains)
+      ? raw.preSendGuardDomains.filter((d): d is string => typeof d === 'string')
+      : [],
     categories: {
       ...DEFAULT_SETTINGS.categories,
       ...(raw.categories ?? {}),
@@ -228,129 +235,10 @@ export function isDomainInList(hostname: string, disabledDomains: string[]): boo
   return disabledDomains.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
-export function getCurrentIsoWeekKey(now: Date = new Date()): string {
-  const utc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-  const day = utc.getUTCDay() || 7;
-  utc.setUTCDate(utc.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil((((utc.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
-}
-
-export function createEmptyWeeklyStats(weekKey = getCurrentIsoWeekKey()): WeeklyStats {
-  return {
-    weekKey,
-    fixesApplied: 0,
-    cleanChecks: 0,
-    charsChecked: 0,
-    byCategory: {
-      spelling: 0,
-      punctuation: 0,
-      logic: 0,
-      style: 0,
-    },
-  };
-}
-
-function normalizeWeeklyStats(raw: unknown, currentWeek = getCurrentIsoWeekKey()): WeeklyStats {
-  if (!raw || typeof raw !== 'object') {
-    return createEmptyWeeklyStats(currentWeek);
-  }
-  const obj = raw as Partial<WeeklyStats>;
-  if (obj.weekKey !== currentWeek) {
-    return createEmptyWeeklyStats(currentWeek);
-  }
-  return {
-    weekKey: currentWeek,
-    fixesApplied: typeof obj.fixesApplied === 'number' && obj.fixesApplied >= 0 ? obj.fixesApplied : 0,
-    cleanChecks: typeof obj.cleanChecks === 'number' && obj.cleanChecks >= 0 ? obj.cleanChecks : 0,
-    charsChecked: typeof obj.charsChecked === 'number' && obj.charsChecked >= 0 ? obj.charsChecked : 0,
-    byCategory: {
-      spelling: typeof obj.byCategory?.spelling === 'number' ? obj.byCategory.spelling : 0,
-      punctuation: typeof obj.byCategory?.punctuation === 'number' ? obj.byCategory.punctuation : 0,
-      logic: typeof obj.byCategory?.logic === 'number' ? obj.byCategory.logic : 0,
-      style: typeof obj.byCategory?.style === 'number' ? obj.byCategory.style : 0,
-    },
-  };
-}
-
-export async function getWeeklyStats(): Promise<WeeklyStats> {
-  const data = await chrome.storage.local.get(MSC_STORAGE_KEYS.WEEKLY_STATS);
-  return normalizeWeeklyStats(data[MSC_STORAGE_KEYS.WEEKLY_STATS]);
-}
-
-export async function recordWeeklyFixes(
-  categories: IssueCategory[],
-  becameClean = false,
-  charsCheckedDelta = 0
-): Promise<WeeklyStats> {
-  const current = await getWeeklyStats();
-  const next: WeeklyStats = {
-    weekKey: current.weekKey,
-    fixesApplied: current.fixesApplied + categories.length,
-    cleanChecks: current.cleanChecks + (becameClean ? 1 : 0),
-    charsChecked: (current.charsChecked ?? 0) + Math.max(0, charsCheckedDelta),
-    byCategory: { ...current.byCategory },
-  };
-  for (const cat of categories) {
-    next.byCategory[cat] = (next.byCategory[cat] ?? 0) + 1;
-  }
-  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.WEEKLY_STATS]: next });
-  return next;
-}
-
-const MAX_HISTORY_ITEMS = 25;
-
-export async function getCheckHistory(): Promise<CheckHistoryEntry[]> {
-  const data = await chrome.storage.local.get(MSC_STORAGE_KEYS.CHECK_HISTORY);
-  const raw = data[MSC_STORAGE_KEYS.CHECK_HISTORY];
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is CheckHistoryEntry =>
-      Boolean(item) &&
-      typeof item === 'object' &&
-      typeof (item as CheckHistoryEntry).id === 'string' &&
-      typeof (item as CheckHistoryEntry).originalText === 'string'
-  );
-}
-
-export async function appendCheckHistory(
-  entry: Omit<CheckHistoryEntry, 'id' | 'createdAt'>
-): Promise<CheckHistoryEntry[]> {
-  const trimmed = entry.originalText.trim();
-  if (trimmed.length < 3) return getCheckHistory();
-  const list = await getCheckHistory();
-  // Deduplicate immediate identical consecutive entry
-  const filtered = list.filter((it) => it.originalText.trim() !== trimmed);
-  const nextItem: CheckHistoryEntry = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    createdAt: Date.now(),
-    originalText: trimmed.slice(0, 6000),
-    fixedText: entry.fixedText?.slice(0, 6000),
-    issuesCount: entry.issuesCount,
-    mode: entry.mode,
-  };
-  const next = [nextItem, ...filtered].slice(0, MAX_HISTORY_ITEMS);
-  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.CHECK_HISTORY]: next });
-  return next;
-}
-
-export async function removeCheckHistoryItem(id: string): Promise<CheckHistoryEntry[]> {
-  const list = await getCheckHistory();
-  const next = list.filter((item) => item.id !== id);
-  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.CHECK_HISTORY]: next });
-  return next;
-}
-
-export async function clearCheckHistory(): Promise<void> {
-  await chrome.storage.local.set({ [MSC_STORAGE_KEYS.CHECK_HISTORY]: [] });
-}
-
 export function subscribeStorageChanges(callbacks: {
   onSettingsChange?: (settings: MscSettings) => void;
   onDictionaryChange?: (words: string[]) => void;
   onDisabledDomainsChange?: (domains: string[]) => void;
-  onWeeklyStatsChange?: (stats: WeeklyStats) => void;
 }): () => void {
   const listener = (
     changes: Record<string, chrome.storage.StorageChange>,
@@ -369,11 +257,6 @@ export function subscribeStorageChanges(callbacks: {
     if (changes[MSC_STORAGE_KEYS.DISABLED_DOMAINS] && callbacks.onDisabledDomainsChange) {
       const val = changes[MSC_STORAGE_KEYS.DISABLED_DOMAINS].newValue;
       callbacks.onDisabledDomainsChange(Array.isArray(val) ? val : []);
-    }
-    if (changes[MSC_STORAGE_KEYS.WEEKLY_STATS] && callbacks.onWeeklyStatsChange) {
-      callbacks.onWeeklyStatsChange(
-        normalizeWeeklyStats(changes[MSC_STORAGE_KEYS.WEEKLY_STATS].newValue)
-      );
     }
   };
 

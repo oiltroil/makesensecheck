@@ -1,4 +1,3 @@
-import nspell from 'nspell';
 import type { TautologyMode, TextIssue, TextTone } from '../types';
 import { runEditorialCheck } from './editorialRules';
 import {
@@ -9,9 +8,10 @@ import {
 import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck } from './layoutDetector';
+import { LruCache } from './lruCache';
 import { runRussianGrammarCheck } from './russianGrammarRules';
 import { runRussianMorphologyCheck } from './russianMorphologyRules';
-import { suggestRussianWord } from './russianPhoneticRanker';
+import { russianPhoneticDistance, suggestRussianWord } from './russianPhoneticRanker';
 import { runRussianPunctuationCheck } from './russianPunctuationRules';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
@@ -19,13 +19,9 @@ import { buildNonProseMask } from './textMasking';
 import { runTypographyHints } from './typographyRules';
 import { UNAMBIGUOUS_YO_MAP } from './yoDictionary';
 
-type NSpellInstance = ReturnType<typeof nspell>;
-
-let rawDictTextsPromise: Promise<{ affText: string; dicText: string }> | null = null;
 let fastDictInstance: FastRussianDictionary | null = null;
 let fastDictLoading: Promise<FastRussianDictionary> | null = null;
-let spellcheckerInstance: NSpellInstance | null = null;
-let spellcheckerLoading: Promise<NSpellInstance> | null = null;
+const suggestionCache = new LruCache<string[]>(2000, 30 * 60 * 1000);
 
 // Cyrillic-Latin homoglyph mapping (common keyboard layout mistakes inside Russian words)
 const LATIN_TO_CYRILLIC_LOOKALIKES: Record<string, string> = {
@@ -68,32 +64,21 @@ function getContextSnippet(text: string, start: number, end: number): string {
 }
 
 async function loadRawRussianDictionaryTexts(): Promise<{ affText: string; dicText: string }> {
-  if (rawDictTextsPromise) return rawDictTextsPromise;
+  const affUrl = chrome.runtime.getURL('dictionaries/ru.aff');
+  const dicUrl = chrome.runtime.getURL('dictionaries/ru.dic');
+  const [affResp, dicResp] = await Promise.all([fetch(affUrl), fetch(dicUrl)]);
 
-  rawDictTextsPromise = (async () => {
-    const affUrl = chrome.runtime.getURL('dictionaries/ru.aff');
-    const dicUrl = chrome.runtime.getURL('dictionaries/ru.dic');
-    const [affResp, dicResp] = await Promise.all([fetch(affUrl), fetch(dicUrl)]);
-
-    if (!affResp.ok || !dicResp.ok) {
-      throw new Error('Не удалось загрузить локальный русский словарь MakeSenseCheck.');
-    }
-
-    const [affText, dicText] = await Promise.all([affResp.text(), dicResp.text()]);
-    return { affText, dicText };
-  })();
-
-  try {
-    return await rawDictTextsPromise;
-  } catch (err) {
-    rawDictTextsPromise = null;
-    throw err;
+  if (!affResp.ok || !dicResp.ok) {
+    throw new Error('Не удалось загрузить локальный русский словарь MakeSenseCheck.');
   }
+
+  const [affText, dicText] = await Promise.all([affResp.text(), dicResp.text()]);
+  return { affText, dicText };
 }
 
 /**
- * Tier-1 fast offline Russian dictionary (~50 ms cold start vs ~2,400 ms for nspell).
- * Handles 100% of `.correct()` lookups across all 146k Russian stems + modern vocabulary.
+ * Fast offline Russian dictionary (~50 ms cold start, zero heavy nspell runtime overhead).
+ * Raw 3.5 MB dictionary strings are released for GC immediately after parsing.
  */
 export async function getFastRussianDictionary(): Promise<FastRussianDictionary> {
   if (fastDictInstance) return fastDictInstance;
@@ -116,34 +101,11 @@ export async function getFastRussianDictionary(): Promise<FastRussianDictionary>
 }
 
 /**
- * Returns true if the heavy Tier-2 nspell engine has been loaded in this runtime.
+ * Always false in v2.3+: heavy Tier-2 nspell has been fully replaced by cached
+ * FastRussianDictionary + phonetic/ЙЦУКЕН 2-edit ranking (eliminating 2-8s SW freezes).
  */
 export function isFullSpellcheckerLoaded(): boolean {
-  return spellcheckerInstance !== null;
-}
-
-/**
- * Tier-2 lazy nspell fallback (loaded ONLY when fast 1-edit + phonetic suggestions
- * find no candidates for a complex multi-character typo).
- */
-export async function getRussianSpellchecker(): Promise<NSpellInstance> {
-  if (spellcheckerInstance) return spellcheckerInstance;
-  if (spellcheckerLoading) return spellcheckerLoading;
-
-  spellcheckerLoading = (async () => {
-    const { affText, dicText } = await loadRawRussianDictionaryTexts();
-    const checker = nspell(affText, dicText);
-    applyModernRussianVocabulary(checker);
-    spellcheckerInstance = checker;
-    return checker;
-  })();
-
-  try {
-    return await spellcheckerLoading;
-  } catch (err) {
-    spellcheckerLoading = null;
-    throw err;
-  }
+  return false;
 }
 
 function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: Set<string>): boolean {
@@ -211,6 +173,7 @@ export interface LocalCheckOptions {
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
   enableAutoDash?: boolean;
+  enableTypographyQuotes?: boolean;
   enableGlavredFilter: boolean;
   enableHumanizerFilter?: boolean;
   enableLongSentenceHint?: boolean;
@@ -452,11 +415,14 @@ export async function runLocalSpellcheck(
         }
       }
 
-      // Skip capitalized proper nouns:
-      // 1) inside quotes («Весталаб», "ВкусВилл")
-      // 2) mid-sentence names/cities/brands (e.g. "Эллиночка", "Астана", "Дринкит")
-      // 3) clear Russian diminutive/patronymic/surname forms even at sentence start ("Эллиночка, привет!")
+      // Smart proper-noun classifier:
+      // 1) Quoted names («Весталаб», "ВкусВилл") are always skipped.
+      // 2) Mid-sentence capitalized words not in the dictionary are STILL checked for
+      //    close same-initial typos of real words or known cities ("Маскве" -> "Москве",
+      //    "Панедельник" -> "понедельник", "Добрый Вечир" -> "Вечер"), while genuine
+      //    proper names / brands ("Эллиночка", "Астаны", "Юджайле") are skipped cleanly!
       const isCapitalized = word[0] !== word[0].toLowerCase() && word[0] === word[0].toUpperCase();
+      let isMidSentenceProperCandidate = false;
       if (isCapitalized && /^[А-ЯЁ][а-яё-]+$/.test(word)) {
         const beforeCh = text[start - 1] ?? '';
         const afterCh = text[end] ?? '';
@@ -473,27 +439,45 @@ export async function runLocalSpellcheck(
           beforeTrimmed.length === 0 ||
           /[.!?\n\r…—–]/.test(prevSignificant);
         if (!isSentenceStart) {
-          continue;
-        }
-        if (
+          isMidSentenceProperCandidate = true;
+        } else if (
           /^[А-ЯЁ][а-яё]{3,}(?:очк[аиеу]|ечк[аиеу]|еньк[аиеу]|ович|евич|овна|евна|енко|чук)$/.test(
             word
           )
         ) {
-          continue;
+          isMidSentenceProperCandidate = true;
         }
       }
 
       // Main fast dictionary check (skip if already covered by contextual grammar rule)
       if (!grammarCovers(start, end) && !isCorrectRussianWord(checker, word, customSet)) {
-        const isCandValid = (cand: string) => isCorrectRussianWord(checker, cand, customSet);
-        let rankedSuggestions = suggestRussianWord(lower, isCandValid, []);
-        // Lazy Tier-2 nspell fallback only for complex multi-character typos with 0 fast hits
-        if (rankedSuggestions.length === 0) {
-          const fullNspell = await getRussianSpellchecker();
-          const rawSuggestions = fullNspell.suggest(lower);
-          rankedSuggestions = suggestRussianWord(lower, isCandValid, rawSuggestions);
+        const isCandValid = isCapitalized
+          ? (cand: string) =>
+              isCorrectRussianWord(checker, cand, customSet) ||
+              isCorrectRussianWord(checker, cand[0].toUpperCase() + cand.slice(1), customSet)
+          : (cand: string) => isCorrectRussianWord(checker, cand, customSet);
+        const capPrefix = isCapitalized ? 'U:' : 'L:';
+        const cacheKey = customSet.size > 0 ? `${capPrefix}${lower}|c:${customSet.size}` : `${capPrefix}${lower}`;
+        let rankedSuggestions = suggestionCache.get(cacheKey);
+        if (rankedSuggestions === undefined) {
+          rankedSuggestions = suggestRussianWord(lower, isCandValid, []);
+          suggestionCache.set(cacheKey, rankedSuggestions);
         }
+
+        if (isMidSentenceProperCandidate) {
+          // Only flag a capitalized mid-sentence word if it has a very close same-first-letter
+          // phonetic/transposition match (e.g. "Маскве" -> "Москве", "Панедельник" -> "понедельник").
+          const top = rankedSuggestions[0];
+          const isCloseSameInitialTypo =
+            Boolean(top) &&
+            top[0].toLowerCase() === lower[0] &&
+            lower.length >= 5 &&
+            russianPhoneticDistance(lower, top) <= 0.55;
+          if (!isCloseSameInitialTypo) {
+            continue;
+          }
+        }
+
         const suggestions = Array.from(
           new Set(rankedSuggestions.map((s) => matchWordCase(word, s)))
         ).slice(0, 3);
@@ -534,7 +518,7 @@ export async function runLocalSpellcheck(
         if (isMasked(start, end)) continue;
         punctRanges.push([start, end]);
         issues.push({
-          id: `msc-local-p-nospace-${start}`,
+          id: `msc-local-p-swapped-${start}`,
           category: 'punctuation',
           originalFragment: full,
           contextSnippet: getContextSnippet(text, start, end),
@@ -637,8 +621,8 @@ export async function runLocalSpellcheck(
         });
       }
 
-      // B5. Hyphen with spaces instead of Russian em-dash: " - " -> " — " (can be toggled off)
-      if (options.enableAutoDash ?? true) {
+      // B5. Hyphen with spaces instead of Russian em-dash: " - " -> " — " (opt-in editorial toggle)
+      if (options.enableAutoDash ?? false) {
         const hyphenAsDash = /([А-Яа-яЁё0-9»)]) - ([А-Яа-яЁё0-9«(])/g;
         while ((m = hyphenAsDash.exec(text)) !== null) {
           const start = m.index + m[1].length;
@@ -771,8 +755,8 @@ export async function runLocalSpellcheck(
       }
     }
 
-    // B6. Straight double quotes around Russian phrases -> Russian guillemets «...»
-    if (options.enableStyle) {
+    // B6. Straight double quotes around Russian phrases -> Russian guillemets «...» (opt-in editorial toggle)
+    if (options.enableStyle && (options.enableTypographyQuotes ?? false)) {
       const straightQuotes = /"([^"\n]{2,80})"/g;
       let qm: RegExpExecArray | null;
       while ((qm = straightQuotes.exec(text)) !== null) {
@@ -813,7 +797,7 @@ export async function runLocalSpellcheck(
   }
 
   // --- PART C2: Offline Humanizer AI-Tell Filter (0 ms, 0 API tokens) ---
-  if (options.enableStyle && (options.enableHumanizerFilter ?? true) && (hasCyrillic || hasLatin)) {
+  if (options.enableStyle && (options.enableHumanizerFilter ?? false) && (hasCyrillic || hasLatin)) {
     pushUnique(runHumanizerCheck(text, mask));
   }
 
@@ -832,10 +816,10 @@ export async function runLocalSpellcheck(
     pushUnique(
       runEditorialCheck(text, mask, {
         enableGlavred: options.enableLogic && options.enableGlavredFilter,
-        enableFillerWords: options.enableStyle && (options.enableFillerWords ?? true),
-        enableEuphony: options.enableStyle && (options.enableEuphonyCheck ?? true),
-        enablePassiveAgent: options.enableStyle && (options.enableHumanizerFilter ?? true),
-        enableConsistency: (options.enableConsistencyCheck ?? true) && (options.enableStyle || options.enableSpelling),
+        enableFillerWords: options.enableStyle && (options.enableFillerWords ?? false),
+        enableEuphony: options.enableStyle && (options.enableEuphonyCheck ?? false),
+        enablePassiveAgent: options.enableStyle && (options.enableHumanizerFilter ?? false),
+        enableConsistency: (options.enableConsistencyCheck ?? false) && (options.enableStyle || options.enableSpelling),
         tone: options.tone,
       })
     );
@@ -855,7 +839,7 @@ export async function runLocalSpellcheck(
   }
 
   // --- PART E: Offline Overloaded / Long Sentence Hint (0 ms, 0 API tokens) ---
-  if (options.enableStyle && (options.enableLongSentenceHint ?? true) && hasCyrillic) {
+  if (options.enableStyle && (options.enableLongSentenceHint ?? false) && hasCyrillic) {
     const sentences = splitIntoSentences(text);
     for (const s of sentences) {
       if (s.text.includes('\n')) continue;

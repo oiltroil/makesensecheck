@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  attachSpellcheckSuppression,
   createContentEditableRange,
   resolveSafeRange,
+  restoreSpellcheckAttribute,
   walkContentEditableSegments,
 } from '../src/content/dom/fieldAdapter';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
@@ -211,5 +213,27 @@ describe('Надёжность редактора: безопасные смещ
       text = text.slice(0, safe![0]) + op.originalFragment + text.slice(safe![1]);
     }
     expect(text).toBe(original);
+  });
+
+  it('подавление нативного spellcheck восстанавливает исходный атрибут на detach', () => {
+    const attrs = new Map<string, string>();
+    const fakeEl = {
+      getAttribute: (k: string) => attrs.get(k) ?? null,
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      removeAttribute: (k: string) => attrs.delete(k),
+    } as unknown as HTMLElement;
+
+    // Without initial attribute -> sets false, then removes on detach
+    attachSpellcheckSuppression(fakeEl);
+    expect(fakeEl.getAttribute('spellcheck')).toBe('false');
+    restoreSpellcheckAttribute(fakeEl);
+    expect(fakeEl.getAttribute('spellcheck')).toBeNull();
+
+    // With initial spellcheck="true" -> sets false, then restores "true" on detach
+    attrs.set('spellcheck', 'true');
+    attachSpellcheckSuppression(fakeEl);
+    expect(fakeEl.getAttribute('spellcheck')).toBe('false');
+    restoreSpellcheckAttribute(fakeEl);
+    expect(fakeEl.getAttribute('spellcheck')).toBe('true');
   });
 });

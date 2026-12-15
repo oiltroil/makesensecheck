@@ -1,7 +1,32 @@
 export type EditableElement = HTMLTextAreaElement | HTMLInputElement | HTMLElement;
 
 const fieldIds = new WeakMap<HTMLElement, string>();
+const originalSpellcheckAttr = new WeakMap<HTMLElement, string | null>();
 let nextFieldSeq = 1;
+
+/**
+ * Temporarily suppresses native browser red wavy underlines while MakeSenseCheck is active on a field,
+ * storing the original spellcheck attribute so it can be restored cleanly on detach.
+ */
+export function attachSpellcheckSuppression(el: EditableElement): void {
+  if (!originalSpellcheckAttr.has(el)) {
+    originalSpellcheckAttr.set(el, el.getAttribute('spellcheck'));
+  }
+  if (el.getAttribute('spellcheck') !== 'false') {
+    el.setAttribute('spellcheck', 'false');
+  }
+}
+
+export function restoreSpellcheckAttribute(el: EditableElement): void {
+  if (!originalSpellcheckAttr.has(el)) return;
+  const orig = originalSpellcheckAttr.get(el);
+  originalSpellcheckAttr.delete(el);
+  if (orig === null || orig === undefined) {
+    el.removeAttribute('spellcheck');
+  } else {
+    el.setAttribute('spellcheck', orig);
+  }
+}
 
 export function getFieldId(el: HTMLElement): string {
   let id = fieldIds.get(el);
@@ -60,8 +85,9 @@ function isUtilityOrCodeField(el: Element): boolean {
   if (autocomplete && EXCLUDED_AUTOCOMPLETE_RE.test(autocomplete)) return true;
 
   // For single-line <input>, skip search / login / OTP / promo / spellcheck="false" utility boxes
+  // (ignoring spellcheck="false" that MakeSenseCheck itself applied while active).
   if (el instanceof HTMLInputElement) {
-    if (el.getAttribute('spellcheck') === 'false') return true;
+    if (el.getAttribute('spellcheck') === 'false' && !originalSpellcheckAttr.has(el)) return true;
     const hintText = [
       el.name,
       el.id,
@@ -445,9 +471,37 @@ export function getFieldSelection(el: EditableElement): FieldSelectionInfo | nul
   if (start === -1 || end === -1 || end <= start) {
     const selectedText = stripZeroWidth(sel.toString());
     if (!selectedText.trim()) return null;
-    const idx = fullText.indexOf(selectedText);
-    if (idx === -1) return null;
-    return { start: idx, end: idx + selectedText.length, text: selectedText };
+
+    // Estimate approximate logical offset of range.startContainer so duplicate words pick the right occurrence
+    let approxOffset = 0;
+    for (const seg of segments) {
+      if (seg.node === range.startContainer) {
+        approxOffset = seg.start;
+        break;
+      }
+      if (typeof seg.node.compareDocumentPosition === 'function') {
+        const rel = seg.node.compareDocumentPosition(range.startContainer);
+        if (rel & Node.DOCUMENT_POSITION_FOLLOWING) {
+          approxOffset = seg.end;
+        }
+      }
+    }
+
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    let pos = 0;
+    while (pos <= fullText.length) {
+      const found = fullText.indexOf(selectedText, pos);
+      if (found === -1) break;
+      const dist = Math.abs(found - approxOffset);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = found;
+      }
+      pos = found + 1;
+    }
+    if (bestIdx === -1) return null;
+    return { start: bestIdx, end: bestIdx + selectedText.length, text: selectedText };
   }
 
   return {
@@ -532,10 +586,11 @@ export function replaceTextRange(
 
     // Stage 1: Prefer native execCommand('insertText') on selected range to preserve browser Ctrl+Z Undo stack
     // without emitting duplicate synthetic beforeinput events.
+    const doc = el.ownerDocument || document;
     let appliedNatively = false;
     try {
       el.setSelectionRange(startOffset, endOffset);
-      document.execCommand('insertText', false, replacement);
+      doc.execCommand('insertText', false, replacement);
       appliedNatively = el.value === nextValue;
     } catch {
       appliedNatively = false;
@@ -614,10 +669,15 @@ export function replaceTextRange(
   const range = createContentEditableRange(el, startOffset, endOffset);
   if (!range) return false;
 
+  const rangeMatchesTarget = (candidate: Range | null): boolean => {
+    if (!candidate) return false;
+    const plain = stripZeroWidth(candidate.toString());
+    return plain === targetSlice || plain.replace(/\r?\n/g, '\n') === targetSlice;
+  };
+
   // Hard integrity guard: verify the DOM Range text matches the exact logical slice before mutating!
   // Prevents slicing the wrong characters in ProseMirror/TipTap when DOM nodes have zero-width chars or inline wrappers.
-  const rangePlain = stripZeroWidth(range.toString());
-  if (rangePlain !== targetSlice && rangePlain.replace(/\r?\n/g, '\n') !== targetSlice) {
+  if (!rangeMatchesTarget(range)) {
     return false;
   }
 
@@ -631,10 +691,13 @@ export function replaceTextRange(
     if (afterText === beforeText) return false;
     // Allow minor trailing newline normalization by ProseMirror / Quill / Slate
     if (afterText.replace(/\n+$/, '') === expectedText.replace(/\n+$/, '')) return true;
-    return (
-      replacement.length > 0 &&
-      afterText.slice(startOffset, startOffset + replacement.length) === replacement
-    );
+    if (replacement.length === 0) {
+      return (
+        afterText.length < beforeText.length &&
+        afterText.slice(0, startOffset) === beforeText.slice(0, startOffset)
+      );
+    }
+    return afterText.slice(startOffset, startOffset + replacement.length) === replacement;
   };
 
   el.focus();
@@ -658,6 +721,9 @@ export function replaceTextRange(
   // dispatch a cancelable beforeinput with insertReplacementText and check whether the editor handled it.
   if (!replaced) {
     const retryRange = createContentEditableRange(el, startOffset, endOffset);
+    if (!rangeMatchesTarget(retryRange)) {
+      return false;
+    }
     if (retryRange && sel) {
       sel.removeAllRanges();
       sel.addRange(retryRange);
@@ -679,6 +745,9 @@ export function replaceTextRange(
   // Stage 3: Synthetic plain-text ClipboardEvent('paste') — widely supported by Slate, Lexical, Discord, Notion.
   if (!replaced) {
     const retryRange = createContentEditableRange(el, startOffset, endOffset);
+    if (!rangeMatchesTarget(retryRange)) {
+      return false;
+    }
     if (retryRange && sel) {
       sel.removeAllRanges();
       sel.addRange(retryRange);
@@ -701,9 +770,7 @@ export function replaceTextRange(
   // Stage 4: Last-resort direct DOM mutation for plain contenteditable divs (only if Range still matches!)
   if (!replaced) {
     const fallbackRange = createContentEditableRange(el, startOffset, endOffset);
-    if (!fallbackRange) return false;
-    const fbPlain = stripZeroWidth(fallbackRange.toString());
-    if (fbPlain !== targetSlice && fbPlain.replace(/\r?\n/g, '\n') !== targetSlice) {
+    if (!fallbackRange || !rangeMatchesTarget(fallbackRange)) {
       return false;
     }
     fallbackRange.deleteContents();
@@ -760,10 +827,36 @@ export function restoreFieldTextSnapshot(
     return ok;
   }
 
-  // ContentEditable: select all contents & replace atomically
+  // ContentEditable: prefer native browser Undo first so rich HTML formatting and inline chips survive intact
+  const doc = el.ownerDocument || document;
+  const win = doc.defaultView || window;
   el.focus();
-  const sel = window.getSelection();
-  const fullRange = document.createRange();
+
+  if (previousText.includes('\uFFFC')) {
+    // Never select-all & overwrite non-editable inline mention chips (\uFFFC) with plain text
+    try {
+      doc.execCommand('undo');
+      if (getFieldText(el) === previousText) {
+        return true;
+      }
+    } catch {
+      // Ignore
+    }
+    return false;
+  }
+
+  // Try native browser Undo first when restoring a recent single edit (preserves <b>, <a>, paragraph structure)
+  try {
+    doc.execCommand('undo');
+    if (getFieldText(el) === previousText) {
+      return true;
+    }
+  } catch {
+    // Fall through to atomic snapshot replacement
+  }
+
+  const sel = win.getSelection();
+  const fullRange = doc.createRange();
   fullRange.selectNodeContents(el);
   if (sel) {
     sel.removeAllRanges();
@@ -772,7 +865,7 @@ export function restoreFieldTextSnapshot(
 
   let done = false;
   try {
-    done = document.execCommand('insertText', false, previousText);
+    done = doc.execCommand('insertText', false, previousText);
   } catch {
     done = false;
   }
@@ -780,7 +873,7 @@ export function restoreFieldTextSnapshot(
   // Intermediate ClipboardEvent('paste') fallback for Slate / Lexical / Notion / Discord
   if (!done || getFieldText(el) !== previousText) {
     if (sel) {
-      const retryFull = document.createRange();
+      const retryFull = doc.createRange();
       retryFull.selectNodeContents(el);
       sel.removeAllRanges();
       sel.addRange(retryFull);
@@ -801,8 +894,10 @@ export function restoreFieldTextSnapshot(
   }
 
   if (!done || getFieldText(el) !== previousText) {
-    fullRange.deleteContents();
-    fullRange.insertNode(document.createTextNode(previousText));
+    const fallbackFull = doc.createRange();
+    fallbackFull.selectNodeContents(el);
+    fallbackFull.deleteContents();
+    fallbackFull.insertNode(doc.createTextNode(previousText));
     try {
       el.dispatchEvent(
         new InputEvent('input', {

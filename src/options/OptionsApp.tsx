@@ -13,6 +13,7 @@ import {
   Shield,
   Sliders,
   Sun,
+  X,
 } from 'lucide-react';
 import type {
   MscSettings,
@@ -31,6 +32,7 @@ import {
   saveSettings,
   setDomainDisabled,
 } from '../core/storage';
+import { decodeTeamRulesPack, encodeTeamRulesPack } from '../core/teamPack';
 import { BrandLogo } from '../shared/BrandLogo';
 import { useDocumentThemeSync } from '../shared/theme';
 import { CheckingSettingsSection } from './components/CheckingSettingsSection';
@@ -69,9 +71,9 @@ export const OptionsApp: React.FC = () => {
 
   const currentVersion = (() => {
     try {
-      return chrome.runtime.getManifest().version || '2.1.0';
+      return chrome.runtime.getManifest().version || '2.3.0';
     } catch {
-      return '2.1.0';
+      return '2.3.0';
     }
   })();
 
@@ -97,14 +99,6 @@ export const OptionsApp: React.FC = () => {
       setShowWelcome(isWelcomeUrl || (!onboardingDone && !hasAnyKey));
       setLoaded(true);
     });
-
-    sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: false })
-      .then((info) => {
-        if (info && typeof info.hasUpdate === 'boolean') {
-          setUpdateInfo(info);
-        }
-      })
-      .catch(() => {});
   }, []);
 
   const persist = async (next: MscSettings) => {
@@ -297,6 +291,64 @@ export const OptionsApp: React.FC = () => {
     }
   };
 
+  const handleCopyTeamPack = async () => {
+    try {
+      const encoded = await encodeTeamRulesPack({
+        customDictionary: dictionary,
+        teamStopWords: settings.teamStopWords ?? [],
+        siteTones: settings.siteTones,
+        customStyleGuide: settings.customStyleGuide ?? '',
+      });
+      await navigator.clipboard.writeText(encoded);
+      setImportStatus({
+        ok: true,
+        text: `Командный пакет скопирован (${encoded.length} симв.). Отправьте строку коллеге для импорта в 1 клик (API-ключи не включаются).`,
+      });
+    } catch {
+      setImportStatus({
+        ok: false,
+        text: 'Не удалось скопировать командный пакет в буфер обмена.',
+      });
+    }
+  };
+
+  const handleImportTeamPack = async (packString: string) => {
+    try {
+      const pack = await decodeTeamRulesPack(packString);
+      const mergedDict = Array.from(new Set([...dictionary, ...pack.customDictionary])).sort((a, b) =>
+        a.localeCompare(b, 'ru')
+      );
+      await chrome.storage.local.set({
+        [MSC_STORAGE_KEYS.CUSTOM_DICTIONARY]: mergedDict,
+      });
+      setDictionary(mergedDict);
+
+      const existingStops = new Map(
+        (settings.teamStopWords ?? []).map((x) => [x.word.toLowerCase(), x])
+      );
+      for (const st of pack.teamStopWords) {
+        existingStops.set(st.word.toLowerCase(), st);
+      }
+      const nextSettings: MscSettings = {
+        ...settings,
+        teamStopWords: Array.from(existingStops.values()),
+        siteTones: { ...settings.siteTones, ...pack.siteTones },
+        customStyleGuide: pack.customStyleGuide || settings.customStyleGuide,
+      };
+      await persist(nextSettings);
+
+      setImportStatus({
+        ok: true,
+        text: `Пакет правил применён: ${mergedDict.length} слов в словаре, ${existingStops.size} стоп-слов, ${Object.keys(nextSettings.siteTones).length} тонов.`,
+      });
+    } catch (err) {
+      setImportStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Не удалось импортировать пакет правил.',
+      });
+    }
+  };
+
   if (!loaded) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F4F3EE] text-[#404F4A] dark:bg-[#0C1110] dark:text-[#B3C2BC]">
@@ -355,7 +407,7 @@ export const OptionsApp: React.FC = () => {
                   onClick={() => void persist({ ...settings, theme: id })}
                   className={`rounded-md p-1.5 transition-colors ${
                     settings.theme === id
-                      ? 'bg-white text-teal-800 shadow-sm dark:bg-slate-700 dark:text-teal-300'
+                      ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-400'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
@@ -384,7 +436,7 @@ export const OptionsApp: React.FC = () => {
               onClick={() => setActiveTab(id)}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
                 activeTab === id
-                  ? 'bg-teal-700 text-white dark:bg-teal-600'
+                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#081715]'
                   : 'text-slate-700 hover:bg-white hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-900'
               }`}
             >
@@ -470,11 +522,21 @@ export const OptionsApp: React.FC = () => {
             </section>
           )}
 
-          {showWelcome && (
-            <section className="rounded-xl border border-teal-300 bg-teal-50/70 p-5 text-slate-900 dark:border-teal-900 dark:bg-teal-950/30 dark:text-slate-100">
-              <div className="mb-2 flex items-center gap-3">
-                <BrandLogo size={44} variant="mascot" mood="happy" className="shrink-0" />
-                <h2 className="text-base font-bold">Добро пожаловать в MakeSenseCheck</h2>
+          {showWelcome && activeTab === 'providers' && (
+            <section className="rounded-xl border border-brand-200 bg-brand-50/70 p-5 text-slate-900 dark:border-brand-800 dark:bg-brand-950/30 dark:text-slate-100">
+              <div className="mb-2 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <BrandLogo size={40} variant="mascot" mood="happy" className="shrink-0" />
+                  <h2 className="text-base font-bold">Добро пожаловать в MakeSenseCheck</h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Скрыть приветствие"
+                  onClick={() => void completeOnboarding()}
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
               <p className="mb-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                 Офлайн-проверка уже работает локально и не отправляет текст в сеть. Вы можете
@@ -490,7 +552,7 @@ export const OptionsApp: React.FC = () => {
                       mode: 'manual',
                     })
                   }
-                  className="rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+                  className="rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
                 >
                   Остаться только офлайн
                 </button>
@@ -503,7 +565,7 @@ export const OptionsApp: React.FC = () => {
                       primaryProvider: 'ollama',
                     });
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
                 >
                   Настроить локальную Ollama
                 </button>
@@ -517,7 +579,7 @@ export const OptionsApp: React.FC = () => {
                       cloudConsentGranted: true,
                     });
                   }}
-                  className="rounded-lg border border-teal-400 bg-white px-3.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-900 dark:text-teal-200"
+                  className="rounded-lg border border-brand-300 bg-white px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-50 dark:border-brand-700 dark:bg-slate-900 dark:text-brand-300 dark:hover:bg-slate-800"
                 >
                   Разрешить Pollinations
                 </button>
@@ -551,6 +613,8 @@ export const OptionsApp: React.FC = () => {
               onPersist={persist}
               onExportProfile={handleExportProfile}
               onImportProfile={handleImportProfile}
+              onCopyTeamPack={handleCopyTeamPack}
+              onImportTeamPack={handleImportTeamPack}
               importStatus={importStatus}
             />
           )}

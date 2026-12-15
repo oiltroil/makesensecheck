@@ -1,6 +1,6 @@
 {
   "name": "makesensecheck",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "author": "oiltroil",
   "license": "SEE LICENSE IN LICENSE",
@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "eval": "node scripts/eval-quality.mjs --strict",
+    "qa:agent": "npm run typecheck && npm test && npm run eval && npm run build && npm run test:e2e",
     "build:main": "vite build",
     "build:loader": "vite build --config vite.loader.config.ts",
     "build:content": "vite build --config vite.content.config.ts",

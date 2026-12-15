@@ -128,10 +128,32 @@ export function resolveFragmentOffsets(
   const normSlice = normChars.join('');
   const normFrag = normalizeSoft(fragment);
 
-  const normIdx = normSlice.indexOf(normFrag);
-  if (normIdx !== -1 && normFrag.length > 0) {
-    const rawStart = origIdxMap[normIdx];
-    const lastNormPos = Math.min(origIdxMap.length - 1, normIdx + normFrag.length - 1);
+  const normMatches = findAllOccurrences(normSlice, normFrag);
+  if (normMatches.length > 0 && normFrag.length > 0) {
+    let bestNormIdx = normMatches[0];
+    if (normMatches.length > 1 && contextSnippet) {
+      const normCtx = normalizeSoft(contextSnippet);
+      let bestScore = -1;
+      for (const pos of normMatches) {
+        const localCtx = normSlice.slice(
+          Math.max(0, pos - 24),
+          Math.min(normSlice.length, pos + normFrag.length + 24)
+        );
+        let score = 0;
+        if (normCtx && localCtx.includes(normCtx)) score += 100;
+        else if (normCtx) {
+          for (const w of normCtx.split(' ')) {
+            if (w.length > 1 && localCtx.includes(w)) score += w.length;
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestNormIdx = pos;
+        }
+      }
+    }
+    const rawStart = origIdxMap[bestNormIdx];
+    const lastNormPos = Math.min(origIdxMap.length - 1, bestNormIdx + normFrag.length - 1);
     const rawEnd = origIdxMap[lastNormPos] + 1;
     return { startOffset: safeStart + rawStart, endOffset: safeStart + rawEnd };
   }

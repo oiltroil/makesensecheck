@@ -28,7 +28,7 @@ import type {
   TextTone,
   UpdateCheckResult,
 } from '../types';
-import { collectCleanFixedSentences, type EditedRange } from '../core/acceptedFixes';
+import { applyBatchIssuesToText, applySingleIssueToText } from '../core/issueApplier';
 import type { MscMessage } from '../types/messages';
 import {
   CATEGORY_META,
@@ -96,18 +96,17 @@ export const PopupApp: React.FC = () => {
   useDocumentThemeSync(settings.theme);
 
   useEffect(() => {
+    document.documentElement.classList.toggle('msc-panel', isSidePanel);
+    return () => {
+      document.documentElement.classList.remove('msc-panel');
+    };
+  }, [isSidePanel]);
+
+  useEffect(() => {
     Promise.all([getSettings(), getDisabledDomains()]).then(([s, d]) => {
       setSettings(s);
       setDisabledDomains(d);
     });
-
-    sendMsg<UpdateCheckResult>({ type: 'msc:check-update', force: false })
-      .then((info) => {
-        if (info && typeof info.hasUpdate === 'boolean') {
-          setUpdateInfo(info);
-        }
-      })
-      .catch(() => {});
 
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const urlStr = tabs[0]?.url;
@@ -262,86 +261,28 @@ export const PopupApp: React.FC = () => {
   };
 
   const applySandboxFix = (issue: TextIssue, replacement: string) => {
+    const res = applySingleIssueToText(sandboxText, sandboxIssues, issue, replacement);
+    if (res.appliedCount === 0) return;
     setSandboxPrevText(sandboxText);
-    const nextText =
-      sandboxText.slice(0, issue.startOffset) +
-      replacement +
-      sandboxText.slice(issue.endOffset);
-    const delta = replacement.length - (issue.endOffset - issue.startOffset);
-    const nextRemaining = sandboxIssues
-      .filter((i) => i.id !== issue.id)
-      .map((i) =>
-        i.startOffset >= issue.endOffset
-          ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
-          : i
-      );
-    setSandboxText(nextText);
-    setSandboxIssues(nextRemaining);
-    const cleanSentences = collectCleanFixedSentences(
-      nextText,
-      [{ start: issue.startOffset, end: issue.startOffset + replacement.length }],
-      nextRemaining
-    );
-    if (cleanSentences.length > 0) {
+    setSandboxText(res.text);
+    setSandboxIssues(res.remainingIssues);
+    if (res.cleanSentences.length > 0) {
       chrome.runtime
-        .sendMessage({ type: 'msc:mark-sentences-clean', sentences: cleanSentences })
+        .sendMessage({ type: 'msc:mark-sentences-clean', sentences: res.cleanSentences })
         .catch(() => {});
     }
   };
 
   const applyAllSandboxFixes = () => {
-    const candidates = [...sandboxIssues]
-      .filter((i) => i.replacements.length > 0)
-      .sort((a, b) => b.startOffset - a.startOffset);
-    let text = sandboxText;
-    let lastStart = Infinity;
-    const appliedIds = new Set<string>();
-    const appliedEdits: Array<{ start: number; end: number; delta: number; repLen: number }> = [];
-    for (const iss of candidates) {
-      if (iss.endOffset <= lastStart) {
-        const rep = iss.replacements[0];
-        text = text.slice(0, iss.startOffset) + rep + text.slice(iss.endOffset);
-        lastStart = iss.startOffset;
-        appliedIds.add(iss.id);
-        appliedEdits.push({
-          start: iss.startOffset,
-          end: iss.endOffset,
-          delta: rep.length - (iss.endOffset - iss.startOffset),
-          repLen: rep.length,
-        });
-      }
-    }
-    if (appliedIds.size > 0) {
-      setSandboxPrevText(sandboxText);
-    }
-    const nextRemaining = sandboxIssues
-      .filter((i) => !appliedIds.has(i.id))
-      .map((i) => {
-        let shift = 0;
-        for (const edit of appliedEdits) {
-          if (edit.end <= i.startOffset) shift += edit.delta;
-        }
-        return shift !== 0
-          ? { ...i, startOffset: i.startOffset + shift, endOffset: i.endOffset + shift }
-          : i;
-      });
-    setSandboxText(text);
-    setSandboxIssues(nextRemaining);
-    if (appliedEdits.length > 0) {
-      const editedRanges: EditedRange[] = appliedEdits.map((edit) => {
-        let shiftBefore = 0;
-        for (const other of appliedEdits) {
-          if (other.end <= edit.start) shiftBefore += other.delta;
-        }
-        const finalStart = edit.start + shiftBefore;
-        return { start: finalStart, end: finalStart + edit.repLen };
-      });
-      const cleanSentences = collectCleanFixedSentences(text, editedRanges, nextRemaining);
-      if (cleanSentences.length > 0) {
-        chrome.runtime
-          .sendMessage({ type: 'msc:mark-sentences-clean', sentences: cleanSentences })
-          .catch(() => {});
-      }
+    const res = applyBatchIssuesToText(sandboxText, sandboxIssues);
+    if (res.appliedCount === 0) return;
+    setSandboxPrevText(sandboxText);
+    setSandboxText(res.text);
+    setSandboxIssues(res.remainingIssues);
+    if (res.cleanSentences.length > 0) {
+      chrome.runtime
+        .sendMessage({ type: 'msc:mark-sentences-clean', sentences: res.cleanSentences })
+        .catch(() => {});
     }
   };
 
@@ -425,8 +366,8 @@ export const PopupApp: React.FC = () => {
                   !settings.enabled
                     ? 'bg-slate-400'
                     : isLocalProvider || (settings.cloudConsentGranted && providerConfigured)
-                      ? 'bg-emerald-500'
-                      : 'bg-blue-500'
+                      ? 'bg-emerald-600 dark:bg-emerald-400'
+                      : 'bg-brand-600 dark:bg-brand-400'
                 }`}
               />
               <span className="text-slate-600 dark:text-slate-300">{statusLabel}</span>
@@ -449,22 +390,24 @@ export const PopupApp: React.FC = () => {
             {settings.enabled ? 'Вкл' : 'Выкл'}
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenSidePanel}
-            aria-label="Открыть в боковой панели"
-            title="Открыть в боковой панели (удобно для Google Docs и Яндекс Документов)"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-blue-400"
-          >
-            <PanelRight className="h-4 w-4" aria-hidden="true" />
-          </button>
+          {!isSidePanel && (
+            <button
+              type="button"
+              onClick={handleOpenSidePanel}
+              aria-label="Открыть в боковой панели"
+              title="Открыть в боковой панели (удобно для Google Docs и Яндекс Документов)"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-600 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
+            >
+              <PanelRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => chrome.runtime.openOptionsPage()}
             aria-label="Открыть полные настройки"
             title="Открыть полные настройки"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-blue-400"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-600 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
           >
             <Settings className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -534,7 +477,7 @@ export const PopupApp: React.FC = () => {
                 onClick={handleToggleSite}
                 className={`shrink-0 cursor-pointer rounded-[8px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   isCurrentSiteDisabled
-                    ? 'bg-blue-600 text-white hover:bg-blue-700'
+                    ? 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
                     : 'bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-red-950/40 dark:hover:text-red-300'
                 }`}
               >
@@ -556,7 +499,7 @@ export const PopupApp: React.FC = () => {
                   onChange={(e) =>
                     handleSiteToneChange(e.target.value as TextTone | 'default')
                   }
-                  className="w-44 cursor-pointer rounded-[8px] border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 focus:border-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-44 cursor-pointer rounded-[8px] border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 focus:border-brand-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-brand-400"
                 >
                   <option value="default">
                     По умолчанию ({TONE_LABELS[settings.tone].label})
@@ -615,7 +558,7 @@ export const PopupApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSetCloudConsent(true)}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Разрешить отправку в {activeProviderMeta.shortName}
@@ -641,17 +584,17 @@ export const PopupApp: React.FC = () => {
                   e.target.value as 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini'
                 )
               }
-              className="w-52 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-48 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
-              <option value="offline">Только офлайн (без сети)</option>
+              <option value="offline">Только офлайн</option>
               <option value="ollama">Ollama (локально)</option>
-              <option value="pollinations">Pollinations (бесплатное облако)</option>
+              <option value="pollinations">Pollinations (облако)</option>
               <option value="custom">
                 {settings.providers.custom.label
                   ? `Свой API (${settings.providers.custom.label})`
                   : 'Свой OpenAI API'}
               </option>
-              <option value="gemini">Gemini (Google API)</option>
+              <option value="gemini">Gemini (Google)</option>
             </select>
           </div>
 
@@ -702,7 +645,7 @@ export const PopupApp: React.FC = () => {
               id="msc-popup-tone"
               value={settings.tone}
               onChange={(e) => handleToneChange(e.target.value as TextTone)}
-              className="w-52 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-48 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {(Object.keys(TONE_LABELS) as TextTone[]).map((toneId) => (
                 <option key={toneId} value={toneId}>
@@ -840,7 +783,7 @@ export const PopupApp: React.FC = () => {
                   type="button"
                   disabled={sandboxLoading || !sandboxText.trim() || Boolean(settings.offlineOnly)}
                   onClick={() => runQuickCheck('deep')}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500"
+                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
                 >
                   {sandboxLoading ? (
                     <>
@@ -854,7 +797,7 @@ export const PopupApp: React.FC = () => {
               </div>
 
           {sandboxNotice && (
-            <div className="mt-2 rounded-[8px] border border-blue-200 bg-blue-50 px-2.5 py-2 text-[11px] text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+            <div className="mt-2 rounded-[8px] border border-brand-200 bg-brand-50 px-2.5 py-2 text-[11px] text-brand-900 dark:border-brand-800 dark:bg-brand-950/50 dark:text-brand-200">
               {sandboxNotice}
             </div>
           )}
@@ -871,7 +814,7 @@ export const PopupApp: React.FC = () => {
                   onClick={() => {
                     void handleSetCloudConsent(true).then(() => runQuickCheck('deep'));
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
                 >
                   <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                   Разрешить и проверить
@@ -898,7 +841,7 @@ export const PopupApp: React.FC = () => {
                   <button
                     type="button"
                     onClick={applyAllSandboxFixes}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
                   >
                     <CheckCheck className="h-3 w-3" aria-hidden="true" />
                     Принять все
@@ -936,7 +879,7 @@ export const PopupApp: React.FC = () => {
                               key={`${rep}-${idx}`}
                               type="button"
                               onClick={() => applySandboxFix(issue, rep)}
-                              className="cursor-pointer rounded-[6px] bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                              className="cursor-pointer rounded-[6px] bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
                             >
                               {rep}
                             </button>

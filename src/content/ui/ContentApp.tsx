@@ -19,6 +19,11 @@ import {
   isNitpickOnAcceptedFragment,
   normalizeAcceptedFragment,
 } from '../../core/acceptedFixes';
+import {
+  type AppliedEditMeta,
+  computeFinalEditedRanges,
+  shiftIssuesAfterEdits,
+} from '../../core/issueApplier';
 import { getSentenceAtOffset, splitIntoSentences } from '../../core/sentenceSplitter';
 import { convertTextLayout } from '../../core/layoutDetector';
 import { stemRussianWord } from '../../core/tautologyDetector';
@@ -32,6 +37,7 @@ import {
 } from '../../core/storage';
 import { useResolvedDarkMode } from '../../shared/theme';
 import {
+  attachSpellcheckSuppression,
   type EditableElement,
   getFieldId,
   getFieldSelection,
@@ -41,7 +47,15 @@ import {
   resolveEditableTarget,
   resolveSafeRange,
   restoreFieldTextSnapshot,
+  restoreSpellcheckAttribute,
 } from '../dom/fieldAdapter';
+import {
+  clearCssHighlights,
+  findHighlightIssueAtPoint,
+  getHighlightAnchorRect,
+  supportsCssHighlightsForField,
+  syncCssHighlights,
+} from '../dom/cssHighlights';
 import {
   computeBadgeAnchorRect,
   computeIssueRects,
@@ -52,6 +66,8 @@ import {
   type IssueRect,
   issueRectsEqual,
 } from '../dom/geometry';
+import { usePreSendGuard } from '../hooks/usePreSendGuard';
+import { useSurfaceDark } from '../hooks/useSurfaceDark';
 import { ContextCheckModal } from './ContextCheckModal';
 import { FloatingBadge } from './FloatingBadge';
 import { IssuePopover } from './IssuePopover';
@@ -120,26 +136,6 @@ function countWords(text: string): number {
   return trimmed.split(/\s+/).filter(Boolean).length;
 }
 
-function detectDarkSurface(el: HTMLElement | null, fallbackDark: boolean): boolean {
-  let node: HTMLElement | null = el;
-  while (node && node !== document.documentElement) {
-    const bg = window.getComputedStyle(node).backgroundColor;
-    const match = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
-    if (match) {
-      const alpha = match[4] !== undefined ? parseFloat(match[4]) : 1;
-      if (alpha > 0.15) {
-        const r = parseInt(match[1], 10);
-        const g = parseInt(match[2], 10);
-        const b = parseInt(match[3], 10);
-        const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        return luminance < 135;
-      }
-    }
-    node = node.parentElement;
-  }
-  return fallbackDark;
-}
-
 export interface ContentAppProps {
   initialContextText?: string;
 }
@@ -186,6 +182,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const ignoredRepeatStemsRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
   const acceptedFragmentsByFieldRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
   const undoStackByFieldRef = useRef<WeakMap<HTMLElement, UndoSnapshot[]>>(new WeakMap());
+  const applyingIssueIdsRef = useRef<Set<string>>(new Set());
+  const isFixingAllRef = useRef(false);
 
   const localTimerRef = useRef<number | null>(null);
   const deepTimerRef = useRef<number | null>(null);
@@ -201,17 +199,27 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const rafRef = useRef<number | null>(null);
 
   const isDark = useResolvedDarkMode(settings.theme);
+  const { evaluateSendKey, resetPreSendBypass } = usePreSendGuard();
 
   const effectiveTone = useMemo(
     () => resolveEffectiveTone(settings, window.location.hostname),
     [settings]
   );
 
-  const isFieldSurfaceDark = useMemo(() => {
-    if (settings.theme === 'dark') return true;
-    if (settings.theme === 'light') return false;
-    return detectDarkSurface(activeField, isDark);
-  }, [activeField, isDark, settings.theme]);
+  const isFieldSurfaceDark = useSurfaceDark(
+    activeField,
+    settings.overlayTheme,
+    settings.theme,
+    isDark
+  );
+  const isFieldSurfaceDarkRef = useRef(isFieldSurfaceDark);
+  useEffect(() => {
+    isFieldSurfaceDarkRef.current = isFieldSurfaceDark;
+    const el = activeFieldRef.current;
+    if (el && el.isConnected && supportsCssHighlightsForField(el)) {
+      syncCssHighlights(el, issuesRef.current, isFieldSurfaceDark);
+    }
+  }, [isFieldSurfaceDark]);
 
   const quickSwitchProvider = useMemo<ProviderId | null>(() => {
     if (
@@ -337,6 +345,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
       }
+      if (activeFieldRef.current) {
+        restoreSpellcheckAttribute(activeFieldRef.current);
+      }
+      clearCssHighlights();
       disposeMirror();
     };
   }, [clearAllPendingTimers]);
@@ -407,7 +419,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
 
   const detachActiveField = useCallback(() => {
     clearAllPendingTimers();
+    clearCssHighlights();
     if (activeFieldRef.current) {
+      restoreSpellcheckAttribute(activeFieldRef.current);
       sendRuntimeMessage({
         type: 'msc:cancel-check',
         fieldId: getFieldId(activeFieldRef.current),
@@ -447,6 +461,16 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       setFieldRect(nextFieldRect);
     }
 
+    if (supportsCssHighlightsForField(el)) {
+      syncCssHighlights(el, issuesRef.current, isFieldSurfaceDarkRef.current);
+      if (issueRectsRef.current.length > 0) {
+        issueRectsRef.current = [];
+        setIssueRects([]);
+      }
+      return;
+    }
+
+    clearCssHighlights();
     const nextIssueRects = computeIssueRects(el, issuesRef.current);
     if (!issueRectsEqual(issueRectsRef.current, nextIssueRects)) {
       issueRectsRef.current = nextIssueRects;
@@ -662,6 +686,14 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setCanUndo(true);
   }, []);
 
+  const popUndoSnapshot = useCallback((el: EditableElement) => {
+    const existing = undoStackByFieldRef.current.get(el);
+    if (!existing || existing.length === 0) return;
+    const next = existing.slice(0, -1);
+    undoStackByFieldRef.current.set(el, next);
+    setCanUndo(next.length > 0);
+  }, []);
+
   const markExtensionEdit = useCallback((el: EditableElement) => {
     // Prevent synthetic input events from our own replacements/undo from triggering a new AI deep check
     suppressAutoCheckUntilRef.current = performance.now() + 500;
@@ -730,11 +762,16 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   }, [markExtensionEdit, runLocalCheck, scheduleGeometryRefresh]);
 
   const openPopoverForIssue = useCallback((issue: TextIssue) => {
-    const rect = issueRectsRef.current.find((r) => r.issueId === issue.id);
+    const el = activeFieldRef.current;
+    const highlightRect =
+      el && supportsCssHighlightsForField(el)
+        ? getHighlightAnchorRect(el, issue.id)
+        : null;
+    const rect = highlightRect ?? issueRectsRef.current.find((r) => r.issueId === issue.id);
     if (rect) {
       setActivePopover({ issue, anchorRect: rect });
-    } else if (activeFieldRef.current) {
-      const fRect = activeFieldRef.current.getBoundingClientRect();
+    } else if (el) {
+      const fRect = el.getBoundingClientRect();
       setActivePopover({
         issue,
         anchorRect: {
@@ -750,7 +787,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const handleApplyReplacement = useCallback(
     (issue: TextIssue, replacement: string) => {
       const el = activeFieldRef.current;
-      if (!el) return;
+      if (!el || applyingIssueIdsRef.current.has(issue.id)) return;
+      applyingIssueIdsRef.current.add(issue.id);
 
       const currentText = getFieldText(el);
       const safeRange = resolveSafeRange(
@@ -760,6 +798,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         issue.originalFragment
       );
       if (!safeRange) {
+        applyingIssueIdsRef.current.delete(issue.id);
         setActivePopover(null);
         runLocalCheck(el, false);
         return;
@@ -771,6 +810,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       markExtensionEdit(el);
       const applied = replaceTextRange(el, safeStart, safeEnd, replacement);
       if (!applied) {
+        popUndoSnapshot(el);
+        applyingIssueIdsRef.current.delete(issue.id);
         setActivePopover(null);
         showToast(
           'warning',
@@ -786,23 +827,29 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         return;
       }
 
-      const delta = replacement.length - (safeEnd - safeStart);
+      const appliedMeta: AppliedEditMeta = {
+        id: issue.id,
+        start: safeStart,
+        end: safeEnd,
+        delta: replacement.length - (safeEnd - safeStart),
+        replacement,
+      };
       const prevIssuesSnapshot = issuesRef.current;
-      const nextRemaining = prevIssuesSnapshot
-        .filter((i) => i.id !== issue.id)
-        .map((i) =>
-          i.startOffset >= safeEnd
-            ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
-            : i
-        );
+      const nextRemaining = shiftIssuesAfterEdits(
+        prevIssuesSnapshot,
+        new Set([issue.id]),
+        [appliedMeta]
+      );
       setActivePopover(null);
       setIssues(nextRemaining);
 
       // Verify on next animation frame that reactive editors (UseDesk WYSIWYG, Slate, React) did not revert DOM
       window.requestAnimationFrame(() => {
+        applyingIssueIdsRef.current.delete(issue.id);
         if (activeFieldRef.current !== el || !el.isConnected) return;
         const afterText = getFieldText(el);
         if (afterText === currentText) {
+          popUndoSnapshot(el);
           setIssues(prevIssuesSnapshot);
           showToast(
             'warning',
@@ -838,14 +885,23 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         }, 150);
       });
     },
-    [handleUndo, markExtensionEdit, pushUndoSnapshot, recordAcceptedFixes, runLocalCheck, scheduleGeometryRefresh, showToast]
+    [
+      handleUndo,
+      markExtensionEdit,
+      popUndoSnapshot,
+      pushUndoSnapshot,
+      recordAcceptedFixes,
+      runLocalCheck,
+      scheduleGeometryRefresh,
+      showToast,
+    ]
   );
 
   // Batch "Fix All" (applies non-overlapping replacements from end to start with atomic 1-click Undo)
   const handleFixAll = useCallback(
     (category?: IssueCategory) => {
       const el = activeFieldRef.current;
-      if (!el) return;
+      if (!el || isFixingAllRef.current) return;
 
       const candidates = issuesRef.current
         .filter((i) => (!category || i.category === category) && i.replacements.length > 0)
@@ -864,98 +920,76 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
 
       if (nonOverlapping.length === 0) return;
 
-      const snapBeforeText = getFieldText(el);
-      const snapCursor = isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined;
-      markExtensionEdit(el);
+      isFixingAllRef.current = true;
+      try {
+        const snapBeforeText = getFieldText(el);
+        const snapCursor = isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined;
+        markExtensionEdit(el);
 
-      let appliedCount = 0;
-      const appliedEdits: Array<{
-        start: number;
-        end: number;
-        delta: number;
-        id: string;
-        replacement: string;
-      }> = [];
-      const undoOps: UndoOp[] = [];
-      for (const iss of nonOverlapping) {
-        const rep = iss.replacements[0];
-        const curText = getFieldText(el);
-        const safe = resolveSafeRange(curText, iss.startOffset, iss.endOffset, iss.originalFragment);
-        if (!safe) continue;
-        const [safeStart, safeEnd] = safe;
-        const origSlice = curText.slice(safeStart, safeEnd);
-        const ok = replaceTextRange(el, safeStart, safeEnd, rep);
-        if (ok) {
-          appliedCount++;
-          appliedEdits.push({
-            start: safeStart,
-            end: safeEnd,
-            delta: rep.length - (safeEnd - safeStart),
-            id: iss.id,
-            replacement: rep,
-          });
-          undoOps.push({ start: safeStart, originalFragment: origSlice, replacement: rep });
+        let appliedCount = 0;
+        const appliedEdits: AppliedEditMeta[] = [];
+        const undoOps: UndoOp[] = [];
+        for (const iss of nonOverlapping) {
+          const rep = iss.replacements[0];
+          const curText = getFieldText(el);
+          const safe = resolveSafeRange(curText, iss.startOffset, iss.endOffset, iss.originalFragment);
+          if (!safe) continue;
+          const [safeStart, safeEnd] = safe;
+          const origSlice = curText.slice(safeStart, safeEnd);
+          const ok = replaceTextRange(el, safeStart, safeEnd, rep);
+          if (ok) {
+            appliedCount++;
+            appliedEdits.push({
+              start: safeStart,
+              end: safeEnd,
+              delta: rep.length - (safeEnd - safeStart),
+              id: iss.id,
+              replacement: rep,
+            });
+            undoOps.push({ start: safeStart, originalFragment: origSlice, replacement: rep });
+          }
         }
-      }
 
-      if (appliedCount > 0) {
-        const existingUndo = undoStackByFieldRef.current.get(el) ?? [];
-        undoStackByFieldRef.current.set(el, [
-          ...existingUndo.slice(-4),
-          { text: snapBeforeText, cursor: snapCursor, ops: undoOps },
-        ]);
-        setCanUndo(true);
-        const appliedIds = new Set(appliedEdits.map((e) => e.id));
-        const nextRemaining = issuesRef.current
-          .filter((i) => !appliedIds.has(i.id))
-          .map((i) => {
-            let shift = 0;
-            for (const edit of appliedEdits) {
-              if (edit.end <= i.startOffset) {
-                shift += edit.delta;
-              }
-            }
-            return shift !== 0
-              ? { ...i, startOffset: i.startOffset + shift, endOffset: i.endOffset + shift }
-              : i;
-          });
-        const finalEditedRanges: EditedRange[] = appliedEdits.map((edit) => {
-          let shiftBefore = 0;
-          for (const other of appliedEdits) {
-            if (other.end <= edit.start) {
-              shiftBefore += other.delta;
-            }
+        if (appliedCount > 0) {
+          const existingUndo = undoStackByFieldRef.current.get(el) ?? [];
+          undoStackByFieldRef.current.set(el, [
+            ...existingUndo.slice(-4),
+            { text: snapBeforeText, cursor: snapCursor, ops: undoOps },
+          ]);
+          setCanUndo(true);
+          const appliedIds = new Set(appliedEdits.map((e) => e.id));
+          const nextRemaining = shiftIssuesAfterEdits(issuesRef.current, appliedIds, appliedEdits);
+          const finalEditedRanges: EditedRange[] = computeFinalEditedRanges(appliedEdits);
+          setActivePopover(null);
+          setIssues(nextRemaining);
+          recordAcceptedFixes(
+            el,
+            getFieldText(el),
+            finalEditedRanges,
+            nextRemaining,
+            appliedEdits.map((e) => e.replacement)
+          );
+          if (!category) {
+            setIsDrawerOpen(false);
           }
-          const finalStart = edit.start + shiftBefore;
-          return { start: finalStart, end: finalStart + edit.replacement.length };
-        });
-        setActivePopover(null);
-        setIssues(nextRemaining);
-        recordAcceptedFixes(
-          el,
-          getFieldText(el),
-          finalEditedRanges,
-          nextRemaining,
-          appliedEdits.map((e) => e.replacement)
-        );
-        if (!category) {
-          setIsDrawerOpen(false);
+          showToast(
+            'success',
+            `Исправлено замечаний: ${appliedCount}.`,
+            6000,
+            { label: 'Отменить', onClick: handleUndo }
+          );
+          scheduleGeometryRefresh();
+          window.setTimeout(() => {
+            if (activeFieldRef.current === el) {
+              runLocalCheck(el, true);
+            }
+          }, 200);
         }
-        showToast(
-          'success',
-          `Исправлено замечаний: ${appliedCount}.`,
-          6000,
-          { label: 'Отменить', onClick: handleUndo }
-        );
-        scheduleGeometryRefresh();
-        window.setTimeout(() => {
-          if (activeFieldRef.current === el) {
-            runLocalCheck(el, true);
-          }
-        }, 200);
+      } finally {
+        isFixingAllRef.current = false;
       }
     },
-    [handleUndo, markExtensionEdit, pushUndoSnapshot, recordAcceptedFixes, runLocalCheck, scheduleGeometryRefresh, showToast]
+    [handleUndo, markExtensionEdit, recordAcceptedFixes, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
 
   const handleQuickLayoutFix = useCallback((): boolean => {
@@ -967,19 +1001,41 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       .sort((a, b) => b.startOffset - a.startOffset);
 
     if (layoutIssues.length > 0) {
-      pushUndoSnapshot(el);
+      const snapBeforeText = getFieldText(el);
+      const snapCursor = isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined;
       markExtensionEdit(el);
 
       let appliedCount = 0;
-      const appliedIds = new Set<string>();
+      const appliedEdits: AppliedEditMeta[] = [];
+      const undoOps: UndoOp[] = [];
       for (const iss of layoutIssues) {
-        if (replaceTextRange(el, iss.startOffset, iss.endOffset, iss.replacements[0])) {
+        const curText = getFieldText(el);
+        const safe = resolveSafeRange(curText, iss.startOffset, iss.endOffset, iss.originalFragment);
+        if (!safe) continue;
+        const [safeStart, safeEnd] = safe;
+        const origSlice = curText.slice(safeStart, safeEnd);
+        const rep = iss.replacements[0];
+        if (replaceTextRange(el, safeStart, safeEnd, rep)) {
           appliedCount++;
-          appliedIds.add(iss.id);
+          appliedEdits.push({
+            id: iss.id,
+            start: safeStart,
+            end: safeEnd,
+            delta: rep.length - (safeEnd - safeStart),
+            replacement: rep,
+          });
+          undoOps.push({ start: safeStart, originalFragment: origSlice, replacement: rep });
         }
       }
       if (appliedCount > 0) {
-        const remaining = issuesRef.current.filter((i) => !appliedIds.has(i.id));
+        const existingUndo = undoStackByFieldRef.current.get(el) ?? [];
+        undoStackByFieldRef.current.set(el, [
+          ...existingUndo.slice(-4),
+          { text: snapBeforeText, cursor: snapCursor, ops: undoOps },
+        ]);
+        setCanUndo(true);
+        const appliedIds = new Set(appliedEdits.map((e) => e.id));
+        const remaining = shiftIssuesAfterEdits(issuesRef.current, appliedIds, appliedEdits);
         setActivePopover(null);
         setIssues(remaining);
         showToast(
@@ -1004,7 +1060,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     if (sel && sel.text.trim().length > 0) {
       const converted = convertTextLayout(sel.text);
       if (converted) {
-        pushUndoSnapshot(el);
+        pushUndoSnapshot(el, [{ start: sel.start, originalFragment: sel.text, replacement: converted }]);
         markExtensionEdit(el);
         if (replaceTextRange(el, sel.start, sel.end, converted)) {
           setSelectionState(null);
@@ -1020,11 +1076,12 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
           }, 150);
           return true;
         }
+        popUndoSnapshot(el);
       }
     }
 
     return false;
-  }, [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]);
+  }, [handleUndo, markExtensionEdit, popUndoSnapshot, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]);
 
   const handleNavigateIssue = useCallback(
     (delta: -1 | 1) => {
@@ -1097,7 +1154,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
 
       // Cleanly cancel pending timers & in-flight checks from the previous field (prevents race conditions)
       clearAllPendingTimers();
+      clearCssHighlights();
       if (activeFieldRef.current) {
+        restoreSpellcheckAttribute(activeFieldRef.current);
         sendRuntimeMessage({
           type: 'msc:cancel-check',
           fieldId: getFieldId(activeFieldRef.current),
@@ -1107,6 +1166,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       latestDeepReqRef.current = ++requestSeqRef.current;
 
       activeFieldRef.current = el;
+      if (settingsRef.current.suppressNativeSpellcheck !== false) {
+        attachSpellcheckSuppression(el);
+      }
       setActiveField(el);
       setIssues([]);
       setIssueRects([]);
@@ -1233,6 +1295,24 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         setIsDrawerOpen(false);
         setSelectionState(null);
         setContextCheckText(null);
+        return;
+      }
+
+      // Opt-in Pre-Send Guard: warn once before sending with spelling typos or harsh tone
+      const guard = evaluateSendKey(
+        e,
+        activeFieldRef.current,
+        issuesRef.current,
+        settingsRef.current,
+        window.location.hostname
+      );
+      if (guard.blocked && guard.reason) {
+        e.preventDefault();
+        e.stopPropagation();
+        showToast('warning', guard.reason, 4000, {
+          label: 'Показать',
+          onClick: () => setIsDrawerOpen(true),
+        });
       }
     };
 
@@ -1253,6 +1333,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       x: number,
       y: number
     ): { issue: TextIssue; rect: IssueRect } | null => {
+      const el = activeFieldRef.current;
+      if (el && supportsCssHighlightsForField(el)) {
+        return findHighlightIssueAtPoint(el, x, y);
+      }
       const rects = issueRectsRef.current;
       for (const r of rects) {
         if (
@@ -1271,7 +1355,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     // Throttled mousemove (max ~30fps) to avoid layout/hit-test overhead on heavy SPAs
     const onMouseMove = (e: MouseEvent) => {
       const el = activeFieldRef.current;
-      if (!el || issueRectsRef.current.length === 0) return;
+      if (!el) return;
+      const usesCssHl = supportsCssHighlightsForField(el);
+      if (!usesCssHl && issueRectsRef.current.length === 0) return;
+      if (usesCssHl && issuesRef.current.length === 0) return;
 
       const now = performance.now();
       if (now - lastMouseMoveTsRef.current < 32) return;
@@ -1295,7 +1382,11 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
           window.clearTimeout(hoverOpenTimerRef.current);
           hoverOpenTimerRef.current = null;
         }
-        if (!isPointerInPopoverRef.current && hoverCloseTimerRef.current === null) {
+        if (
+          activePopoverRef.current !== null &&
+          !isPointerInPopoverRef.current &&
+          hoverCloseTimerRef.current === null
+        ) {
           hoverCloseTimerRef.current = window.setTimeout(() => {
             hoverCloseTimerRef.current = null;
             if (!isPointerInPopoverRef.current) {
@@ -1359,21 +1450,42 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     isSiteDisabled,
     clearAllPendingTimers,
     detachActiveField,
+    evaluateSendKey,
     handleApplyReplacement,
     handleNavigateIssue,
     handleQuickLayoutFix,
     inspectSelection,
+    resetPreSendBypass,
     runDeepCheck,
     scheduleChecksForField,
     scheduleGeometryRefresh,
+    showToast,
   ]);
 
-  // Observe active field resizes, ancestor scrolls, and detachment WITHOUT heavy document.body MutationObserver
+  // Sync native browser spellcheck suppression toggle immediately on active field
+  useEffect(() => {
+    if (!activeField || !activeField.isConnected) return;
+    if (settings.suppressNativeSpellcheck !== false) {
+      attachSpellcheckSuppression(activeField);
+    } else {
+      restoreSpellcheckAttribute(activeField);
+    }
+  }, [activeField, settings.suppressNativeSpellcheck]);
+
+  // Observe active field resizes, ancestor scrolls, horizontal <input> caret scroll, and detachment
   useEffect(() => {
     if (!activeField) return;
     const ro = new ResizeObserver(() => scheduleGeometryRefresh());
     ro.observe(activeField);
     activeField.addEventListener('scroll', scheduleGeometryRefresh, { passive: true });
+
+    const onCaretMove = () => {
+      if (activeField instanceof HTMLInputElement) {
+        scheduleGeometryRefresh();
+      }
+    };
+    activeField.addEventListener('keyup', onCaretMove, { passive: true });
+    document.addEventListener('selectionchange', onCaretMove, { passive: true });
 
     const scrollAncestors = getScrollableAncestors(activeField);
     for (const anc of scrollAncestors) {
@@ -1389,24 +1501,19 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     });
     io.observe(activeField);
 
-    const aliveTimer = window.setInterval(() => {
-      if (!activeField.isConnected) {
-        detachActiveField();
-      }
-    }, 450);
-
     return () => {
       ro.disconnect();
       io.disconnect();
-      window.clearInterval(aliveTimer);
       activeField.removeEventListener('scroll', scheduleGeometryRefresh);
+      activeField.removeEventListener('keyup', onCaretMove);
+      document.removeEventListener('selectionchange', onCaretMove);
       for (const anc of scrollAncestors) {
         anc.removeEventListener('scroll', scheduleGeometryRefresh);
       }
     };
   }, [activeField, detachActiveField, scheduleGeometryRefresh]);
 
-  // Listen for bootstrap custom event (when lazy-mounted via Ctrl+Shift+Y or context menu)
+  // Listen for bootstrap custom events (when lazy-mounted via Ctrl+Shift+Y, Ctrl+Shift+E, or context menu)
   useEffect(() => {
     const onBootstrapContext = (e: Event) => {
       const detail = (e as CustomEvent<{ text?: string }>).detail;
@@ -1414,9 +1521,18 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         setContextCheckText(detail.text.trim());
       }
     };
+    const onBootstrapDeep = () => {
+      if (activeFieldRef.current && !isSiteDisabled) {
+        runDeepCheck(activeFieldRef.current, true);
+      }
+    };
     window.addEventListener('msc:open-context-check', onBootstrapContext);
-    return () => window.removeEventListener('msc:open-context-check', onBootstrapContext);
-  }, []);
+    window.addEventListener('msc:trigger-deep-check', onBootstrapDeep);
+    return () => {
+      window.removeEventListener('msc:open-context-check', onBootstrapContext);
+      window.removeEventListener('msc:trigger-deep-check', onBootstrapDeep);
+    };
+  }, [isSiteDisabled, runDeepCheck]);
 
   // Listen for Chrome hotkey command & right-click context menu from Service Worker
   useEffect(() => {
@@ -1679,12 +1795,15 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     (replacement: string) => {
       const el = activeFieldRef.current;
       if (!el || !selectionState) return;
-      const { start, end } = selectionState;
-      pushUndoSnapshot(el);
+      const { start, end, text: origSelected } = selectionState;
+      pushUndoSnapshot(el, [{ start, originalFragment: origSelected, replacement }]);
       markExtensionEdit(el);
       const applied = replaceTextRange(el, start, end, replacement);
       setSelectionState(null);
-      if (!applied) return;
+      if (!applied) {
+        popUndoSnapshot(el);
+        return;
+      }
 
       const delta = replacement.length - (end - start);
       setIssues((prev) =>
@@ -1707,7 +1826,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         }
       }, 150);
     },
-    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, selectionState, showToast]
+    [handleUndo, markExtensionEdit, popUndoSnapshot, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, selectionState, showToast]
   );
 
   const handleRunContextCheck = useCallback(
@@ -1780,7 +1899,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
           {isDrawerOpen && activeField && fieldRect && (
             <IssuesDrawer
               fieldRect={fieldRect}
-              fieldText={getFieldText(activeField)}
               issues={issues}
               effectiveTone={effectiveTone}
               detectedTone={detectedTone}
@@ -1851,6 +1969,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
           initialText={contextCheckText}
           tone={effectiveTone}
           onRunDeepCheck={handleRunContextCheck}
+          onGrantCloudConsent={handleGrantCloudConsent}
+          onOpenOptions={handleOpenOptions}
           onClose={() => setContextCheckText(null)}
         />
       )}

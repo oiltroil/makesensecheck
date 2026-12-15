@@ -36,6 +36,8 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
     Boolean(settings.enableEuphonyCheck),
     Boolean(settings.enableConsistencyCheck),
     settings.enableLongSentenceHint,
+    Boolean(settings.enableAutoDash),
+    Boolean(settings.enableTypographyQuotes),
     Boolean(settings.enableSelectionToolbar),
     Boolean(settings.customStyleGuide?.trim()),
   ].filter(Boolean).length;
@@ -239,7 +241,7 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
               onChange={(e) =>
                 void onPersist({ ...settings, enableYoification: e.target.checked })
               }
-              className="mt-0.5 h-4 w-4 accent-teal-700"
+              className="mt-0.5 h-4 w-4 accent-brand-600"
             />
             <span>
               <strong className="block font-semibold">Обязательная ёфикация</strong>
@@ -248,6 +250,72 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
               </span>
             </span>
           </label>
+
+          <label
+            htmlFor="msc-suppress-native"
+            className="flex items-start gap-2.5 rounded-lg p-1.5 text-xs text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/50"
+          >
+            <input
+              id="msc-suppress-native"
+              type="checkbox"
+              checked={settings.suppressNativeSpellcheck !== false}
+              onChange={(e) =>
+                void onPersist({ ...settings, suppressNativeSpellcheck: e.target.checked })
+              }
+              className="mt-0.5 h-4 w-4 accent-brand-600"
+            />
+            <span>
+              <strong className="block font-semibold">Скрывать системные красные подчёркивания браузера</strong>
+              <span className="text-slate-600 dark:text-slate-400">
+                Убирает двойное подчёркивание активного поля; при уходе с поля возвращает исходный атрибут.
+              </span>
+            </span>
+          </label>
+
+          <label
+            htmlFor="msc-presend-guard"
+            className="flex items-start gap-2.5 rounded-lg p-1.5 text-xs text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/50"
+          >
+            <input
+              id="msc-presend-guard"
+              type="checkbox"
+              checked={Boolean(settings.enablePreSendGuard)}
+              onChange={(e) =>
+                void onPersist({ ...settings, enablePreSendGuard: e.target.checked })
+              }
+              className="mt-0.5 h-4 w-4 accent-brand-600"
+            />
+            <span>
+              <strong className="block font-semibold">Защита перед отправкой (Pre-Send Guard)</strong>
+              <span className="text-slate-600 dark:text-slate-400">
+                Предупреждает при первом нажатии Enter / Ctrl+Enter, если в тексте осталась опечатка или резкий тон. Повторное нажатие отправляет как есть.
+              </span>
+            </span>
+          </label>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <label
+              htmlFor="msc-overlay-theme"
+              className="text-xs font-semibold text-slate-800 dark:text-slate-200"
+            >
+              Тема плашек на сайтах
+            </label>
+            <select
+              id="msc-overlay-theme"
+              value={settings.overlayTheme ?? 'auto'}
+              onChange={(e) =>
+                void onPersist({
+                  ...settings,
+                  overlayTheme: e.target.value as MscSettings['overlayTheme'],
+                })
+              }
+              className="w-56 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="auto">Авто (подстраивать под сайт)</option>
+              <option value="light">Всегда светлая</option>
+              <option value="dark">Всегда тёмная</option>
+            </select>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3.5 dark:border-slate-800">
@@ -329,6 +397,11 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
                     id: 'enableAutoDash',
                     label: 'Замена дефиса на тире',
                     hint: 'Подсказывает типографское тире в «слово - слово».',
+                  },
+                  {
+                    id: 'enableTypographyQuotes',
+                    label: 'Прямые кавычки в «ёлочки»',
+                    hint: 'Предлагает заменить прямые кавычки "..." на русские «...».',
                   },
                   {
                     id: 'enableSelectionToolbar',

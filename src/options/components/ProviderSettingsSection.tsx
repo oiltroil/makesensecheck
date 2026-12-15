@@ -1,14 +1,5 @@
 import React, { useState } from 'react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  Loader2,
-  RefreshCw,
-  Shield,
-  Wifi,
-} from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Shield, Wifi } from 'lucide-react';
 import type {
   FallbackProviderId,
   MscSettings,
@@ -18,6 +9,8 @@ import type {
 } from '../../types';
 import type { MscMessage } from '../../types/messages';
 import { isLocalOnlyProvider } from '../../core/urlSafety';
+import { ModelPickerField } from './ModelPickerField';
+import { SecretInputField } from './SecretInputField';
 
 export type AiModeSelection = 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini';
 
@@ -41,9 +34,47 @@ const OPENAI_PRESETS: OpenAiPreset[] = [
 const FALLBACK_OPTIONS: Array<{ id: FallbackProviderId; label: string }> = [
   { id: 'none', label: 'Без резерва' },
   { id: 'ollama', label: 'Ollama (локально)' },
-  { id: 'pollinations', label: 'Pollinations (бесплатное облако)' },
+  { id: 'pollinations', label: 'Pollinations (облако)' },
   { id: 'custom', label: 'Свой OpenAI API' },
   { id: 'gemini', label: 'Gemini (Google API)' },
+];
+
+const MODE_CARDS: Array<{
+  id: AiModeSelection;
+  title: string;
+  subtitle: string;
+  privacy: string;
+}> = [
+  {
+    id: 'offline',
+    title: 'Только офлайн',
+    subtitle: 'Орфография, раскладка и базовая пунктуация',
+    privacy: 'Без сети',
+  },
+  {
+    id: 'ollama',
+    title: 'Ollama (локально)',
+    subtitle: 'Глубокая проверка на вашем компьютере',
+    privacy: 'Локально',
+  },
+  {
+    id: 'pollinations',
+    title: 'Pollinations',
+    subtitle: 'Бесплатное облако, работает без API-ключа',
+    privacy: 'Облако',
+  },
+  {
+    id: 'custom',
+    title: 'Свой OpenAI API',
+    subtitle: 'DeepSeek, OpenRouter, Groq, Z.AI, прокси',
+    privacy: 'Свой ключ',
+  },
+  {
+    id: 'gemini',
+    title: 'Google Gemini',
+    subtitle: 'Официальный Google AI API со своим ключом',
+    privacy: 'Свой ключ',
+  },
 ];
 
 interface ProviderSettingsSectionProps {
@@ -66,7 +97,6 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
   sendMsg,
 }) => {
   const activeMode = resolveActiveAiMode(settings);
-  const [showKey, setShowKey] = useState<Record<string, boolean>>({});
   const [testing, setTesting] = useState<ProviderId | null>(null);
   const [testResults, setTestResults] = useState<Partial<Record<ProviderId, ProviderTestResult>>>({});
   const [modelsList, setModelsList] = useState<Partial<Record<ProviderId, string[]>>>({});
@@ -75,11 +105,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
 
   const selectMode = (mode: AiModeSelection) => {
     if (mode === 'offline') {
-      void onPersist({
-        ...settings,
-        offlineOnly: true,
-        mode: 'manual',
-      });
+      void onPersist({ ...settings, offlineOnly: true, mode: 'manual' });
       return;
     }
     void onPersist({
@@ -122,10 +148,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
       await requestCustomOriginPermission(settings.providers.custom.baseUrl.trim());
     }
     try {
-      const result = await sendMsg<ProviderTestResult>({
-        type: 'msc:test-provider',
-        provider,
-      });
+      const result = await sendMsg<ProviderTestResult>({ type: 'msc:test-provider', provider });
       setTestResults((prev) => ({ ...prev, [provider]: result }));
     } catch (err) {
       setTestResults((prev) => ({
@@ -211,65 +234,20 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
   const activeModels = activeProviderId ? (modelsList[activeProviderId] ?? []) : [];
   const activeModelsErr = activeProviderId ? modelsErr[activeProviderId] : null;
 
-  const modeCards: Array<{
-    id: AiModeSelection;
-    title: string;
-    subtitle: string;
-    privacy: string;
-  }> = [
-    {
-      id: 'offline',
-      title: 'Только офлайн',
-      subtitle: 'Орфография, раскладка, базовая пунктуация',
-      privacy: 'Без сети',
-    },
-    {
-      id: 'ollama',
-      title: 'Ollama (локально)',
-      subtitle: 'Глубокая проверка на вашем компьютере',
-      privacy: 'Локально',
-    },
-    {
-      id: 'pollinations',
-      title: 'Бесплатное облако',
-      subtitle: 'Pollinations, работает без API-ключа',
-      privacy: 'Облако',
-    },
-    {
-      id: 'custom',
-      title: 'Свой OpenAI API',
-      subtitle: 'DeepSeek, OpenRouter, Groq, Z.AI, прокси',
-      privacy: 'Свой ключ',
-    },
-  ];
-
   return (
     <div className="space-y-5">
       <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Режим проверки и ИИ
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-              Офлайн-словарь работает всегда. Выберите, нужен ли второй уровень проверки через ИИ.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => selectMode('gemini')}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              activeMode === 'gemini'
-                ? 'border-teal-700 bg-teal-50 text-teal-900 dark:border-teal-400 dark:bg-teal-950/60 dark:text-teal-200'
-                : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-            }`}
-          >
-            {activeMode === 'gemini' ? 'Выбран: Gemini (Google API)' : 'Использовать Gemini (Google API)'}
-          </button>
+        <div className="mb-4">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            Режим проверки и ИИ
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+            Офлайн-словарь работает всегда. Выберите, нужен ли второй уровень проверки через ИИ.
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {modeCards.map((card) => {
+          {MODE_CARDS.map((card) => {
             const selected = activeMode === card.id;
             return (
               <button
@@ -279,7 +257,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                 onClick={() => selectMode(card.id)}
                 className={`flex flex-col rounded-xl border p-3.5 text-left transition-colors ${
                   selected
-                    ? 'border-teal-700 bg-teal-50/70 text-slate-900 dark:border-teal-400 dark:bg-teal-950/40 dark:text-slate-100'
+                    ? 'border-brand-600 bg-brand-50/70 text-slate-900 dark:border-brand-400 dark:bg-brand-950/40 dark:text-slate-100'
                     : 'border-slate-200 bg-slate-50/60 text-slate-800 hover:border-slate-300 hover:bg-white dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:border-slate-700'
                 }`}
               >
@@ -288,7 +266,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                   <span
                     className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
                       selected
-                        ? 'bg-teal-700 text-white dark:bg-teal-500 dark:text-slate-950'
+                        ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#081715]'
                         : 'bg-slate-200/80 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
                     }`}
                   >
@@ -347,7 +325,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                 onChange={(e) =>
                   void onPersist({ ...settings, cloudConsentGranted: e.target.checked })
                 }
-                className="h-4 w-4 accent-teal-700"
+                className="h-4 w-4 accent-brand-600"
               />
               Разрешить облако
             </label>
@@ -359,7 +337,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
       {activeMode === 'offline' && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-start gap-3">
-            <Shield aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-teal-700 dark:text-teal-400" />
+            <Shield aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-brand-600 dark:text-brand-400" />
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Полностью офлайн-режим активен
@@ -388,7 +366,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
               type="button"
               disabled={testing === activeProviderId}
               onClick={() => void handleTest(activeProviderId)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-600 dark:hover:bg-teal-500"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
             >
               {testing === activeProviderId ? (
                 <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -423,7 +401,6 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
             </div>
           )}
 
-          {/* OLLAMA */}
           {activeProviderId === 'ollama' && (
             <div className="space-y-3.5">
               <div>
@@ -442,166 +419,47 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                   className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="msc-ollama-model"
-                    className="text-xs font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    Локальная модель
-                  </label>
-                  <button
-                    type="button"
-                    disabled={loadingModels === 'ollama'}
-                    onClick={() => void handleLoadModels('ollama')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    <RefreshCw
-                      aria-hidden="true"
-                      className={`h-3 w-3 ${loadingModels === 'ollama' ? 'animate-spin' : ''}`}
-                    />
-                    {loadingModels === 'ollama' ? 'Загружаем...' : 'Найти установленные модели'}
-                  </button>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {activeModels.length > 0 && (
-                    <select
-                      aria-label="Выбрать установленную модель Ollama"
-                      value={
-                        activeModels.includes(settings.providers.ollama.model)
-                          ? settings.providers.ollama.model
-                          : '__other__'
-                      }
-                      onChange={(e) => {
-                        if (e.target.value !== '__other__') {
-                          updateProviderField('ollama', 'model', e.target.value);
-                        }
-                      }}
-                      className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    >
-                      {activeModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      <option value="__other__">Другая модель...</option>
-                    </select>
-                  )}
-                  <input
-                    id="msc-ollama-model"
-                    type="text"
-                    value={settings.providers.ollama.model}
-                    onChange={(e) => updateProviderField('ollama', 'model', e.target.value)}
-                    placeholder="qwen2.5:7b"
-                    className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                {activeModelsErr && (
-                  <p className="mt-1.5 text-xs text-amber-800 dark:text-amber-300">
-                    {activeModelsErr}
-                  </p>
-                )}
-              </div>
+              <ModelPickerField
+                id="msc-ollama-model"
+                label="Локальная модель"
+                selectAriaLabel="Выбрать установленную модель Ollama"
+                value={settings.providers.ollama.model}
+                placeholder="qwen2.5:7b"
+                models={activeModels}
+                loading={loadingModels === 'ollama'}
+                loadLabel="Найти установленные модели"
+                error={activeModelsErr}
+                onLoadModels={() => void handleLoadModels('ollama')}
+                onChange={(v) => updateProviderField('ollama', 'model', v)}
+              />
             </div>
           )}
 
-          {/* POLLINATIONS */}
           {activeProviderId === 'pollinations' && (
             <div className="space-y-3.5">
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="msc-pollinations-model"
-                    className="text-xs font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    Модель
-                  </label>
-                  <button
-                    type="button"
-                    disabled={loadingModels === 'pollinations'}
-                    onClick={() => void handleLoadModels('pollinations')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    <RefreshCw
-                      aria-hidden="true"
-                      className={`h-3 w-3 ${loadingModels === 'pollinations' ? 'animate-spin' : ''}`}
-                    />
-                    {loadingModels === 'pollinations' ? 'Загружаем...' : 'Обновить список моделей'}
-                  </button>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {activeModels.length > 0 && (
-                    <select
-                      aria-label="Выбрать модель Pollinations"
-                      value={
-                        activeModels.includes(settings.providers.pollinations.model)
-                          ? settings.providers.pollinations.model
-                          : '__other__'
-                      }
-                      onChange={(e) => {
-                        if (e.target.value !== '__other__') {
-                          updateProviderField('pollinations', 'model', e.target.value);
-                        }
-                      }}
-                      className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    >
-                      {activeModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      <option value="__other__">Другая модель...</option>
-                    </select>
-                  )}
-                  <input
-                    id="msc-pollinations-model"
-                    type="text"
-                    value={settings.providers.pollinations.model}
-                    onChange={(e) => updateProviderField('pollinations', 'model', e.target.value)}
-                    placeholder="openai-fast"
-                    className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                {activeModelsErr && (
-                  <p className="mt-1.5 text-xs text-amber-800 dark:text-amber-300">
-                    {activeModelsErr}
-                  </p>
-                )}
-              </div>
-              <div>
-                <label
-                  htmlFor="msc-pollinations-key"
-                  className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-200"
-                >
-                  API-ключ (необязательно)
-                </label>
-                <div className="relative">
-                  <input
-                    id="msc-pollinations-key"
-                    type={showKey.pollinations ? 'text' : 'password'}
-                    value={settings.providers.pollinations.apiKey}
-                    onChange={(e) => updateProviderField('pollinations', 'apiKey', e.target.value)}
-                    placeholder="Оставьте пустым для бесплатного доступа"
-                    className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showKey.pollinations ? 'Скрыть ключ' : 'Показать ключ'}
-                    onClick={() => setShowKey((p) => ({ ...p, pollinations: !p.pollinations }))}
-                    className="absolute right-2.5 top-2.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  >
-                    {showKey.pollinations ? (
-                      <EyeOff aria-hidden="true" className="h-4 w-4" />
-                    ) : (
-                      <Eye aria-hidden="true" className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <ModelPickerField
+                id="msc-pollinations-model"
+                label="Модель"
+                selectAriaLabel="Выбрать модель Pollinations"
+                value={settings.providers.pollinations.model}
+                placeholder="openai-fast"
+                models={activeModels}
+                loading={loadingModels === 'pollinations'}
+                loadLabel="Обновить список моделей"
+                error={activeModelsErr}
+                onLoadModels={() => void handleLoadModels('pollinations')}
+                onChange={(v) => updateProviderField('pollinations', 'model', v)}
+              />
+              <SecretInputField
+                id="msc-pollinations-key"
+                label="API-ключ (необязательно)"
+                value={settings.providers.pollinations.apiKey}
+                placeholder="Оставьте пустым для бесплатного доступа"
+                onChange={(v) => updateProviderField('pollinations', 'apiKey', v)}
+              />
             </div>
           )}
 
-          {/* CUSTOM OPENAI-COMPATIBLE */}
           {activeProviderId === 'custom' && (
             <div className="space-y-3.5">
               <div>
@@ -635,7 +493,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                         }}
                         className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
                           isMatch
-                            ? 'border-teal-700 bg-teal-50 text-teal-900 dark:border-teal-400 dark:bg-teal-950/60 dark:text-teal-200'
+                            ? 'border-brand-600 bg-brand-50 text-brand-800 dark:border-brand-400 dark:bg-brand-950/60 dark:text-brand-300'
                             : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                         }`}
                       >
@@ -663,194 +521,52 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="msc-custom-key"
-                  className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-200"
-                >
-                  API-ключ (для локального LM Studio можно оставить пустым)
-                </label>
-                <div className="relative">
-                  <input
-                    id="msc-custom-key"
-                    type={showKey.custom ? 'text' : 'password'}
-                    value={settings.providers.custom.apiKey}
-                    onChange={(e) => updateProviderField('custom', 'apiKey', e.target.value)}
-                    placeholder="sk-..."
-                    className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showKey.custom ? 'Скрыть ключ' : 'Показать ключ'}
-                    onClick={() => setShowKey((p) => ({ ...p, custom: !p.custom }))}
-                    className="absolute right-2.5 top-2.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  >
-                    {showKey.custom ? (
-                      <EyeOff aria-hidden="true" className="h-4 w-4" />
-                    ) : (
-                      <Eye aria-hidden="true" className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <SecretInputField
+                id="msc-custom-key"
+                label="API-ключ (для локального LM Studio можно оставить пустым)"
+                value={settings.providers.custom.apiKey}
+                placeholder="sk-..."
+                onChange={(v) => updateProviderField('custom', 'apiKey', v)}
+              />
 
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="msc-custom-model"
-                    className="text-xs font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    Модель
-                  </label>
-                  <button
-                    type="button"
-                    disabled={loadingModels === 'custom'}
-                    onClick={() => void handleLoadModels('custom')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    <RefreshCw
-                      aria-hidden="true"
-                      className={`h-3 w-3 ${loadingModels === 'custom' ? 'animate-spin' : ''}`}
-                    />
-                    {loadingModels === 'custom' ? 'Загружаем...' : 'Загрузить доступные модели'}
-                  </button>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {activeModels.length > 0 && (
-                    <select
-                      aria-label="Выбрать модель OpenAI API"
-                      value={
-                        activeModels.includes(settings.providers.custom.model)
-                          ? settings.providers.custom.model
-                          : '__other__'
-                      }
-                      onChange={(e) => {
-                        if (e.target.value !== '__other__') {
-                          updateProviderField('custom', 'model', e.target.value);
-                        }
-                      }}
-                      className="max-w-[260px] rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    >
-                      {activeModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      <option value="__other__">Другая модель...</option>
-                    </select>
-                  )}
-                  <input
-                    id="msc-custom-model"
-                    type="text"
-                    value={settings.providers.custom.model}
-                    onChange={(e) => updateProviderField('custom', 'model', e.target.value)}
-                    placeholder="deepseek-chat"
-                    className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                {activeModelsErr && (
-                  <p className="mt-1.5 text-xs text-amber-800 dark:text-amber-300">
-                    {activeModelsErr}
-                  </p>
-                )}
-              </div>
+              <ModelPickerField
+                id="msc-custom-model"
+                label="Модель"
+                selectAriaLabel="Выбрать модель OpenAI API"
+                value={settings.providers.custom.model}
+                placeholder="deepseek-chat"
+                models={activeModels}
+                loading={loadingModels === 'custom'}
+                loadLabel="Загрузить доступные модели"
+                error={activeModelsErr}
+                onLoadModels={() => void handleLoadModels('custom')}
+                onChange={(v) => updateProviderField('custom', 'model', v)}
+              />
             </div>
           )}
 
-          {/* GEMINI */}
           {activeProviderId === 'gemini' && (
             <div className="space-y-3.5">
-              <div>
-                <label
-                  htmlFor="msc-gemini-key"
-                  className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-200"
-                >
-                  Google Gemini API Key
-                </label>
-                <div className="relative">
-                  <input
-                    id="msc-gemini-key"
-                    type={showKey.gemini ? 'text' : 'password'}
-                    value={settings.providers.gemini.apiKey}
-                    onChange={(e) => updateProviderField('gemini', 'apiKey', e.target.value)}
-                    placeholder="AIza..."
-                    className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showKey.gemini ? 'Скрыть ключ' : 'Показать ключ'}
-                    onClick={() => setShowKey((p) => ({ ...p, gemini: !p.gemini }))}
-                    className="absolute right-2.5 top-2.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  >
-                    {showKey.gemini ? (
-                      <EyeOff aria-hidden="true" className="h-4 w-4" />
-                    ) : (
-                      <Eye aria-hidden="true" className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="msc-gemini-model"
-                    className="text-xs font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    Модель Gemini
-                  </label>
-                  <button
-                    type="button"
-                    disabled={loadingModels === 'gemini'}
-                    onClick={() => void handleLoadModels('gemini')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  >
-                    <RefreshCw
-                      aria-hidden="true"
-                      className={`h-3 w-3 ${loadingModels === 'gemini' ? 'animate-spin' : ''}`}
-                    />
-                    {loadingModels === 'gemini' ? 'Загружаем...' : 'Загрузить доступные модели'}
-                  </button>
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  {activeModels.length > 0 && (
-                    <select
-                      aria-label="Выбрать модель Gemini"
-                      value={
-                        activeModels.includes(settings.providers.gemini.model)
-                          ? settings.providers.gemini.model
-                          : '__other__'
-                      }
-                      onChange={(e) => {
-                        if (e.target.value !== '__other__') {
-                          updateProviderField('gemini', 'model', e.target.value);
-                        }
-                      }}
-                      className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    >
-                      {activeModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      <option value="__other__">Другая модель...</option>
-                    </select>
-                  )}
-                  <input
-                    id="msc-gemini-model"
-                    type="text"
-                    value={settings.providers.gemini.model}
-                    onChange={(e) => updateProviderField('gemini', 'model', e.target.value)}
-                    placeholder="gemini-3.5-flash-lite"
-                    className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                {activeModelsErr && (
-                  <p className="mt-1.5 text-xs text-amber-800 dark:text-amber-300">
-                    {activeModelsErr}
-                  </p>
-                )}
-              </div>
+              <SecretInputField
+                id="msc-gemini-key"
+                label="Google Gemini API Key"
+                value={settings.providers.gemini.apiKey}
+                placeholder="AIza..."
+                onChange={(v) => updateProviderField('gemini', 'apiKey', v)}
+              />
+              <ModelPickerField
+                id="msc-gemini-model"
+                label="Модель Gemini"
+                selectAriaLabel="Выбрать модель Gemini"
+                value={settings.providers.gemini.model}
+                placeholder="gemini-3.5-flash-lite"
+                models={activeModels}
+                loading={loadingModels === 'gemini'}
+                loadLabel="Загрузить доступные модели"
+                error={activeModelsErr}
+                onLoadModels={() => void handleLoadModels('gemini')}
+                onChange={(v) => updateProviderField('gemini', 'model', v)}
+              />
             </div>
           )}
 

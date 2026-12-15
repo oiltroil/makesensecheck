@@ -4,12 +4,12 @@ import {
   EyeOff,
   X,
   ArrowRight,
-  Sparkles,
   Cpu,
   ChevronLeft,
   ChevronRight,
   Loader2,
   BookOpen,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { ParaphraseResult, SynonymsResult, TextIssue } from '../../types';
 import { CATEGORY_META } from '../../core/constants';
@@ -61,7 +61,6 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
   }, [issue.id]);
 
   const ruleCard = getRuleCardForIssue(issue);
-
   const effectiveReplacements =
     issue.replacements.length > 0 ? issue.replacements : fetchedSyns;
 
@@ -93,8 +92,9 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
     }
     setFetchedSyns([res.rewritten.trim()]);
   };
+
   const meta = CATEGORY_META[issue.category];
-  const cardWidth = Math.min(390, Math.max(240, window.innerWidth - 24));
+  const cardWidth = Math.min(340, Math.max(240, window.innerWidth - 24));
 
   let left = anchorRect.left;
   if (left + cardWidth > window.innerWidth - 12) {
@@ -104,8 +104,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
 
   const spaceAbove = Math.max(0, anchorRect.top - 12);
   const spaceBelow = Math.max(0, window.innerHeight - (anchorRect.top + anchorRect.height) - 12);
-  // Prefer opening upward so long explanations and buttons never get cut off at the bottom
-  const placeAbove = spaceAbove >= 180 || spaceAbove >= spaceBelow;
+  const placeAbove = spaceAbove >= 170 || spaceAbove >= spaceBelow;
   const maxHeight = Math.max(
     160,
     Math.min(window.innerHeight - 24, (placeAbove ? spaceAbove : spaceBelow) - 8)
@@ -138,65 +137,61 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onMouseDown={(e) => e.stopPropagation()}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[14px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[13.5px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
-      {/* Top color accent bar */}
-      <div className="h-[4px] w-full shrink-0" style={{ backgroundColor: meta.color }} />
-
-      <div className="overflow-y-auto p-[16px]">
-        {/* Header */}
+      <div className="overflow-y-auto p-[14px]">
+        {/* Compact Header */}
         <div className="mb-[10px] flex items-center justify-between gap-[8px]">
-          <div className="flex items-center gap-[8px] min-w-0">
+          <div className="flex min-w-0 items-center gap-[7px]">
             <span
-              className="h-[10px] w-[10px] shrink-0 rounded-full"
+              className="h-[8px] w-[8px] shrink-0 rounded-full"
               style={{ backgroundColor: meta.color }}
             />
-            <span className="truncate text-[14px] font-semibold text-slate-900 dark:text-white">
-              {meta.label}
+            <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+              {meta.shortLabel}
             </span>
           </div>
 
-          <div className="flex items-center gap-[6px] shrink-0">
+          <div className="flex shrink-0 items-center gap-[5px]">
             {totalIssues > 1 && (
-              <div className="inline-flex items-center rounded-[8px] border border-slate-200 bg-slate-100 px-[4px] py-[2px] text-[12px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              <div className="inline-flex items-center rounded-[6px] border border-slate-200 bg-slate-100 px-[3px] py-[1px] text-[11.5px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <button
                   type="button"
                   title="Предыдущая правка (Alt+←)"
+                  aria-label="Предыдущая правка"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onNavigate(-1)}
                   className="p-[2px] hover:text-slate-950 dark:hover:text-white"
                 >
-                  <ChevronLeft className="h-[14px] w-[14px]" />
+                  <ChevronLeft className="h-[13px] w-[13px]" aria-hidden="true" />
                 </button>
-                <span className="px-[4px]">
+                <span className="px-[3px] tabular-nums">
                   {issueIndex + 1}/{totalIssues}
                 </span>
                 <button
                   type="button"
                   title="Следующая правка (Alt+→)"
+                  aria-label="Следующая правка"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onNavigate(1)}
                   className="p-[2px] hover:text-slate-950 dark:hover:text-white"
                 >
-                  <ChevronRight className="h-[14px] w-[14px]" />
+                  <ChevronRight className="h-[13px] w-[13px]" aria-hidden="true" />
                 </button>
               </div>
             )}
 
             <span
               title={issue.source === 'local' ? 'Локальный движок (офлайн)' : 'Глубокий анализ нейросетью'}
-              className="inline-flex items-center gap-[4px] rounded-full bg-slate-100 px-[8px] py-[2px] text-[12px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex items-center gap-[4px] rounded-[6px] bg-slate-100 px-[7px] py-[2px] text-[11.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
             >
               {issue.source === 'local' ? (
                 <>
-                  <Cpu className="h-[12px] w-[12px]" />
+                  <Cpu className="h-[11.5px] w-[11.5px]" aria-hidden="true" />
                   Офлайн
                 </>
               ) : (
-                <>
-                  <Sparkles className="h-[12px] w-[12px] text-blue-500" />
-                  ИИ
-                </>
+                <span className="font-semibold text-brand-700 dark:text-brand-400">ИИ</span>
               )}
             </span>
 
@@ -204,48 +199,53 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Закрыть"
-              className="rounded-[8px] p-[4px] text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="rounded-[6px] p-[4px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             >
-              <X className="h-[16px] w-[16px]" />
+              <X className="h-[15px] w-[15px]" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Original fragment -> replacement preview */}
-        <div className="mb-[12px] flex flex-wrap items-center gap-[8px] rounded-[10px] bg-slate-100 px-[12px] py-[8px] text-[14px] dark:bg-slate-800/90">
-          <span className="font-medium text-slate-700 line-through decoration-red-400 decoration-2 dark:text-slate-200 break-words">
+        {/* Clickable Inline Diff */}
+        <div className="mb-[10px] flex flex-wrap items-center gap-[7px] rounded-[8px] bg-slate-100 px-[10px] py-[7px] text-[13.5px] dark:bg-slate-800">
+          <span className="break-words font-medium text-slate-700 line-through decoration-red-500 decoration-2 dark:text-slate-200">
             {issue.originalFragment}
           </span>
           {effectiveReplacements[0] && (
             <>
-              <ArrowRight className="h-[14px] w-[14px] shrink-0 text-slate-400" />
-              <span className="font-semibold text-emerald-700 dark:text-emerald-300 break-words">
+              <ArrowRight className="h-[13px] w-[13px] shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onApplyReplacement(issue, effectiveReplacements[0])}
+                className="break-words rounded-[4px] px-[4px] py-[1px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
+              >
                 {effectiveReplacements[0]}
-              </span>
+              </button>
             </>
           )}
         </div>
 
-        {/* Explanation + expandable "Почему?" Russian rule card */}
-        <div className="mb-[14px]">
-          <p className="text-[14px] leading-[1.45] text-slate-700 dark:text-slate-200">
+        {/* Explanation + "Почему?" */}
+        <div className="mb-[12px]">
+          <p className="text-[13.5px] leading-[1.45] text-slate-700 dark:text-slate-200">
             {issue.explanation}
           </p>
 
           {ruleCard && (
-            <div className="mt-[8px]">
+            <div className="mt-[7px]">
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowRule((prev) => !prev)}
-                className="inline-flex items-center gap-[5px] rounded-[6px] bg-slate-100 px-[8px] py-[3px] text-[12px] font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-blue-300"
+                className="inline-flex items-center gap-[5px] rounded-[6px] bg-slate-100 px-[8px] py-[3px] text-[12px] font-semibold text-slate-700 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-brand-400"
               >
-                <BookOpen className="h-[12.5px] w-[12.5px]" />
+                <BookOpen className="h-[12px] w-[12px]" aria-hidden="true" />
                 {showRule ? 'Скрыть правило' : 'Почему?'}
               </button>
 
               {showRule && (
-                <div className="mt-[8px] space-y-[5px] rounded-[8px] border border-slate-200 bg-slate-50 px-[10px] py-[8px] text-[12.5px] leading-[1.45] text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
+                <div className="mt-[7px] space-y-[4px] rounded-[8px] border border-slate-200 bg-slate-50 px-[10px] py-[8px] text-[12px] leading-[1.45] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                   <div className="font-semibold text-slate-900 dark:text-white">
                     {ruleCard.title}
                   </div>
@@ -254,7 +254,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                     <span className="font-semibold">Пример:</span> {ruleCard.exampleGood}
                   </p>
                   {ruleCard.pitfall && (
-                    <p className="text-amber-700 dark:text-amber-300">
+                    <p className="text-amber-800 dark:text-amber-300">
                       <span className="font-semibold">Не путать:</span> {ruleCard.pitfall}
                     </p>
                   )}
@@ -266,7 +266,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
 
         {/* Replacement buttons */}
         {effectiveReplacements.length > 0 && (
-          <div className="mb-[14px] flex flex-wrap gap-[8px]">
+          <div className="mb-[12px] flex flex-wrap gap-[6px]">
             {effectiveReplacements.map((rep, idx) => (
               <button
                 key={`${rep}-${idx}`}
@@ -275,13 +275,13 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 onClick={() => onApplyReplacement(issue, rep)}
                 className={
                   idx === 0
-                    ? 'inline-flex items-center gap-[6px] rounded-[6px] bg-blue-600 px-[12px] py-[7px] text-[13.5px] font-semibold text-white transition-colors hover:bg-blue-700'
-                    : 'rounded-[6px] border border-slate-300 bg-slate-50 px-[12px] py-[7px] text-[13.5px] font-medium text-slate-800 transition-colors hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-blue-400 dark:hover:bg-slate-700'
+                    ? 'inline-flex items-center gap-[6px] rounded-[6px] bg-brand-600 px-[11px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
+                    : 'rounded-[6px] border border-slate-300 bg-slate-50 px-[11px] py-[6px] text-[13px] font-medium text-slate-800 transition-colors hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-slate-700'
                 }
               >
                 <span>{rep}</span>
                 {idx === 0 && (
-                  <kbd className="rounded-[4px] bg-white/20 px-[5px] py-[1px] text-[11px] font-medium text-white">
+                  <kbd className="rounded-[4px] bg-black/15 px-[4px] py-[1px] text-[10.5px] font-medium dark:bg-black/15 dark:text-[#081715]">
                     Alt+↵
                   </kbd>
                 )}
@@ -290,26 +290,24 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
           </div>
         )}
 
-        {/* On-demand AI rewrite button for offline long-sentence, passive-voice and AI-contrast hints */}
+        {/* On-demand AI rewrite */}
         {effectiveReplacements.length === 0 && supportsAiRewrite && (
-          <div className="mb-[14px]">
+          <div className="mb-[12px]">
             <button
               type="button"
               disabled={loadingSyns}
               onMouseDown={(e) => e.preventDefault()}
               onClick={handleSimplifySentence}
-              className="inline-flex items-center gap-[6px] rounded-[10px] bg-blue-600 px-[12px] py-[7px] text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-60"
+              className="inline-flex items-center gap-[6px] rounded-[6px] bg-brand-600 px-[11px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
             >
               {loadingSyns ? (
                 <>
-                  <Loader2 className="h-[14px] w-[14px] animate-spin" />
-                  {isLongSentenceIssue
-                    ? 'Разбиваем предложение...'
-                    : 'Переписываем активно...'}
+                  <Loader2 className="h-[13.5px] w-[13.5px] animate-spin" aria-hidden="true" />
+                  {isLongSentenceIssue ? 'Разбиваем предложение...' : 'Переписываем...'}
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-[14px] w-[14px]" />
+                  <SlidersHorizontal className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                   {isLongSentenceIssue
                     ? 'Разбить и упростить (ИИ)'
                     : isPassiveIssue
@@ -319,56 +317,56 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               )}
             </button>
             {synsError && (
-              <p className="mt-[6px] text-[12.5px] text-amber-600 dark:text-amber-400">
+              <p className="mt-[6px] text-[12px] text-amber-800 dark:text-amber-300">
                 {synsError}
               </p>
             )}
           </div>
         )}
 
-        {/* On-demand AI synonym button for offline tautology/style hints */}
+        {/* On-demand AI synonyms */}
         {effectiveReplacements.length === 0 &&
           !supportsAiRewrite &&
           issue.category === 'style' &&
           isSingleWord && (
-          <div className="mb-[14px]">
-            <button
-              type="button"
-              disabled={loadingSyns}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={handleLoadSyns}
-              className="inline-flex items-center gap-[6px] rounded-[10px] bg-violet-600 px-[12px] py-[7px] text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-violet-700 disabled:opacity-60"
-            >
-              {loadingSyns ? (
-                <>
-                  <Loader2 className="h-[14px] w-[14px] animate-spin" />
-                  Подбираем синонимы...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-[14px] w-[14px]" />
-                  Подобрать синонимы (ИИ)
-                </>
+            <div className="mb-[12px]">
+              <button
+                type="button"
+                disabled={loadingSyns}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleLoadSyns}
+                className="inline-flex items-center gap-[6px] rounded-[6px] bg-[#6D28D9] px-[11px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6] disabled:opacity-60"
+              >
+                {loadingSyns ? (
+                  <>
+                    <Loader2 className="h-[13.5px] w-[13.5px] animate-spin" aria-hidden="true" />
+                    Подбираем синонимы...
+                  </>
+                ) : (
+                  <>
+                    <BookOpen className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
+                    Подобрать синонимы (ИИ)
+                  </>
+                )}
+              </button>
+              {synsError && (
+                <p className="mt-[6px] text-[12px] text-amber-800 dark:text-amber-300">
+                  {synsError}
+                </p>
               )}
-            </button>
-            {synsError && (
-              <p className="mt-[6px] text-[12.5px] text-amber-600 dark:text-amber-400">
-                {synsError}
-              </p>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
         {/* Footer actions */}
-        <div className="flex items-center justify-between border-t border-slate-200/80 pt-[10px] dark:border-slate-800">
-          <div className="flex items-center gap-[8px]">
+        <div className="flex items-center justify-between gap-[6px] border-t border-slate-200 pt-[9px] dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-[4px]">
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onIgnore(issue)}
-              className="inline-flex items-center gap-[5px] rounded-[8px] px-[8px] py-[5px] text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              className="inline-flex items-center gap-[5px] rounded-[6px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
-              <EyeOff className="h-[14px] w-[14px]" />
+              <EyeOff className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
               Игнорировать
             </button>
 
@@ -377,9 +375,9 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onAddToDictionary(issue.originalFragment.trim(), issue)}
-                className="inline-flex items-center gap-[5px] rounded-[8px] px-[8px] py-[5px] text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-blue-400"
+                className="inline-flex items-center gap-[5px] rounded-[6px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-brand-400"
               >
-                <BookPlus className="h-[14px] w-[14px]" />
+                <BookPlus className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                 В словарь
               </button>
             )}
@@ -390,13 +388,15 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 title="Снять подсветку со всех повторов этого слова в текущем тексте"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onIgnoreWordRepeats(issue)}
-                className="inline-flex items-center gap-[5px] rounded-[8px] px-[8px] py-[5px] text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-violet-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-violet-400"
+                className="inline-flex items-center gap-[4px] rounded-[6px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#6D28D9] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-violet-300"
               >
                 Пропустить все
               </button>
             )}
           </div>
-          <span className="text-[12px] font-medium text-slate-400">Esc закрыть</span>
+          <span className="shrink-0 text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+            Esc закрыть
+          </span>
         </div>
       </div>
     </div>

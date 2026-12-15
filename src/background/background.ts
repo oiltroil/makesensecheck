@@ -6,8 +6,6 @@ import type {
   ParaphraseResult,
   ProviderId,
   RawLlmIssue,
-  StructureAnalysisResult,
-  StructureHint,
   SynonymsResult,
   TextIssue,
   TextTone,
@@ -21,13 +19,10 @@ import {
   buildDeepCheckUserPrompt,
   buildParaphraseSystemPrompt,
   buildParaphraseUserPrompt,
-  buildStructureSystemPrompt,
-  buildStructureUserPrompt,
   buildSynonymsSystemPrompt,
   buildSynonymsUserPrompt,
   GEMINI_CHECK_SCHEMA,
   GEMINI_PARAPHRASE_SCHEMA,
-  GEMINI_STRUCTURE_SCHEMA,
   GEMINI_SYNONYMS_SCHEMA,
 } from '../core/prompts';
 import { splitIntoSentences } from '../core/sentenceSplitter';
@@ -52,7 +47,6 @@ import { checkForExtensionUpdate, dismissUpdateVersion } from '../core/updateChe
 import {
   parseCheckResponseJson,
   parseParaphraseJson,
-  parseStructureJson,
   parseSynonymsJson,
 } from '../providers/jsonParser';
 import { fetchGeminiModels } from '../providers/geminiProvider';
@@ -79,12 +73,6 @@ const synonymsLruCache = new SessionLruCache<Array<{ word: string; nuance: strin
 );
 const toneLruCache = new SessionLruCache<DetectedTone>(
   'msc_cache_tones',
-  150,
-  30 * 60 * 1000,
-  100
-);
-const structureHintLruCache = new SessionLruCache<StructureHint>(
-  'msc_cache_structure_hints',
   150,
   30 * 60 * 1000,
   100
@@ -220,7 +208,8 @@ function buildLocalCheckOptions(
     enableStyle: settings.categories.style,
     enableYoification: settings.enableYoification,
     enableLocalPunctuation: settings.enableLocalPunctuation,
-    enableAutoDash: settings.enableAutoDash ?? true,
+    enableAutoDash: settings.enableAutoDash ?? false,
+    enableTypographyQuotes: settings.enableTypographyQuotes ?? false,
     enableGlavredFilter: settings.enableGlavredFilter ?? false,
     enableHumanizerFilter: settings.enableHumanizerFilter ?? false,
     enableLongSentenceHint: settings.enableLongSentenceHint ?? false,
@@ -260,11 +249,6 @@ async function handleMarkSentencesClean(
 async function handleLocalCheck(text: string): Promise<CheckResult> {
   const startedAt = performance.now();
   try {
-    await Promise.all([
-      sentenceLruCache.ensureHydrated(),
-      toneLruCache.ensureHydrated(),
-      structureHintLruCache.ensureHydrated(),
-    ]);
     const [settings, customDictionary] = await Promise.all([
       getSettings(),
       getCustomDictionary(),
@@ -306,7 +290,6 @@ async function handleDeepCheck(
     await Promise.all([
       sentenceLruCache.ensureHydrated(),
       toneLruCache.ensureHydrated(),
-      structureHintLruCache.ensureHydrated(),
     ]);
     const [settings, customDictionary] = await Promise.all([
       getSettings(),
@@ -384,6 +367,7 @@ async function handleDeepCheck(
     const sentences = splitIntoSentences(text);
     const cachedLlmIssues: TextIssue[] = [];
     const dirtySentences: typeof sentences = [];
+    const secretSkippedIndices = new Set<number>();
     let cachedCount = 0;
 
     for (const s of sentences) {
@@ -393,6 +377,7 @@ async function handleDeepCheck(
       }
       // Security: never transmit raw private keys, API tokens, or payment card numbers to cloud LLMs
       if (isCloudProvider && containsSensitiveSecret(s.text)) {
+        secretSkippedIndices.add(s.index);
         continue;
       }
       const hasWholeTextTautology = tautologyTargetOffsets.some(
@@ -401,7 +386,7 @@ async function handleDeepCheck(
       const tautSig = hasWholeTextTautology
         ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
         : '';
-      const cacheKey = buildSentenceCacheKey(s.hash, tone, settings) + tautSig;
+      const cacheKey = buildSentenceCacheKey(s.hash, tone, effectiveSettings) + tautSig;
       const cached = !forceRefresh ? sentenceLruCache.get(cacheKey) : undefined;
       if (cached !== undefined) {
         cachedCount++;
@@ -412,15 +397,12 @@ async function handleDeepCheck(
       }
     }
 
-    const guideHash = settings.customStyleGuide?.trim()
-      ? hashString(settings.customStyleGuide.trim())
+    const guideHash = effectiveSettings.customStyleGuide?.trim()
+      ? hashString(effectiveSettings.customStyleGuide.trim())
       : '0';
-    const textToneCacheKey = `${hashString(trimmed)}|${tone}|${guideHash}|${buildProviderModelKey(settings)}`;
+    const textToneCacheKey = `${hashString(trimmed)}|${tone}|${guideHash}|${buildProviderModelKey(effectiveSettings)}`;
     let detectedTone: DetectedTone | undefined = !forceRefresh
       ? toneLruCache.get(textToneCacheKey)
-      : undefined;
-    let structureHint: StructureHint | undefined = !forceRefresh
-      ? structureHintLruCache.get(textToneCacheKey)
       : undefined;
 
     let freshLlmIssues: TextIssue[] = [];
@@ -432,6 +414,7 @@ async function handleDeepCheck(
       (s) =>
         s.text.length >= 3 &&
         /[А-Яа-яЁё]/.test(s.text) &&
+        !secretSkippedIndices.has(s.index) &&
         !dirtySentences.includes(s)
     );
 
@@ -541,11 +524,6 @@ async function handleDeepCheck(
           detectedTone = parsedCheck.detectedTone;
           toneLruCache.set(textToneCacheKey, detectedTone);
         }
-        // Only trust structureHint when batch spans >= 3 sentences (prevents 1-sentence distortion)
-        if (parsedCheck.structureHint && (batch.length >= 3 || sentences.length <= 3)) {
-          structureHint = parsedCheck.structureHint;
-          structureHintLruCache.set(textToneCacheKey, structureHint);
-        }
 
         const bucketedBySentence = new Map<number, RawLlmIssue[]>();
         for (const s of batch) {
@@ -600,7 +578,7 @@ async function handleDeepCheck(
           const tautSig = hasWholeTextTautology
             ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
             : '';
-          const cacheKey = buildSentenceCacheKey(s.hash, tone, settings) + tautSig;
+          const cacheKey = buildSentenceCacheKey(s.hash, tone, effectiveSettings) + tautSig;
           sentenceLruCache.set(cacheKey, bucketedBySentence.get(s.index) ?? []);
         }
       }
@@ -623,7 +601,6 @@ async function handleDeepCheck(
     return {
       issues: merged,
       detectedTone,
-      structureHint,
       providerUsed,
       fallbackNotice,
       cachedSentences: cachedCount,
@@ -690,6 +667,18 @@ async function handleSynonyms(
       };
     }
     const effectiveSettings = privacyGate.effectiveSettings;
+    const isCloud =
+      !isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
+      (effectiveSettings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(effectiveSettings.fallbackProvider, effectiveSettings));
+    if (isCloud && (containsSensitiveSecret(cleanWord) || containsSensitiveSecret(sentenceContext))) {
+      return {
+        word: cleanWord,
+        synonyms: [],
+        error:
+          'Обнаружен приватный ключ, API-токен или номер карты: запрос не отправлен во внешний ИИ ради безопасности.',
+      };
+    }
     const managed = await executeWithFallback(
       effectiveSettings,
       {
@@ -789,75 +778,6 @@ async function handleParaphrase(
   }
 }
 
-async function handleAnalyzeStructure(
-  text: string,
-  toneOverride?: TextTone
-): Promise<StructureAnalysisResult> {
-  try {
-    const settings = await getSettings();
-    const privacyGate = applyPrivacyGateToSettings(settings);
-    if (!privacyGate.allowed) {
-      return {
-        original: text,
-        flowScore: 0,
-        summary: '',
-        problems: [],
-        restructured: '',
-        error: `Для анализа структуры через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
-      };
-    }
-    const effectiveSettings = privacyGate.effectiveSettings;
-    const isCloud =
-      !isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
-      (effectiveSettings.fallbackProvider !== 'none' &&
-        !isLocalOnlyProvider(effectiveSettings.fallbackProvider, effectiveSettings));
-    if (isCloud && containsSensitiveSecret(text)) {
-      return {
-        original: text,
-        flowScore: 0,
-        summary: '',
-        problems: [],
-        restructured: '',
-        error:
-          'Обнаружен приватный ключ, API-токен или номер банковской карты: текст не отправлен во внешний ИИ ради безопасности. Используйте локальную Ollama или уберите секретные данные.',
-      };
-    }
-    const tone = toneOverride ?? effectiveSettings.tone;
-    const managed = await executeWithFallback(
-      effectiveSettings,
-      {
-        systemPrompt: buildStructureSystemPrompt(tone, effectiveSettings.customStyleGuide ?? ''),
-        userPrompt: buildStructureUserPrompt(sanitizeMentionsForLlm(text)),
-        geminiSchema: GEMINI_STRUCTURE_SCHEMA,
-        temperature: 0.22,
-        maxTokens: 3200,
-      },
-      (rawText) => {
-        parseStructureJson(rawText);
-      }
-    );
-    const parsed = parseStructureJson(managed.rawText);
-    return {
-      original: text,
-      flowScore: parsed.flowScore,
-      summary: parsed.summary,
-      problems: parsed.problems,
-      restructured: parsed.restructured,
-      providerUsed: managed.providerUsed,
-      fallbackNotice: managed.fallbackNotice,
-    };
-  } catch (err) {
-    return {
-      original: text,
-      flowScore: 0,
-      summary: '',
-      problems: [],
-      restructured: '',
-      error: err instanceof Error ? err.message : 'Не удалось проанализировать структуру текста.',
-    };
-  }
-}
-
 function isOwnUiSender(sender: chrome.runtime.MessageSender): boolean {
   return isExtensionUiSender(sender, chrome.runtime.id, chrome.runtime.getURL(''));
 }
@@ -918,12 +838,6 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         }
         return handleParaphrase(rawMsg.text, rawMsg.style, rawMsg.fullContext);
 
-      case 'msc:analyze-structure':
-        if (await isSenderTabDisabled(sender)) {
-          return { original: rawMsg.text, flowScore: 0, summary: '', problems: [], restructured: '' };
-        }
-        return handleAnalyzeStructure(rawMsg.text, rawMsg.tone);
-
       case 'msc:test-provider': {
         if (!isOwnUiSender(sender)) {
           return { ok: false, provider: rawMsg.provider, latencyMs: 0, message: 'Доступно только со страницы настроек.' };
@@ -954,7 +868,6 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         sentenceLruCache.clear();
         synonymsLruCache.clear();
         toneLruCache.clear();
-        structureHintLruCache.clear();
         return { ok: true };
 
       case 'msc:open-options':
@@ -1045,7 +958,6 @@ function registerContextMenu(): void {
 
 chrome.runtime.onInstalled.addListener((details) => {
   registerContextMenu();
-  void checkForExtensionUpdate(false).catch(() => {});
 
   if (details.reason === 'install') {
     chrome.storage.local
@@ -1064,7 +976,6 @@ chrome.runtime.onInstalled.addListener((details) => {
 
 chrome.runtime.onStartup.addListener(() => {
   registerContextMenu();
-  void checkForExtensionUpdate(false).catch(() => {});
 });
 
 // Pre-warm Tier-1 fast offline Russian dictionary (~50 ms) on SW boot

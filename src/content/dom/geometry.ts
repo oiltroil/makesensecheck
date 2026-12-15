@@ -96,16 +96,25 @@ function clipRectToBounds(
 
 const CLIPPING_OVERFLOW_RE = /auto|scroll|hidden|clip/i;
 
+function getParentAcrossShadow(el: Element): HTMLElement | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode?.();
+  if (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot && root.host instanceof HTMLElement) {
+    return root.host;
+  }
+  return null;
+}
+
 /**
- * Returns scrollable / clipping ancestors of an editable element so we can
- * both listen for their scroll events and clip underlines cleanly inside them
+ * Returns scrollable / clipping ancestors of an editable element (including across Shadow DOM boundaries)
+ * so we can both listen for their scroll events and clip underlines cleanly inside them
  * (crucial for Telegram Web, Slack, Pachca, Notion, Bitrix24, Yandex Mail).
  */
 export function getScrollableAncestors(el: Element): HTMLElement[] {
   const result: HTMLElement[] = [];
-  let node = el.parentElement;
+  let node = getParentAcrossShadow(el);
   let depth = 0;
-  while (node && node !== document.body && node !== document.documentElement && depth < 12) {
+  while (node && node !== document.body && node !== document.documentElement && depth < 14) {
     const cs = window.getComputedStyle(node);
     if (
       CLIPPING_OVERFLOW_RE.test(cs.overflowY) ||
@@ -113,7 +122,7 @@ export function getScrollableAncestors(el: Element): HTMLElement[] {
     ) {
       result.push(node);
     }
-    node = node.parentElement;
+    node = getParentAcrossShadow(node);
     depth++;
   }
   return result;
@@ -168,14 +177,21 @@ function syncMirrorStyles(
 
   if (el instanceof HTMLInputElement) {
     mirror.style.whiteSpace = 'pre';
+    mirror.style.wordWrap = 'normal';
     mirror.style.overflowWrap = 'normal';
-    mirror.style.height = `${el.offsetHeight || rect.height}px`;
+    const padT = parseFloat(cs.paddingTop || '0');
+    const padB = parseFloat(cs.paddingBottom || '0');
+    const borderT = parseFloat(cs.borderTopWidth || '0');
+    const borderB = parseFloat(cs.borderBottomWidth || '0');
+    const rawH = el.offsetHeight || rect.height;
+    const cssHeight =
+      cs.boxSizing === 'border-box'
+        ? rawH
+        : Math.max(12, rawH - padT - padB - borderT - borderB);
+    mirror.style.height = `${cssHeight}px`;
     // Vertically center single-line input text approximation when lineHeight is 'normal'
     if (cs.lineHeight === 'normal') {
-      const innerH =
-        (el.clientHeight || rect.height) -
-        parseFloat(cs.paddingTop || '0') -
-        parseFloat(cs.paddingBottom || '0');
+      const innerH = (el.clientHeight || rect.height) - padT - padB;
       if (innerH > 0) {
         mirror.style.lineHeight = `${innerH}px`;
       }
@@ -283,19 +299,57 @@ function measureRangesInMirror(
       measureSpan(span, item, mirrorRect);
     }
   } else {
-    // Individual pass fallback for overlapping ranges
-    for (const item of sorted) {
-      const s = Math.max(0, Math.min(text.length, item.start));
-      const e = Math.max(s, Math.min(text.length, item.end));
-      mirror.textContent = '';
-      mirror.appendChild(document.createTextNode(text.slice(0, s)));
+    // Single-pass O(N+L) elementary-segment decomposition for overlapping ranges:
+    // splits text at all unique start/end boundaries so only ONE layout reflow happens!
+    const pointSet = new Set<number>();
+    const clamped = sorted.map((item) => ({
+      item,
+      s: Math.max(0, Math.min(text.length, item.start)),
+      e: Math.max(0, Math.min(text.length, item.end)),
+    }));
+    for (const c of clamped) {
+      if (c.e > c.s) {
+        pointSet.add(c.s);
+        pointSet.add(c.e);
+      }
+    }
+    const points = Array.from(pointSet).sort((a, b) => a - b);
+    const frag = document.createDocumentFragment();
+    const segmentSpans: Array<{ span: HTMLSpanElement; owners: Array<(typeof sorted)[number]> }> = [];
+    let cursor = 0;
+
+    for (let p = 0; p < points.length - 1; p++) {
+      const segStart = points[p];
+      const segEnd = points[p + 1];
+      if (segEnd <= segStart) continue;
+      const owners = clamped
+        .filter((c) => c.s <= segStart && c.e >= segEnd)
+        .map((c) => c.item);
+      if (owners.length === 0) continue;
+
+      if (segStart > cursor) {
+        frag.appendChild(document.createTextNode(text.slice(cursor, segStart)));
+      }
       const span = document.createElement('span');
       span.style.cssText = MIRROR_SPAN_RESET_CSS;
-      span.textContent = text.slice(s, e);
-      mirror.appendChild(span);
-      mirror.appendChild(document.createTextNode(text.slice(e) + '\u200b'));
-      const mirrorRect = mirror.getBoundingClientRect();
-      measureSpan(span, item, mirrorRect);
+      span.textContent = text.slice(segStart, segEnd);
+      frag.appendChild(span);
+      segmentSpans.push({ span, owners });
+      cursor = segEnd;
+    }
+    if (cursor < text.length) {
+      frag.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+    frag.appendChild(document.createTextNode('\u200b'));
+
+    mirror.textContent = '';
+    mirror.appendChild(frag);
+    const mirrorRect = mirror.getBoundingClientRect();
+
+    for (const { span, owners } of segmentSpans) {
+      for (const owner of owners) {
+        measureSpan(span, owner, mirrorRect);
+      }
     }
   }
 
@@ -434,26 +488,29 @@ export function computeSelectionRect(
 }
 
 /**
- * Finds the best visual container rect for positioning the top-right floating badge.
- * If the editable field sits inside a bordered composer wrapper (e.g. chat box with toolbar + send button),
- * aligns the badge cleanly with the top-right border of that composer box.
+ * Finds the best visual container rect for positioning the floating badge.
+ * Expands only to a tight composer wrapper (e.g. chat input + send button row),
+ * and never jumps up to outer form cards that contain labels or headings above the field.
  */
 export function computeBadgeAnchorRect(el: EditableElement): DOMRect {
   const fieldRect = el.getBoundingClientRect();
   if (!el.isConnected) return fieldRect;
 
   let bestRect = fieldRect;
-  let parent = el.parentElement;
+  let parent = getParentAcrossShadow(el);
   let depth = 0;
 
-  while (parent && parent !== document.body && parent !== document.documentElement && depth < 4) {
+  while (parent && parent !== document.body && parent !== document.documentElement && depth < 3) {
     const pRect = parent.getBoundingClientRect();
     const cs = window.getComputedStyle(parent);
 
-    // Stop if ancestor is way larger than a typical input/composer box
+    // Stop if ancestor is a form card / section containing labels, headings, or large vertical padding
     if (
-      pRect.height > Math.max(fieldRect.height + 150, 260) ||
-      pRect.width > fieldRect.width + 180
+      pRect.top < fieldRect.top - 16 ||
+      pRect.bottom > fieldRect.bottom + 48 ||
+      pRect.height > fieldRect.height + 64 ||
+      pRect.width > fieldRect.width + 140 ||
+      parent.querySelector('label, h1, h2, h3, h4, legend') !== null
     ) {
       break;
     }
@@ -471,7 +528,7 @@ export function computeBadgeAnchorRect(el: EditableElement): DOMRect {
       if (hasBorder) break;
     }
 
-    parent = parent.parentElement;
+    parent = getParentAcrossShadow(parent);
     depth++;
   }
 

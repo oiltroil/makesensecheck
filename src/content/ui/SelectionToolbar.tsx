@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  Sparkles,
-  Wand2,
+  BookOpen,
+  SlidersHorizontal,
   Loader2,
   Check,
   Copy,
@@ -51,7 +51,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
     loading ||
     error !== null ||
     expandedParaphraseMenu;
-  const boxWidth = isExpanded ? 380 : 195;
+  const boxWidth = isExpanded ? 360 : 195;
 
   let left = selection.rect.left + selection.rect.width / 2 - boxWidth / 2;
   if (left < 10) left = 10;
@@ -128,26 +128,25 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[14px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[13.5px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
-      {/* Compact trigger bar when not expanded */}
       {!isExpanded && selection.mode === 'word' && (
         <div className="flex items-center gap-[4px] p-[5px]">
           <button
             type="button"
             onClick={handleLoadSynonyms}
-            className="inline-flex items-center gap-[6px] rounded-[12px] bg-violet-600 px-[12px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-violet-700"
+            className="inline-flex items-center gap-[6px] rounded-[7px] bg-[#6D28D9] px-[11px] py-[5px] text-[12.5px] font-semibold text-white transition-colors hover:bg-[#5B21B6]"
           >
-            <Sparkles className="h-[14px] w-[14px]" />
+            <BookOpen className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
             Синонимы
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Скрыть"
-            className="rounded-[8px] p-[5px] text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            className="rounded-[6px] p-[5px] text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
-            <X className="h-[14px] w-[14px]" />
+            <X className="h-[14px] w-[14px]" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -157,51 +156,50 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
           <button
             type="button"
             onClick={() => setExpandedParaphraseMenu(true)}
-            className="inline-flex items-center gap-[6px] rounded-[12px] bg-blue-600 px-[12px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-blue-700"
+            className="inline-flex items-center gap-[6px] rounded-[7px] bg-brand-600 px-[11px] py-[5px] text-[12.5px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
           >
-            <Wand2 className="h-[14px] w-[14px]" />
+            <SlidersHorizontal className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
             Перефразировать
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Скрыть"
-            className="rounded-[8px] p-[5px] text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            className="rounded-[6px] p-[5px] text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
-            <X className="h-[14px] w-[14px]" />
+            <X className="h-[14px] w-[14px]" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Expanded panel */}
       {isExpanded && (
-        <div className="overflow-y-auto p-[14px]">
-          <div className="mb-[10px] flex items-center justify-between gap-[8px]">
-            <span className="flex items-center gap-[6px] text-[14px] font-semibold text-slate-900 dark:text-white">
+        <div className="overflow-y-auto p-[12px]">
+          <div className="mb-[9px] flex items-center justify-between gap-[8px]">
+            <span className="flex items-center gap-[6px] text-[13.5px] font-semibold text-slate-900 dark:text-white">
               {selection.mode === 'word' ? (
                 <>
-                  <Sparkles className="h-[15px] w-[15px] text-violet-500" />
+                  <BookOpen className="h-[14px] w-[14px] text-[#6D28D9] dark:text-violet-400" aria-hidden="true" />
                   Синонимы для «{selection.text.trim()}»
                 </>
               ) : (
                 <>
-                  <Wand2 className="h-[15px] w-[15px] text-blue-500" />
-                  Перефразирование фрагмента
+                  <SlidersHorizontal className="h-[14px] w-[14px] text-brand-600 dark:text-brand-400" aria-hidden="true" />
+                  Перефразирование
                 </>
               )}
             </span>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-[8px] p-[4px] text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              aria-label="Закрыть"
+              className="rounded-[6px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             >
-              <X className="h-[15px] w-[15px]" />
+              <X className="h-[14px] w-[14px]" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Paraphrase style selector */}
           {selection.mode === 'fragment' && (
-            <div className="mb-[10px] flex flex-wrap gap-[6px]">
+            <div className="mb-[9px] flex flex-wrap gap-[5px]">
               {PARAPHRASE_STYLES.map((st) => {
                 const isActive = paraphrase?.style === st.id;
                 return (
@@ -210,10 +208,10 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
                     type="button"
                     disabled={loading}
                     onClick={() => handleLoadParaphrase(st.id)}
-                    className={`rounded-[8px] px-[10px] py-[5px] text-[13px] font-medium transition-colors ${
+                    className={`rounded-[6px] px-[9px] py-[4px] text-[12.5px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-blue-600 text-white'
-                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500'
+                        ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#081715]'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-brand-400'
                     }`}
                   >
                     {st.label}
@@ -223,36 +221,33 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
             </div>
           )}
 
-          {/* Loading state */}
           {loading && (
-            <div className="flex items-center gap-[8px] rounded-[10px] bg-slate-100 px-[12px] py-[12px] text-[13.5px] text-slate-600 dark:bg-slate-800/80 dark:text-slate-200">
-              <Loader2 className="h-[16px] w-[16px] animate-spin text-blue-500" />
+            <div className="flex items-center gap-[8px] rounded-[8px] bg-slate-100 px-[11px] py-[10px] text-[13px] text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              <Loader2 className="h-[15px] w-[15px] animate-spin text-brand-600 dark:text-brand-400" aria-hidden="true" />
               Подбираем варианты...
             </div>
           )}
 
-          {/* Error state */}
           {error && !loading && (
-            <div className="flex items-start gap-[8px] rounded-[10px] border border-red-200 bg-red-50 px-[12px] py-[10px] text-[13px] text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
-              <AlertCircle className="mt-[2px] h-[16px] w-[16px] shrink-0" />
+            <div className="flex items-start gap-[8px] rounded-[8px] border border-red-200 bg-red-50 px-[10px] py-[9px] text-[12.5px] text-red-800 dark:border-red-900/70 dark:bg-red-950/60 dark:text-red-200">
+              <AlertCircle className="mt-[2px] h-[15px] w-[15px] shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
 
-          {/* Synonyms list */}
           {synonyms && !loading && (
-            <div className="space-y-[4px]">
+            <div className="space-y-[3px]">
               {synonyms.map((syn, idx) => (
                 <button
                   key={`${syn.word}-${idx}`}
                   type="button"
                   onClick={() => onReplaceSelection(syn.word)}
-                  className="flex w-full items-center justify-between gap-[10px] rounded-[10px] px-[10px] py-[8px] text-left transition-colors hover:bg-violet-50 dark:hover:bg-violet-950/40"
+                  className="flex w-full items-center justify-between gap-[10px] rounded-[7px] px-[9px] py-[7px] text-left transition-colors hover:bg-violet-50 dark:hover:bg-violet-950/50"
                 >
-                  <span className="text-[14px] font-semibold text-slate-900 dark:text-white">
+                  <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
                     {syn.word}
                   </span>
-                  <span className="truncate text-[12.5px] text-slate-500 dark:text-slate-400">
+                  <span className="truncate text-[12px] text-slate-600 dark:text-slate-400">
                     {syn.nuance}
                   </span>
                 </button>
@@ -260,31 +255,30 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
             </div>
           )}
 
-          {/* Paraphrase result */}
           {paraphrase && !loading && (
-            <div className="space-y-[10px]">
-              <div className="max-h-[180px] overflow-y-auto rounded-[10px] border border-blue-200/80 bg-blue-50/50 p-[10px] text-[14px] leading-[1.45] text-slate-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-slate-100">
+            <div className="space-y-[9px]">
+              <div className="max-h-[170px] overflow-y-auto rounded-[8px] border border-brand-200 bg-brand-50/60 p-[10px] text-[13.5px] leading-[1.45] text-slate-900 dark:border-brand-800 dark:bg-brand-950/40 dark:text-slate-100">
                 {paraphrase.rewritten}
               </div>
               {paraphrase.notes && (
-                <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                <p className="text-[12px] text-slate-600 dark:text-slate-400">
                   {paraphrase.notes}
                 </p>
               )}
-              <div className="flex items-center justify-end gap-[8px]">
+              <div className="flex items-center justify-end gap-[7px]">
                 <button
                   type="button"
                   onClick={() => handleCopy(paraphrase.rewritten)}
-                  className="inline-flex items-center gap-[5px] rounded-[8px] border border-slate-200 px-[10px] py-[6px] text-[13px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-[5px] rounded-[6px] border border-slate-300 px-[9px] py-[5px] text-[12.5px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   {copied ? (
                     <>
-                      <Check className="h-[14px] w-[14px] text-emerald-500" />
+                      <Check className="h-[13.5px] w-[13.5px] text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                       Скопировано
                     </>
                   ) : (
                     <>
-                      <Copy className="h-[14px] w-[14px]" />
+                      <Copy className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                       Копировать
                     </>
                   )}
@@ -292,9 +286,9 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
                 <button
                   type="button"
                   onClick={() => onReplaceSelection(paraphrase.rewritten)}
-                  className="inline-flex items-center gap-[5px] rounded-[8px] bg-blue-600 px-[12px] py-[6px] text-[13px] font-semibold text-white hover:bg-blue-700"
+                  className="inline-flex items-center gap-[5px] rounded-[6px] bg-brand-600 px-[11px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
                 >
-                  <Check className="h-[14px] w-[14px]" />
+                  <Check className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                   Заменить
                 </button>
               </div>

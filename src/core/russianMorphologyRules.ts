@@ -166,7 +166,7 @@ const COMPILED_SIMPLE_MORPH = SIMPLE_MORPH_RULES.map((rule, idx) => ({
 // Contextual regexes
 const TAKZHE_KAK_RE = /(?<![А-Яа-яЁё])также(?=(?:,)?\s+как(?![А-Яа-яЁё]))/gi;
 const CHTO_BY_INF_RE =
-  /(?<![А-Яа-яЁё])что\s+бы(?=\s+(?:не\s+)?(?:успеть|получить|сделать|понять|проверить|узнать|найти|посмотреть|купить|отправить|решить|исправить|улучшить|помочь|попасть|избежать|сохранить|закрыть|открыть|начать|закончить|подготовить|убедиться|разобраться|выяснить|уточнить|обсудить|договориться)(?![А-Яа-яЁё]))/gi;
+  /(?<![А-Яа-яЁё])что\s+бы(?=\s+(?:не\s+)?[а-яё]{3,}(?:ить|ать|ять|еть|уть|оть|ыть|ться)(?![А-Яа-яЁё]))/gi;
 const CHTO_BY_QUESTION_PREV_RE =
   /(?:знаю|знает|знаем|знал[аои]?|понять|решить|выбрать|думаю|думает|думаем|подумай|подумать|ищу|ищет|ищем|подскажите|посоветуйте|спросил[аои]?|узнать|гадаю|интересно)\s*,?\s*$/i;
 const ZA_TO_ADV_RE =
@@ -302,11 +302,10 @@ export function runRussianMorphologyCheck(
   while ((m = CHTO_BY_INF_RE.exec(text)) !== null) {
     const before = text.slice(Math.max(0, m.index - 25), m.index);
     if (CHTO_BY_QUESTION_PREV_RE.test(before)) continue;
-    // Skip direct question starting with "Что бы ...?"
-    const isSentenceStart = m.index === 0 || /[.!?\n]\s*$/.test(before);
+    // Skip any question sentence containing "что бы ...?" (e.g. "Что бы почитать?")
     const restOfSentence = text.slice(m.index, text.indexOf('\n', m.index) === -1 ? text.length : text.indexOf('\n', m.index));
     const endPunct = restOfSentence.match(/[.!?]/)?.[0];
-    if (isSentenceStart && endPunct === '?') continue;
+    if (endPunct === '?') continue;
     pushIssue(
       `msc-local-morph-chtoby-${m.index}`,
       'spelling',

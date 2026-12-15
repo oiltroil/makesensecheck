@@ -197,6 +197,35 @@ const PHONETIC_LOW_COST_PAIRS = new Set([
   'з:с', 'с:з',
 ]);
 
+// Adjacent keys on standard Russian ЙЦУКЕН keyboard for realistic typo weighting
+const YCUKEN_ROWS = [
+  'йцукенгшщзхъ',
+  'фывапролджэ',
+  'ячсмитьбю',
+];
+
+const YCUKEN_ADJACENT = new Set<string>();
+for (let r = 0; r < YCUKEN_ROWS.length; r++) {
+  const row = YCUKEN_ROWS[r];
+  for (let c = 0; c < row.length; c++) {
+    const ch = row[c];
+    if (c + 1 < row.length) {
+      YCUKEN_ADJACENT.add(`${ch}:${row[c + 1]}`);
+      YCUKEN_ADJACENT.add(`${row[c + 1]}:${ch}`);
+    }
+    if (r + 1 < YCUKEN_ROWS.length) {
+      const nextRow = YCUKEN_ROWS[r + 1];
+      for (const dc of [-1, 0, 1]) {
+        const nc = c + dc;
+        if (nc >= 0 && nc < nextRow.length) {
+          YCUKEN_ADJACENT.add(`${ch}:${nextRow[nc]}`);
+          YCUKEN_ADJACENT.add(`${nextRow[nc]}:${ch}`);
+        }
+      }
+    }
+  }
+}
+
 /**
  * Weighted Russian phonetic Levenshtein distance.
  * Unstressed vowel confusions (а<->о, и<->е) and voicing pairs (д<->т, з<->с)
@@ -222,6 +251,8 @@ export function russianPhoneticDistance(a: string, b: string): number {
         subCost = 0;
       } else if (PHONETIC_LOW_COST_PAIRS.has(`${ca}:${cb}`)) {
         subCost = 'аоиеяёы'.includes(ca) && 'аоиеяёы'.includes(cb) ? 0.22 : 0.35;
+      } else if (YCUKEN_ADJACENT.has(`${ca}:${cb}`)) {
+        subCost = 0.65;
       }
 
       let best = Math.min(
@@ -380,6 +411,39 @@ export function suggestRussianWord(
             tryAdd(before + RU_ALPHABET[a] + after);
           }
         }
+      }
+    }
+
+    // 5d. Fast bounded 2-edit recovery (transposition + phonetic vowel swap, or vowel swap + single deletion)
+    // Replaces slow Tier-2 nspell fallback on 2-error typos like "панедельник" / "орфаграфея" in < 2 ms!
+    if (candidates.size === 0 && lower.length >= 5 && lower.length <= 15) {
+      const seedVariants: string[] = [];
+      for (let i = 0; i < lower.length && seedVariants.length < 18; i++) {
+        const swaps = PHONETIC_SWAPS[lower[i]];
+        if (swaps) {
+          for (const rep of swaps) {
+            seedVariants.push(lower.slice(0, i) + rep + lower.slice(i + 1));
+          }
+        }
+        if (i < lower.length - 1 && lower[i] !== lower[i + 1]) {
+          seedVariants.push(lower.slice(0, i) + lower[i + 1] + lower[i] + lower.slice(i + 2));
+        }
+      }
+      for (const seed of seedVariants) {
+        for (let i = 0; i < seed.length; i++) {
+          const swaps = PHONETIC_SWAPS[seed[i]];
+          if (swaps) {
+            for (const rep of swaps) {
+              tryAdd(seed.slice(0, i) + rep + seed.slice(i + 1));
+            }
+          }
+          // Single consonant dedup/double or deletion on seed
+          tryAdd(seed.slice(0, i) + seed.slice(i + 1));
+          if (i < seed.length - 1 && seed[i] !== seed[i + 1]) {
+            tryAdd(seed.slice(0, i) + seed[i + 1] + seed[i] + seed.slice(i + 2));
+          }
+        }
+        if (candidates.size >= 3) break;
       }
     }
   }

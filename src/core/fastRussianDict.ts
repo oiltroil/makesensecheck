@@ -292,7 +292,6 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'маффин',
     'меланж',
     'стафилококк',
-    'саппик',
     'вайб',
     'кринж',
     'рилс',
@@ -350,6 +349,14 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'суперлояльный',
     'свежевыжатый',
     'свежемолотый',
+    'однострочный',
+    'многострочный',
+    'поисковый',
+    'регрессионный',
+    'адаптивный',
+    'интерактивный',
+    'клиентский',
+    'серверный',
   ];
   for (const w of modeledAdjectives) {
     dict.add(w, 'новый');
@@ -502,10 +509,7 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'маракуйю',
     'маракуйей',
     'сдэк',
-    'дринкит',
     'пачка',
-    'юджайл',
-    'юзедеск',
   ];
   for (const w of modeledInvariants) {
     dict.add(w);

@@ -6,7 +6,6 @@ import {
   EyeOff,
   BookPlus,
   RotateCw,
-  Sparkles,
   Undo2,
   BookOpen,
 } from 'lucide-react';
@@ -22,7 +21,6 @@ import { BrandLogo } from '../../shared/BrandLogo';
 
 interface IssuesDrawerProps {
   fieldRect: DOMRect;
-  fieldText: string;
   issues: TextIssue[];
   effectiveTone: TextTone;
   detectedTone?: DetectedTone;
@@ -70,6 +68,11 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
     return map;
   }, [issues]);
 
+  const activeCategoryCount = useMemo(
+    () => (['spelling', 'punctuation', 'logic', 'style'] as IssueCategory[]).filter((c) => counts[c] > 0).length,
+    [counts]
+  );
+
   const filteredIssues = useMemo(
     () => (filter === 'all' ? issues : issues.filter((i) => i.category === filter)),
     [issues, filter]
@@ -86,38 +89,48 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   );
 
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
-  const panelWidth = Math.min(420, Math.max(260, viewportW - 20));
-  const maxPanelHeight = Math.min(480, window.innerHeight - 72);
-  const badgeTop = Math.max(6, Math.min(window.innerHeight - 44, fieldRect.top + 6));
+  const panelWidth = Math.min(390, Math.max(260, viewportW - 20));
+  const maxPanelHeight = Math.min(480, window.innerHeight - 64);
+
+  // Align relative to the bottom-right FloatingBadge without obscuring active text
+  const isSingleLine = fieldRect.height < 48;
+  const badgeHeight = 28;
+  const badgeTop = Math.max(
+    6,
+    Math.min(
+      window.innerHeight - badgeHeight - 6,
+      isSingleLine ? fieldRect.top + (fieldRect.height - badgeHeight) / 2 : fieldRect.bottom - badgeHeight - 8
+    )
+  );
   const right = Math.max(10, viewportW - fieldRect.right + 10);
   const clampedRight = Math.min(right, Math.max(10, viewportW - panelWidth - 10));
 
-  const spaceAbove = Math.max(0, badgeTop - 12);
-  const spaceBelow = Math.max(0, window.innerHeight - (badgeTop + 42) - 12);
-  const openAbove = spaceAbove >= 220 || spaceAbove >= spaceBelow;
+  const spaceBelow = Math.max(0, window.innerHeight - (badgeTop + badgeHeight + 8) - 10);
+  const spaceAbove = Math.max(0, badgeTop - 16);
+  const openBelow = spaceBelow >= 260 || spaceBelow >= spaceAbove;
 
-  const positionStyle: React.CSSProperties = openAbove
+  const positionStyle: React.CSSProperties = openBelow
     ? {
+        top: `${Math.min(window.innerHeight - 160, badgeTop + badgeHeight + 8)}px`,
+        right: `${clampedRight}px`,
+        width: `${panelWidth}px`,
+        maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceBelow))}px`,
+      }
+    : {
         bottom: `${Math.max(10, window.innerHeight - badgeTop + 8)}px`,
         right: `${clampedRight}px`,
         width: `${panelWidth}px`,
-        maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceAbove - 8))}px`,
-      }
-    : {
-        top: `${Math.min(window.innerHeight - 160, badgeTop + 42)}px`,
-        right: `${clampedRight}px`,
-        width: `${panelWidth}px`,
-        maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceBelow - 8))}px`,
+        maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceAbove))}px`,
       };
 
   const tonePillClass =
     detectedTone?.sentiment === 'caution'
-      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+      ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200'
       : detectedTone?.sentiment === 'positive'
-        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+        ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
         : detectedTone?.sentiment === 'formal'
-          ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+          ? 'bg-brand-100 text-brand-800 dark:bg-brand-950/70 dark:text-brand-300'
+          : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
   return (
     <div
@@ -126,18 +139,18 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[14px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[13.5px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between gap-[8px] border-b border-slate-200/80 px-[16px] py-[12px] dark:border-slate-800">
-        <div className="flex min-w-0 items-center gap-[10px]">
+      {/* Slim Header */}
+      <div className="flex items-center justify-between gap-[8px] border-b border-slate-200 px-[12px] py-[9px] dark:border-slate-800">
+        <div className="flex min-w-0 items-center gap-[8px]">
           <BrandLogo
-            size={26}
+            size={22}
             mood={isCheckingDeep ? 'thinking' : issues.length > 0 ? 'alert' : 'happy'}
             className="shrink-0"
           />
-          <div className="flex min-w-0 items-center gap-[8px]">
-            <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
+          <div className="flex min-w-0 items-center gap-[7px]">
+            <span className="text-[14px] font-bold tracking-tight text-slate-900 dark:text-white">
               MakeSenseCheck
             </span>
             <span
@@ -146,22 +159,22 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                   ? `Определённый тон: ${detectedTone.label} (целевой: ${TONE_LABELS[effectiveTone].label})`
                   : `Целевой тон: ${TONE_LABELS[effectiveTone].label}`
               }
-              className={`truncate rounded-full px-[8px] py-[2px] text-[12px] font-medium ${tonePillClass}`}
+              className={`truncate rounded-full px-[7px] py-[1px] text-[11.5px] font-medium ${tonePillClass}`}
             >
               {detectedTone ? detectedTone.label : TONE_LABELS[effectiveTone].label}
             </span>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-[4px]">
+        <div className="flex shrink-0 items-center gap-[3px]">
           {canUndo && (
             <button
               type="button"
               onClick={onUndo}
               title="Отменить последнюю замену MakeSenseCheck"
-              className="inline-flex cursor-pointer items-center gap-[4px] rounded-[8px] px-[8px] py-[5px] text-[12.5px] font-semibold text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+              className="inline-flex cursor-pointer items-center gap-[4px] rounded-[6px] px-[7px] py-[4px] text-[12px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/60"
             >
-              <Undo2 className="h-[14px] w-[14px]" aria-hidden="true" />
+              <Undo2 className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
               Отменить
             </button>
           )}
@@ -171,10 +184,10 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             disabled={isCheckingDeep}
             aria-label="Перепроверить нейросетью"
             title="Перепроверить нейросетью (Ctrl+Shift+E)"
-            className="cursor-pointer rounded-[8px] p-[6px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-blue-400"
+            className="cursor-pointer rounded-[6px] p-[5px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-brand-400"
           >
             <RotateCw
-              className={`h-[16px] w-[16px] ${isCheckingDeep ? 'animate-spin' : ''}`}
+              className={`h-[15px] w-[15px] ${isCheckingDeep ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -182,22 +195,22 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть панель"
-            className="cursor-pointer rounded-[8px] p-[6px] text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            className="cursor-pointer rounded-[6px] p-[5px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
-            <X className="h-[16px] w-[16px]" aria-hidden="true" />
+            <X className="h-[15px] w-[15px]" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Category Filter Pills */}
-      {issues.length > 0 && (
-        <div className="flex flex-wrap items-center gap-[6px] border-b border-slate-200/70 px-[14px] py-[10px] dark:border-slate-800">
+      {/* Category Filter Pills (shown only when >= 2 categories exist to save vertical space) */}
+      {activeCategoryCount >= 2 && (
+        <div className="flex flex-wrap items-center gap-[5px] border-b border-slate-200 px-[12px] py-[7px] dark:border-slate-800">
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className={`cursor-pointer rounded-[8px] px-[10px] py-[5px] text-[12.5px] font-semibold transition-colors ${
+            className={`cursor-pointer rounded-[6px] px-[8px] py-[4px] text-[12px] font-semibold transition-colors ${
               filter === 'all'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
             }`}
           >
@@ -212,7 +225,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setFilter(cat)}
-                className={`inline-flex cursor-pointer items-center gap-[6px] rounded-[8px] px-[10px] py-[5px] text-[12.5px] font-semibold transition-colors ${
+                className={`inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] px-[8px] py-[4px] text-[12px] font-semibold transition-colors ${
                   active
                     ? 'text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -220,7 +233,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                 style={active ? { backgroundColor: meta.color } : undefined}
               >
                 <span
-                  className="h-[8px] w-[8px] rounded-full"
+                  className="h-[7px] w-[7px] rounded-full"
                   style={{ backgroundColor: active ? '#FFFFFF' : meta.color }}
                 />
                 {meta.shortLabel} ({counts[cat]})
@@ -230,15 +243,15 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         </div>
       )}
 
-      {/* Bulk Fix Actions */}
+      {/* Compact Bulk Fix Bar */}
       {fixableCount > 0 && (
-        <div className="flex items-center gap-[8px] border-b border-slate-200/70 bg-slate-50/80 px-[14px] py-[10px] dark:border-slate-800 dark:bg-slate-800/50">
+        <div className="flex items-center gap-[6px] border-b border-slate-200 bg-slate-50 px-[12px] py-[8px] dark:border-slate-800 dark:bg-slate-800/60">
           <button
             type="button"
             onClick={() => onFixAll(filter === 'all' ? undefined : filter)}
-            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-[6px] rounded-[8px] bg-blue-600 px-[14px] py-[8px] text-[13.5px] font-semibold text-white transition-colors hover:bg-blue-700 active:scale-[0.99]"
+            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-[6px] rounded-[6px] bg-brand-600 px-[12px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
           >
-            <CheckCheck className="h-[16px] w-[16px]" aria-hidden="true" />
+            <CheckCheck className="h-[15px] w-[15px]" aria-hidden="true" />
             {filter === 'all'
               ? `Исправить всё (${fixableCount})`
               : `Исправить выбранные (${fixableCount})`}
@@ -250,28 +263,28 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => onFixAll('spelling')}
-                className="inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] border border-red-300/70 bg-red-50 px-[10px] py-[8px] text-[12.5px] font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300"
+                className="inline-flex cursor-pointer items-center gap-[4px] rounded-[6px] border border-red-300 bg-red-50 px-[9px] py-[6px] text-[12px] font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
               >
-                Орфографию ({spellingFixableCount})
+                Орфография ({spellingFixableCount})
               </button>
             )}
         </div>
       )}
 
       {/* Issues List */}
-      <div className="flex-1 space-y-[10px] overflow-y-auto p-[14px]">
+      <div className="flex-1 space-y-[8px] overflow-y-auto p-[10px]">
         {filteredIssues.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-[8px] py-[20px] text-center">
-            <BrandLogo size={62} variant="mascot" mood="happy" />
-            <div className="text-[14px] font-semibold text-slate-800 dark:text-slate-100">
+          <div className="flex flex-col items-center justify-center gap-[8px] py-[18px] text-center">
+            <BrandLogo size={52} variant="mascot" mood="happy" />
+            <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100">
               Ошибок не найдено, текст можно отправлять.
             </div>
             <button
               type="button"
               onClick={onRecheck}
-              className="mt-[4px] inline-flex cursor-pointer items-center gap-[6px] rounded-[8px] bg-slate-100 px-[14px] py-[7px] text-[13px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="mt-[2px] inline-flex cursor-pointer items-center gap-[6px] rounded-[6px] bg-slate-100 px-[12px] py-[6px] text-[12.5px] font-semibold text-slate-800 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
-              <Sparkles className="h-[14px] w-[14px] text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <RotateCw className="h-[13.5px] w-[13.5px] text-brand-700 dark:text-brand-400" aria-hidden="true" />
               Запустить глубокую проверку
             </button>
           </div>
@@ -284,23 +297,23 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             return (
               <article
                 key={issue.id}
-                className="rounded-[8px] border border-slate-200 bg-white p-[12px] transition-colors hover:border-blue-600 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-blue-400"
+                className="rounded-[8px] border border-slate-200 bg-white p-[10px] transition-colors hover:border-brand-600 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-brand-400"
               >
-                <div className="mb-[6px] flex items-center justify-between gap-[8px]">
+                <div className="mb-[5px] flex items-center justify-between gap-[8px]">
                   <button
                     type="button"
                     onClick={() => onFocusIssue(issue)}
-                    className="flex min-w-0 cursor-pointer items-center gap-[7px] rounded-[4px] text-left hover:text-blue-600 dark:hover:text-blue-400"
+                    className="flex min-w-0 cursor-pointer items-center gap-[6px] rounded-[4px] text-left hover:text-brand-700 dark:hover:text-brand-400"
                   >
                     <span
-                      className="h-[9px] w-[9px] shrink-0 rounded-full"
+                      className="h-[8px] w-[8px] shrink-0 rounded-full"
                       style={{ backgroundColor: meta.color }}
                     />
-                    <span className="truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+                    <span className="truncate text-[12.5px] font-semibold text-slate-800 dark:text-slate-100">
                       {meta.shortLabel}
                     </span>
                   </button>
-                  <div className="flex shrink-0 items-center gap-[4px]">
+                  <div className="flex shrink-0 items-center gap-[3px]">
                     {issue.category === 'spelling' && isSingleWord && (
                       <button
                         type="button"
@@ -310,9 +323,9 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                           e.stopPropagation();
                           onAddToDictionary(issue.originalFragment.trim(), issue);
                         }}
-                        className="cursor-pointer rounded-[6px] p-[5px] text-slate-500 hover:bg-slate-100 hover:text-blue-600 dark:text-slate-300 dark:hover:bg-slate-700"
+                        className="cursor-pointer rounded-[6px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-brand-400"
                       >
-                        <BookPlus className="h-[15px] w-[15px]" aria-hidden="true" />
+                        <BookPlus className="h-[14px] w-[14px]" aria-hidden="true" />
                       </button>
                     )}
                     <button
@@ -323,46 +336,46 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                         e.stopPropagation();
                         onIgnore(issue);
                       }}
-                      className="cursor-pointer rounded-[6px] p-[5px] text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-300 dark:hover:bg-slate-700"
+                      className="cursor-pointer rounded-[6px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
                     >
-                      <EyeOff className="h-[15px] w-[15px]" aria-hidden="true" />
+                      <EyeOff className="h-[14px] w-[14px]" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
 
-                <div className="mb-[8px] flex flex-wrap items-center gap-[6px] text-[14px]">
-                  <span className="rounded-[6px] bg-red-50 px-[8px] py-[2px] font-medium text-slate-700 line-through decoration-red-400 decoration-2 dark:bg-red-950/50 dark:text-slate-200">
+                <div className="mb-[6px] flex flex-wrap items-center gap-[6px] text-[13.5px]">
+                  <span className="rounded-[5px] bg-red-50 px-[7px] py-[1px] font-medium text-slate-800 line-through decoration-red-500 decoration-2 dark:bg-red-950/60 dark:text-slate-100">
                     {issue.originalFragment}
                   </span>
                   {issue.replacements[0] && (
                     <>
-                      <ArrowRight className="h-[14px] w-[14px] shrink-0 text-slate-400" aria-hidden="true" />
-                      <span className="rounded-[6px] bg-emerald-50 px-[8px] py-[2px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      <ArrowRight className="h-[13px] w-[13px] shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                      <span className="rounded-[5px] bg-emerald-50 px-[7px] py-[1px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                         {issue.replacements[0]}
                       </span>
                     </>
                   )}
                 </div>
 
-                <p className="mb-[8px] text-[13.5px] leading-[1.45] text-slate-600 dark:text-slate-300">
+                <p className="mb-[7px] text-[13px] leading-[1.4] text-slate-600 dark:text-slate-300">
                   {issue.explanation}
                 </p>
 
                 {ruleCard && (
-                  <div className="mb-[8px]">
+                  <div className="mb-[7px]">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         setExpandedRuleId(isRuleOpen ? null : issue.id);
                       }}
-                      className="inline-flex cursor-pointer items-center gap-[4px] rounded-[6px] bg-slate-100 px-[7px] py-[2px] text-[11.5px] font-semibold text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-700/80 dark:text-slate-300 dark:hover:text-blue-300"
+                      className="inline-flex cursor-pointer items-center gap-[4px] rounded-[5px] bg-slate-100 px-[7px] py-[2px] text-[11.5px] font-semibold text-slate-700 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:text-brand-400"
                     >
                       <BookOpen className="h-[11.5px] w-[11.5px]" aria-hidden="true" />
                       {isRuleOpen ? 'Скрыть правило' : 'Почему?'}
                     </button>
                     {isRuleOpen && (
-                      <div className="mt-[6px] space-y-[4px] rounded-[8px] border border-slate-200 bg-slate-50 px-[9px] py-[7px] text-[12px] leading-[1.4] text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200">
+                      <div className="mt-[6px] space-y-[4px] rounded-[7px] border border-slate-200 bg-slate-50 px-[9px] py-[7px] text-[12px] leading-[1.4] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {ruleCard.title}
                         </div>
@@ -371,7 +384,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                           <span className="font-semibold">Пример:</span> {ruleCard.exampleGood}
                         </p>
                         {ruleCard.pitfall && (
-                          <p className="text-amber-700 dark:text-amber-300">
+                          <p className="text-amber-800 dark:text-amber-300">
                             <span className="font-semibold">Не путать:</span> {ruleCard.pitfall}
                           </p>
                         )}
@@ -381,7 +394,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                 )}
 
                 {issue.replacements.length > 0 && (
-                  <div className="flex flex-wrap gap-[6px]">
+                  <div className="flex flex-wrap gap-[5px]">
                     {issue.replacements.map((rep, idx) => (
                       <button
                         key={`${rep}-${idx}`}
@@ -392,8 +405,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                         }}
                         className={
                           idx === 0
-                            ? 'cursor-pointer rounded-[6px] bg-blue-600 px-[11px] py-[5px] text-[13px] font-semibold text-white hover:bg-blue-700'
-                            : 'cursor-pointer rounded-[6px] border border-slate-300 bg-slate-50 px-[11px] py-[5px] text-[13px] font-medium text-slate-700 hover:border-blue-600 dark:border-slate-600 dark:bg-slate-700/70 dark:text-slate-100'
+                            ? 'cursor-pointer rounded-[6px] bg-brand-600 px-[10px] py-[4px] text-[12.5px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
+                            : 'cursor-pointer rounded-[6px] border border-slate-300 bg-slate-50 px-[10px] py-[4px] text-[12.5px] font-medium text-slate-800 hover:border-brand-600 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:hover:border-brand-400'
                         }
                       >
                         {rep}
@@ -408,7 +421,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
       </div>
 
       {/* Footer hint */}
-      <div className="flex items-center justify-between border-t border-slate-200/70 px-[14px] py-[7px] text-[12px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+      <div className="flex items-center justify-between border-t border-slate-200 px-[12px] py-[6px] text-[11.5px] text-slate-600 dark:border-slate-800 dark:text-slate-400">
         <span>Alt+←/→ навигация · Alt+↵ принять</span>
         <span>Ctrl+Shift+E проверить</span>
       </div>

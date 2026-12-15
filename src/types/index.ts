@@ -117,6 +117,7 @@ export interface MscSettings {
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
   enableAutoDash?: boolean;
+  enableTypographyQuotes?: boolean;
   enableGlavredFilter: boolean;
   enableHumanizerFilter: boolean;
   enableLongSentenceHint: boolean;
@@ -125,6 +126,10 @@ export interface MscSettings {
   enableEuphonyCheck?: boolean;
   enableConsistencyCheck?: boolean;
   enableSelectionToolbar?: boolean;
+  overlayTheme?: ThemeMode;
+  suppressNativeSpellcheck?: boolean;
+  enablePreSendGuard?: boolean;
+  preSendGuardDomains?: string[];
   teamStopWords?: Array<{ word: string; replacement?: string }>;
   tautologyMode: TautologyMode;
   customStyleGuide: string;
@@ -152,31 +157,9 @@ export interface DetectedTone {
   tip?: string;
 }
 
-export interface StructureHint {
-  ok: boolean;
-  summary: string;
-}
-
-export interface StructureIssueItem {
-  problem: string;
-  advice: string;
-}
-
-export interface StructureAnalysisResult {
-  original: string;
-  flowScore: number;
-  summary: string;
-  problems: StructureIssueItem[];
-  restructured: string;
-  providerUsed?: ProviderId;
-  fallbackNotice?: FallbackNotice;
-  error?: string;
-}
-
 export interface CheckResult {
   issues: TextIssue[];
   detectedTone?: DetectedTone;
-  structureHint?: StructureHint;
   providerUsed?: ProviderId;
   fallbackNotice?: FallbackNotice;
   cachedSentences?: number;
@@ -233,21 +216,4 @@ export interface UpdateCheckResult {
   checkedAt: number;
   dismissedVersion?: string;
   error?: string;
-}
-
-export interface WeeklyStats {
-  weekKey: string;
-  fixesApplied: number;
-  cleanChecks: number;
-  charsChecked?: number;
-  byCategory: Record<IssueCategory, number>;
-}
-
-export interface CheckHistoryEntry {
-  id: string;
-  createdAt: number;
-  originalText: string;
-  fixedText?: string;
-  issuesCount: number;
-  mode: 'local' | 'deep';
 }

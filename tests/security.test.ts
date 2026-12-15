@@ -125,20 +125,23 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     ).toBe(false);
   });
 
-  it('Privacy Gate: по умолчанию текст не уходит в облако без согласия, а локальные модели работают сразу', () => {
+  it('Privacy Gate: по умолчанию расширение работает строго офлайн, локальная Ollama работает без облачного согласия', () => {
+    expect(DEFAULT_SETTINGS.offlineOnly).toBe(true);
+    expect(DEFAULT_SETTINGS.fallbackProvider).toBe('none');
     expect(DEFAULT_SETTINGS.mode).toBe('manual');
     expect(DEFAULT_SETTINGS.cloudConsentGranted).toBe(false);
     expect(DEFAULT_SETTINGS.enableGlavredFilter).toBe(false);
     expect(DEFAULT_SETTINGS.enableHumanizerFilter).toBe(false);
     expect(DEFAULT_SETTINGS.enableSelectionToolbar).toBe(false);
 
-    // Default primary is cloud (pollinations) + consent=false -> MUST be blocked
+    // Default clean install has offlineOnly=true & consent=false -> MUST be blocked
     expect(canSendTextToProvider('pollinations', DEFAULT_SETTINGS)).toBe(false);
     expect(applyPrivacyGateToSettings(DEFAULT_SETTINGS).allowed).toBe(false);
 
-    // Local Ollama works without cloud consent AND strips cloud fallback so nothing leaks on error
+    // Local Ollama works without cloud consent when offlineOnly=false AND strips cloud fallback
     const ollamaSettings = {
       ...structuredClone(DEFAULT_SETTINGS),
+      offlineOnly: false,
       primaryProvider: 'ollama' as const,
       fallbackProvider: 'zai' as const,
       cloudConsentGranted: false,
@@ -147,11 +150,20 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(ollamaGate.allowed).toBe(true);
     expect(ollamaGate.effectiveSettings.fallbackProvider).toBe('none');
 
-    // Explicit opt-in consent unlocks cloud provider and fallback
-    const consented = { ...structuredClone(DEFAULT_SETTINGS), cloudConsentGranted: true };
+    // Explicit opt-in consent + offlineOnly=false unlocks cloud provider and configured fallback
+    const consented = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      offlineOnly: false,
+      fallbackProvider: 'zai' as const,
+      cloudConsentGranted: true,
+    };
     const consentedGate = applyPrivacyGateToSettings(consented);
     expect(consentedGate.allowed).toBe(true);
     expect(consentedGate.effectiveSettings.fallbackProvider).toBe('zai');
+
+    // Backward-compatible migration: existing users with cloudConsentGranted keep offlineOnly=false
+    const legacyConsented = deepMergeSettings({ cloudConsentGranted: true });
+    expect(legacyConsented.offlineOnly).toBe(false);
   });
 
   it('санитизирует sentinel-символ U+FFFC перед отправкой в LLM', () => {

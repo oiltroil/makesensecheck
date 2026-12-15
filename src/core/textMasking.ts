@@ -27,9 +27,10 @@ const BASE_NON_PROSE_REGEX = new RegExp(
     '\\b[\\w.-]+\\.(?:jpg|jpeg|png|gif|webp|svg|pdf|docx?|xlsx?|csv|json|zip|rar|mp4|mp3|txt|log|md|ts|tsx|js|css|html)\\b',
     // Order numbers / tickets / SKUs (e.g. №12345, ORD-9021, SKU-123, ГК-12, ABC_456)
     '№\\s*\\d[\\dA-Za-zА-Яа-яЁё/-]*',
-    '\\b[A-Za-zА-Яа-яЁё]{1,6}[-_]\\d[\\dA-Za-zА-Яа-яЁё-]*\\b',
-    // Alphanumeric tokens mixing letters and digits (e.g. v2.5, B2B, 4G, 3D, 24/7, A100)
-    '\\b(?:[A-Za-zА-Яа-яЁё]+\\d+[A-Za-zА-Яа-яЁё0-9.]*|\\d+[A-Za-zА-Яа-яЁё]+[A-Za-zА-Яа-яЁё0-9.]*)\\b',
+    '(?<![A-Za-zА-Яа-яЁё0-9])[A-Za-zА-Яа-яЁё]{1,6}[-_]\\d[\\dA-Za-zА-Яа-яЁё-]*(?![A-Za-zА-Яа-яЁё0-9])',
+    // Alphanumeric tokens mixing letters and digits (e.g. v2.5, B2B, 4G, 3D, A100, А100),
+    // excluding glued Russian unit typos like 500руб / 15мин caught by B10.
+    '(?<![A-Za-zА-Яа-яЁё0-9])(?:[A-Za-zА-Яа-яЁё]+\\d+[A-Za-zА-Яа-яЁё0-9.]*|\\d+(?!(?:руб|тыс|млн|млрд|км|см|мм|кг|гр|мин|сек|дн)(?![А-Яа-яЁёA-Za-z0-9]))[A-Za-zА-Яа-яЁё]+[A-Za-zА-Яа-яЁё0-9.]*)(?![A-Za-zА-Яа-яЁё0-9])',
   ].join('|'),
   'gi'
 );

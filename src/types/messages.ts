@@ -5,7 +5,6 @@ import type {
   ParaphraseStyle,
   ProviderId,
   ProviderTestResult,
-  StructureAnalysisResult,
   SynonymsResult,
   TextTone,
   UpdateCheckResult,
@@ -41,12 +40,6 @@ export type MscMessage =
       text: string;
       style: ParaphraseStyle;
       fullContext?: string;
-    }
-  | {
-      type: 'msc:analyze-structure';
-      requestId: string;
-      text: string;
-      tone?: TextTone;
     }
   | {
       type: 'msc:test-provider';
@@ -112,7 +105,6 @@ export interface MscResponseMap {
   'msc:cancel-check': { ok: boolean };
   'msc:synonyms': SynonymsResult;
   'msc:paraphrase': ParaphraseResult;
-  'msc:analyze-structure': StructureAnalysisResult;
   'msc:test-provider': ProviderTestResult;
   'msc:ollama-models': OllamaModelsResult;
   'msc:gemini-models': OllamaModelsResult;

@@ -56,20 +56,32 @@ function isLikelyEditable(target: EventTarget | null): boolean {
 
 let uiLoaded = false;
 let uiLoading: Promise<void> | null = null;
+let pendingContextText: string | undefined;
+let pendingDeepTrigger = false;
+
+function dispatchDeferredCommands(): void {
+  if (pendingContextText) {
+    const text = pendingContextText;
+    pendingContextText = undefined;
+    window.dispatchEvent(new CustomEvent('msc:open-context-check', { detail: { text } }));
+  }
+  if (pendingDeepTrigger) {
+    pendingDeepTrigger = false;
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('msc:trigger-deep-check'));
+    }, 60);
+  }
+}
 
 function loadUi(initialContextText?: string, triggerDeepAfterMount = false): void {
+  if (initialContextText) pendingContextText = initialContextText;
+  if (triggerDeepAfterMount) pendingDeepTrigger = true;
+
   if (uiLoaded) {
-    if (initialContextText) {
-      window.dispatchEvent(
-        new CustomEvent('msc:open-context-check', { detail: { text: initialContextText } })
-      );
-    }
+    dispatchDeferredCommands();
     return;
   }
   if (uiLoading) return;
-
-  document.removeEventListener('focusin', onBootstrapFocus, true);
-  document.removeEventListener('keydown', onBootstrapKeyDown, true);
 
   uiLoading = (async () => {
     try {
@@ -77,15 +89,17 @@ function loadUi(initialContextText?: string, triggerDeepAfterMount = false): voi
       const mod = (await import(uiUrl)) as {
         mountMakeSenseCheckUi?: (ctxText?: string) => void;
       };
-      mod.mountMakeSenseCheckUi?.(initialContextText);
+      const firstCtx = pendingContextText;
+      pendingContextText = undefined;
+      mod.mountMakeSenseCheckUi?.(firstCtx);
       uiLoaded = true;
-      if (triggerDeepAfterMount) {
-        window.setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('msc:trigger-deep-check'));
-        }, 50);
-      }
+      document.removeEventListener('focusin', onBootstrapFocus, true);
+      document.removeEventListener('keydown', onBootstrapKeyDown, true);
+      dispatchDeferredCommands();
     } catch {
       uiLoading = null;
+      pendingContextText = undefined;
+      pendingDeepTrigger = false;
     }
   })();
 }
@@ -96,7 +110,7 @@ function onBootstrapFocus(e: FocusEvent): void {
   }
 }
 
-// Ctrl+Shift+Y (Cmd+Shift+Y on macOS): check selected text on any read-only page
+// Ctrl+Shift+Y (Cmd+Shift+Y): check selected text; Ctrl+Shift+E: deep check even before focus
 function onBootstrapKeyDown(e: KeyboardEvent): void {
   if (
     (e.ctrlKey || e.metaKey) &&
@@ -109,15 +123,21 @@ function onBootstrapKeyDown(e: KeyboardEvent): void {
       e.preventDefault();
       loadUi(selected);
     }
+    return;
+  }
+
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    e.shiftKey &&
+    !e.altKey &&
+    (e.code === 'KeyE' || e.key.toLowerCase() === 'e' || e.key.toLowerCase() === 'у')
+  ) {
+    e.preventDefault();
+    loadUi(undefined, true);
   }
 }
 
 function initLoader(): void {
-  if (document.activeElement && isLikelyEditable(document.activeElement)) {
-    loadUi();
-    return;
-  }
-
   document.addEventListener('focusin', onBootstrapFocus, true);
   document.addEventListener('keydown', onBootstrapKeyDown, true);
 
@@ -132,6 +152,10 @@ function initLoader(): void {
     });
   } catch {
     // Ignore if runtime unavailable
+  }
+
+  if (document.activeElement && isLikelyEditable(document.activeElement)) {
+    loadUi();
   }
 }
 

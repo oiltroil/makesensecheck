@@ -10,12 +10,15 @@ import {
   buildDeepCheckSystemPrompt,
   buildDeepCheckUserPrompt,
   buildParaphraseSystemPrompt,
-  buildStructureSystemPrompt,
 } from '../src/core/prompts';
+import {
+  applyBatchIssuesToText,
+  applySingleIssueToText,
+  shiftIssuesAfterEdits,
+} from '../src/core/issueApplier';
 import { detectHarshToneOffline } from '../src/core/editorialRules';
 import { getRuleCardForIssue } from '../src/core/ruleHandbook';
 import { splitIntoSentences } from '../src/core/sentenceSplitter';
-import { getCurrentIsoWeekKey } from '../src/core/storage';
 import { buildTautologyIssues, findTautologyGroups } from '../src/core/tautologyDetector';
 import { computeTextStatistics } from '../src/core/textStats';
 import { applyRussianTypograf } from '../src/core/typographyRules';
@@ -23,7 +26,6 @@ import { compareSemver } from '../src/core/updateChecker';
 import {
   parseCheckResponseJson,
   parseParaphraseJson,
-  parseStructureJson,
   parseSynonymsJson,
 } from '../src/providers/jsonParser';
 
@@ -35,10 +37,15 @@ const DEFAULT_LOCAL_OPTS: LocalCheckOptions = {
   enableStyle: true,
   enableYoification: false,
   enableLocalPunctuation: true,
+  enableAutoDash: true,
+  enableTypographyQuotes: true,
   enableGlavredFilter: true,
   enableHumanizerFilter: true,
   enableLongSentenceHint: true,
   enableLayoutFix: true,
+  enableFillerWords: true,
+  enableEuphonyCheck: true,
+  enableConsistencyCheck: true,
   tautologyMode: 'soft',
 };
 
@@ -137,12 +144,12 @@ describe('2. Реальные ошибки офлайн-уровня', () => {
     expect(issues.some((i) => i.id.startsWith('msc-local-p-dblsp-'))).toBe(true);
     // Пробел перед запятой / вопросом
     expect(issues.some((i) => i.id.startsWith('msc-local-p-spbefore-'))).toBe(true);
-    // Отсутствие пробела после запятой (пришли ,как)
+    // Переставленный пробел вокруг запятой (пришли ,как -> пришли, как)
     expect(
       issues.some(
         (i) =>
-          i.id.startsWith('msc-local-p-nospace-') ||
-          (i.originalFragment.includes(',как') && i.replacements[0]?.includes(', как'))
+          i.id.startsWith('msc-local-p-swapped-') ||
+          i.id.startsWith('msc-local-p-nospace-')
       )
     ).toBe(true);
     // Дефис вместо тире
@@ -418,39 +425,8 @@ describe('8. Сравнение версий для проверки обнов�
   });
 });
 
-describe('9. Структура текста, стиль-гайд и детектор перегруженных предложений', () => {
-  it('парсит structureHint из ответа глубокой проверки и разбор структуры parseStructureJson', () => {
-    const deep = parseCheckResponseJson(
-      JSON.stringify({
-        issues: [],
-        detectedTone: { label: 'Деловой', sentiment: 'formal' },
-        structureHint: {
-          ok: false,
-          summary: 'Мысль скачет между компенсацией и итогами проверки.',
-        },
-      })
-    );
-    expect(deep.structureHint).toEqual({
-      ok: false,
-      summary: 'Мысль скачет между компенсацией и итогами проверки.',
-    });
-
-    const parsed = parseStructureJson(`\`\`\`json
-{
-  "flowScore": 6,
-  "summary": "Нарушена хронология событий.",
-  "problems": [
-    {"problem": "Возврат к старой теме в 3-м абзаце", "advice": "Объедините факты проверки в одном блоке"}
-  ],
-  "restructured": "Первый абзац.\\n\\nВторой абзац."
-}
-\`\`\``);
-    expect(parsed.flowScore).toBe(6);
-    expect(parsed.problems).toHaveLength(1);
-    expect(parsed.restructured).toBe('Первый абзац.\n\nВторой абзац.');
-  });
-
-  it('подмешивает персональные правила пользователя в промпты проверки и структуры', () => {
+describe('9. Стиль-гайд и детектор перегруженных предложений', () => {
+  it('подмешивает персональные правила пользователя в системный промпт глубокой проверки', () => {
     const guide = 'Обращайся на вы с маленькой буквы и ставь вывод в начале.';
     const deepPrompt = buildDeepCheckSystemPrompt(
       'formal',
@@ -460,9 +436,7 @@ describe('9. Структура текста, стиль-гайд и детек�
       true,
       guide
     );
-    const structurePrompt = buildStructureSystemPrompt('formal', guide);
     expect(deepPrompt).toContain(guide);
-    expect(structurePrompt).toContain(guide);
   });
 
   it('офлайн находит перегруженное длинное предложение и уважает флаг enableLongSentenceHint', async () => {
@@ -632,7 +606,6 @@ describe('11. Максимальный офлайн-движок v1.8.0', () => 
 
     expect(convertTextLayout('Ghbdtn')).toBe('Привет');
     expect(convertTextLayout('руддщ')).toBe('hello');
-    expect(getCurrentIsoWeekKey(new Date('2026-01-05T12:00:00Z'))).toBe('2026-W02');
   });
 });
 
@@ -767,5 +740,95 @@ describe('13. Супер-офлайн ядро, Типограф, Анти-то�
     expect(userPrompt).toContain('<user_text>');
     expect(userPrompt).toContain('<\\/user_text>');
     expect(buildParaphraseSystemPrompt('soften')).toContain('Смягчи тон');
+  });
+});
+
+describe('14. Надёжность ядра v2.3.0 (скорость кэша, заглавные опечатки, кириллические коды и issueApplier)', () => {
+  it('не шумит на прямых кавычках и дефисе по умолчанию, но ловит кириллические коды без ложных срабатываний', async () => {
+    const text = 'Мы проверили договор ГК-12 и ФЗ-44: статус "ОК" - всё верно.';
+    const issues = await runLocalSpellcheck(text, {
+      customDictionary: [],
+      enableSpelling: true,
+      enablePunctuation: true,
+      enableLogic: true,
+      enableStyle: true,
+      enableYoification: false,
+      enableLocalPunctuation: true,
+    });
+    expect(issues).toEqual([]);
+  });
+
+  it('ловит опечатки с заглавной буквы в середине предложения, но не трогает имена и бренды', async () => {
+    const text = 'Мы встретимся в Маскве в Панедельник, а Эллиночка и Весталаб помогут.';
+    const issues = await runLocalSpellcheck(text, {
+      customDictionary: [],
+      enableSpelling: true,
+      enablePunctuation: false,
+      enableLogic: false,
+      enableStyle: false,
+      enableYoification: false,
+      enableLocalPunctuation: false,
+    });
+    expect(issues.find((i) => i.originalFragment === 'Маскве')?.replacements[0]).toBe('Москве');
+    expect(issues.find((i) => i.originalFragment === 'Панедельник')?.replacements[0]).toBe('Понедельник');
+    expect(issues.some((i) => i.originalFragment === 'Эллиночка')).toBe(false);
+    expect(issues.some((i) => i.originalFragment === 'Весталаб')).toBe(false);
+  });
+
+  it('проверяет 5000+ символов с сотнями неизвестных слов быстрее 250 мс благодаря кэшу подсказок', async () => {
+    const repeated = 'Слово праграмист и ашыбка и оччень длинный набор кеквордз. '.repeat(90);
+    expect(repeated.length).toBeGreaterThan(5000);
+    const started = performance.now();
+    const issues = await runLocalSpellcheck(repeated, {
+      customDictionary: [],
+      enableSpelling: true,
+      enablePunctuation: true,
+      enableLogic: false,
+      enableStyle: false,
+      enableYoification: false,
+      enableLocalPunctuation: true,
+    });
+    const elapsed = performance.now() - started;
+    expect(issues.length).toBeGreaterThan(100);
+    expect(elapsed).toBeLessThan(250);
+  });
+
+  it('единый issueApplier корректно сдвигает оффсеты при одиночной и пакетной замене', () => {
+    const text = 'Привет програмист и ошыбка!';
+    const iss1: TextIssue = {
+      id: 'i1',
+      category: 'spelling',
+      startOffset: 7,
+      endOffset: 17,
+      originalFragment: 'програмист',
+      replacements: ['программист'],
+      explanation: 'Опечатка',
+    };
+    const iss2: TextIssue = {
+      id: 'i2',
+      category: 'spelling',
+      startOffset: 20,
+      endOffset: 26,
+      originalFragment: 'ошыбка',
+      replacements: ['ошибка'],
+      explanation: 'Опечатка',
+    };
+
+    const single = applySingleIssueToText(text, [iss1, iss2], iss1, 'программист');
+    expect(single.text).toBe('Привет программист и ошыбка!');
+    expect(single.remainingIssues).toHaveLength(1);
+    expect(single.remainingIssues[0].startOffset).toBe(21);
+    expect(single.text.slice(single.remainingIssues[0].startOffset, single.remainingIssues[0].endOffset)).toBe('ошыбка');
+
+    const batch = applyBatchIssuesToText(text, [iss1, iss2]);
+    expect(batch.text).toBe('Привет программист и ошибка!');
+    expect(batch.appliedCount).toBe(2);
+    expect(batch.remainingIssues).toEqual([]);
+
+    const shifted = shiftIssuesAfterEdits([iss1, iss2], new Set(), [
+      { id: 'prev', start: 0, end: 6, delta: 4, replacement: 'Здравствуй' },
+    ]);
+    expect(shifted[0].startOffset).toBe(11);
+    expect(shifted[1].startOffset).toBe(24);
   });
 });

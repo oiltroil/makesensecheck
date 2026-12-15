@@ -17,6 +17,11 @@
   z-index: 2147483646;
   font-family: "Golos Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+
+.msc-root.dark {
+  color-scheme: dark;
 }
 
 .msc-root button:not(:disabled),
@@ -53,34 +58,54 @@
 }
 
 .msc-underline--punctuation {
-  border-bottom: 2px solid #ea580c;
-  background-color: rgba(234, 88, 12, 0.09);
+  border-bottom: 2px solid #c2410c;
+  background-color: rgba(194, 65, 12, 0.09);
 }
 
 .msc-underline--logic {
-  border-bottom: 2px solid #2563eb;
-  background-color: rgba(37, 99, 235, 0.09);
+  border-bottom: 2px solid #1d4ed8;
+  background-color: rgba(29, 78, 216, 0.09);
 }
 
 .msc-underline--style {
-  border-bottom: 2px solid #7c3aed;
-  background-color: rgba(124, 58, 237, 0.09);
+  border-bottom: 2px solid #6d28d9;
+  background-color: rgba(109, 40, 217, 0.09);
+}
+
+.msc-root.dark .msc-underline--spelling {
+  border-bottom-color: #f87171;
+  background-color: rgba(248, 113, 113, 0.14);
+}
+
+.msc-root.dark .msc-underline--punctuation {
+  border-bottom-color: #fb923c;
+  background-color: rgba(251, 146, 60, 0.14);
+}
+
+.msc-root.dark .msc-underline--logic {
+  border-bottom-color: #60a5fa;
+  background-color: rgba(96, 165, 250, 0.14);
+}
+
+.msc-root.dark .msc-underline--style {
+  border-bottom-color: #a78bfa;
+  background-color: rgba(167, 139, 250, 0.14);
 }
 
 .msc-underline--active.msc-underline--spelling {
-  background-color: rgba(220, 38, 38, 0.2);
+  background-color: rgba(220, 38, 38, 0.22);
 }
 
 .msc-underline--active.msc-underline--punctuation {
-  background-color: rgba(234, 88, 12, 0.2);
+  background-color: rgba(194, 65, 12, 0.22);
 }
 
 .msc-underline--active.msc-underline--logic {
-  background-color: rgba(37, 99, 235, 0.22);
+  background-color: rgba(29, 78, 216, 0.22);
 }
 
 .msc-underline--active.msc-underline--style {
-  background-color: rgba(124, 58, 237, 0.22);
+  background-color: rgba(109, 40, 217, 0.22);
 }
 
 @keyframes mscFadeUp {
