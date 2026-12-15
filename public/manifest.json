@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MakeSenseCheck",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "description": "Проверка орфографии, пунктуации, логики и стиля на русском языке",
   "icons": {
     "16": "icons/icon-16.png",
@@ -19,7 +19,7 @@
   },
   "options_page": "options.html",
   "side_panel": {
-    "default_path": "popup.html"
+    "default_path": "popup.html?panel=1"
   },
   "background": {
     "service_worker": "background.js",
@@ -43,7 +43,6 @@
     "https://oiltroil.github.io/*",
     "https://text.pollinations.ai/*",
     "https://api.z.ai/*",
-    "https://ai.api.cloud.yandex.net/*",
     "https://models.github.ai/*",
     "https://generativelanguage.googleapis.com/*",
     "https://openrouter.ai/*",
