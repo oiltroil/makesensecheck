@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -69,11 +69,15 @@ export const OptionsApp: React.FC = () => {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
 
+  const savedBannerTimerRef = useRef<number | null>(null);
+  const persistDebounceTimerRef = useRef<number | null>(null);
+  const pendingSettingsRef = useRef<MscSettings | null>(null);
+
   const currentVersion = (() => {
     try {
-      return chrome.runtime.getManifest().version || '2.3.0';
+      return chrome.runtime.getManifest().version || '2.3.1';
     } catch {
-      return '2.3.0';
+      return '2.3.1';
     }
   })();
 
@@ -101,12 +105,63 @@ export const OptionsApp: React.FC = () => {
     });
   }, []);
 
-  const persist = async (next: MscSettings) => {
-    setSettings(next);
-    await saveSettings(next);
+  const showSavedBanner = useCallback(() => {
+    if (savedBannerTimerRef.current !== null) {
+      window.clearTimeout(savedBannerTimerRef.current);
+    }
     setSavedBanner(true);
-    window.setTimeout(() => setSavedBanner(false), 1800);
-  };
+    savedBannerTimerRef.current = window.setTimeout(() => {
+      savedBannerTimerRef.current = null;
+      setSavedBanner(false);
+    }, 1800);
+  }, []);
+
+  const persist = useCallback(
+    async (next: MscSettings) => {
+      if (persistDebounceTimerRef.current !== null) {
+        window.clearTimeout(persistDebounceTimerRef.current);
+        persistDebounceTimerRef.current = null;
+      }
+      pendingSettingsRef.current = null;
+      setSettings(next);
+      await saveSettings(next);
+      showSavedBanner();
+    },
+    [showSavedBanner]
+  );
+
+  const persistDebounced = useCallback(
+    (next: MscSettings) => {
+      setSettings(next);
+      pendingSettingsRef.current = next;
+      if (persistDebounceTimerRef.current !== null) {
+        window.clearTimeout(persistDebounceTimerRef.current);
+      }
+      persistDebounceTimerRef.current = window.setTimeout(() => {
+        persistDebounceTimerRef.current = null;
+        const toSave = pendingSettingsRef.current;
+        pendingSettingsRef.current = null;
+        if (toSave) {
+          void saveSettings(toSave).then(showSavedBanner);
+        }
+      }, 350);
+    },
+    [showSavedBanner]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (savedBannerTimerRef.current !== null) {
+        window.clearTimeout(savedBannerTimerRef.current);
+      }
+      if (persistDebounceTimerRef.current !== null) {
+        window.clearTimeout(persistDebounceTimerRef.current);
+        if (pendingSettingsRef.current) {
+          void saveSettings(pendingSettingsRef.current);
+        }
+      }
+    };
+  }, []);
 
   const completeOnboarding = async (patch?: Partial<MscSettings>) => {
     setShowWelcome(false);
@@ -591,6 +646,7 @@ export const OptionsApp: React.FC = () => {
             <ProviderSettingsSection
               settings={settings}
               onPersist={persist}
+              onPersistDebounced={persistDebounced}
               sendMsg={sendMsg}
             />
           )}
@@ -599,6 +655,7 @@ export const OptionsApp: React.FC = () => {
             <CheckingSettingsSection
               settings={settings}
               onPersist={persist}
+              onPersistDebounced={persistDebounced}
               onClearCache={handleClearCache}
               cacheCleared={cacheCleared}
             />

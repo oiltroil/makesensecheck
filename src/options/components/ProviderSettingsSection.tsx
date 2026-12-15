@@ -80,6 +80,7 @@ const MODE_CARDS: Array<{
 interface ProviderSettingsSectionProps {
   settings: MscSettings;
   onPersist: (next: MscSettings) => void | Promise<void>;
+  onPersistDebounced?: (next: MscSettings) => void;
   sendMsg: <T>(msg: MscMessage) => Promise<T>;
 }
 
@@ -94,6 +95,7 @@ export function resolveActiveAiMode(settings: MscSettings): AiModeSelection {
 export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = ({
   settings,
   onPersist,
+  onPersistDebounced,
   sendMsg,
 }) => {
   const activeMode = resolveActiveAiMode(settings);
@@ -121,7 +123,8 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
     field: keyof MscSettings['providers'][P],
     value: string
   ) => {
-    void onPersist({
+    const save = onPersistDebounced ?? onPersist;
+    void save({
       ...settings,
       providers: {
         ...settings.providers,

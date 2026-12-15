@@ -46,7 +46,6 @@ import {
   replaceTextRange,
   resolveEditableTarget,
   resolveSafeRange,
-  restoreFieldTextSnapshot,
   restoreSpellcheckAttribute,
 } from '../dom/fieldAdapter';
 import {
@@ -66,8 +65,14 @@ import {
   type IssueRect,
   issueRectsEqual,
 } from '../dom/geometry';
+import {
+  CONTEXT_INVALIDATED_MSG,
+  isContextInvalidatedError,
+  sendRuntimeMessage,
+} from '../hooks/runtimeClient';
 import { usePreSendGuard } from '../hooks/usePreSendGuard';
 import { useSurfaceDark } from '../hooks/useSurfaceDark';
+import { type UndoOp, useUndoStack } from '../hooks/useUndoStack';
 import { ContextCheckModal } from './ContextCheckModal';
 import { FloatingBadge } from './FloatingBadge';
 import { IssuePopover } from './IssuePopover';
@@ -78,53 +83,6 @@ import {
 } from './SelectionToolbar';
 import { Toast, type ToastItem } from './Toast';
 import { UnderlineOverlay } from './UnderlineOverlay';
-
-interface UndoOp {
-  start: number;
-  originalFragment: string;
-  replacement: string;
-}
-
-interface UndoSnapshot {
-  text: string;
-  cursor?: number;
-  ops?: UndoOp[];
-}
-
-function isContextInvalidatedError(err: unknown): boolean {
-  try {
-    if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
-      return true;
-    }
-  } catch {
-    return true;
-  }
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /extension context invalidated|context invalidated/i.test(msg);
-}
-
-const CONTEXT_INVALIDATED_MSG =
-  'Расширение обновилось: обновите вкладку (F5), чтобы подключить новую версию. Если вы дописываете сообщение, сначала отправьте или скопируйте текст.';
-
-function sendRuntimeMessage<T>(msg: MscMessage): Promise<T> {
-  return new Promise((resolve, reject) => {
-    try {
-      if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
-        reject(new Error('Extension context invalidated.'));
-        return;
-      }
-      chrome.runtime.sendMessage(msg, (response) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-          return;
-        }
-        resolve(response as T);
-      });
-    } catch (err) {
-      reject(err);
-    }
-  });
-}
 
 function makeIgnoreKey(issue: TextIssue): string {
   return `${issue.category}:${issue.originalFragment.toLowerCase()}:${issue.startOffset}`;
@@ -150,7 +108,14 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const [issues, setIssues] = useState<TextIssue[]>([]);
   const [issueRects, setIssueRects] = useState<IssueRect[]>([]);
   const [detectedTone, setDetectedTone] = useState<DetectedTone | undefined>(undefined);
-  const [canUndo, setCanUndo] = useState(false);
+  const {
+    canUndo,
+    syncCanUndoForField,
+    pushUndoSnapshot,
+    pushRawSnapshot,
+    popUndoSnapshot,
+    restoreLatestSnapshot,
+  } = useUndoStack();
 
   const [isCheckingLocal, setIsCheckingLocal] = useState(false);
   const [isCheckingDeep, setIsCheckingDeep] = useState(false);
@@ -181,7 +146,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const ignoredByFieldRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
   const ignoredRepeatStemsRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
   const acceptedFragmentsByFieldRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
-  const undoStackByFieldRef = useRef<WeakMap<HTMLElement, UndoSnapshot[]>>(new WeakMap());
   const applyingIssueIdsRef = useRef<Set<string>>(new Set());
   const isFixingAllRef = useRef(false);
 
@@ -435,7 +399,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setIssues([]);
     setIssueRects([]);
     setDetectedTone(undefined);
-    setCanUndo(false);
+    syncCanUndoForField(null);
     setActivePopover(null);
     setIsDrawerOpen(false);
     setSelectionState(null);
@@ -444,7 +408,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setLastError(null);
     setLastErrorCode(null);
     setHasDeepCheckedCurrent(false);
-  }, [clearAllPendingTimers]);
+  }, [clearAllPendingTimers, syncCanUndoForField]);
 
   const recomputeGeometry = useCallback(() => {
     const el = activeFieldRef.current;
@@ -674,26 +638,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     [runDeepCheck, runLocalCheck]
   );
 
-  const pushUndoSnapshot = useCallback((el: EditableElement, ops?: UndoOp[]) => {
-    const snap: UndoSnapshot = {
-      text: getFieldText(el),
-      cursor: isTextInputElement(el) ? (el.selectionStart ?? undefined) : undefined,
-      ops,
-    };
-    const existing = undoStackByFieldRef.current.get(el) ?? [];
-    const next = [...existing.slice(-4), snap];
-    undoStackByFieldRef.current.set(el, next);
-    setCanUndo(true);
-  }, []);
-
-  const popUndoSnapshot = useCallback((el: EditableElement) => {
-    const existing = undoStackByFieldRef.current.get(el);
-    if (!existing || existing.length === 0) return;
-    const next = existing.slice(0, -1);
-    undoStackByFieldRef.current.set(el, next);
-    setCanUndo(next.length > 0);
-  }, []);
-
   const markExtensionEdit = useCallback((el: EditableElement) => {
     // Prevent synthetic input events from our own replacements/undo from triggering a new AI deep check
     suppressAutoCheckUntilRef.current = performance.now() + 500;
@@ -716,40 +660,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const handleUndo = useCallback(() => {
     const el = activeFieldRef.current;
     if (!el || !el.isConnected) return;
-    const stack = undoStackByFieldRef.current.get(el);
-    if (!stack || stack.length === 0) {
-      setCanUndo(false);
-      return;
-    }
-    const snap = stack[stack.length - 1];
-    const remaining = stack.slice(0, -1);
-    undoStackByFieldRef.current.set(el, remaining);
-    setCanUndo(remaining.length > 0);
-
     markExtensionEdit(el);
     acceptedFragmentsByFieldRef.current.delete(el);
-    // in contenteditable editors is 100% preserved on 1-click Undo!
-    let restored = false;
-    if (snap.ops && snap.ops.length > 0 && !isTextInputElement(el)) {
-      let allReversed = true;
-      for (let i = snap.ops.length - 1; i >= 0; i--) {
-        const op = snap.ops[i];
-        const safe = resolveSafeRange(
-          getFieldText(el),
-          op.start,
-          op.start + op.replacement.length,
-          op.replacement
-        );
-        if (!safe || !replaceTextRange(el, safe[0], safe[1], op.originalFragment)) {
-          allReversed = false;
-          break;
-        }
-      }
-      restored = allReversed && getFieldText(el) === snap.text;
-    }
-    if (!restored) {
-      restored = restoreFieldTextSnapshot(el, snap.text, snap.cursor);
-    }
+    const restored = restoreLatestSnapshot(el);
     if (restored) {
       setActivePopover(null);
       scheduleGeometryRefresh();
@@ -759,7 +672,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         }
       }, 150);
     }
-  }, [markExtensionEdit, runLocalCheck, scheduleGeometryRefresh]);
+  }, [markExtensionEdit, restoreLatestSnapshot, runLocalCheck, scheduleGeometryRefresh]);
 
   const openPopoverForIssue = useCallback((issue: TextIssue) => {
     const el = activeFieldRef.current;
@@ -951,12 +864,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         }
 
         if (appliedCount > 0) {
-          const existingUndo = undoStackByFieldRef.current.get(el) ?? [];
-          undoStackByFieldRef.current.set(el, [
-            ...existingUndo.slice(-4),
-            { text: snapBeforeText, cursor: snapCursor, ops: undoOps },
-          ]);
-          setCanUndo(true);
+          pushRawSnapshot(el, { text: snapBeforeText, cursor: snapCursor, ops: undoOps });
           const appliedIds = new Set(appliedEdits.map((e) => e.id));
           const nextRemaining = shiftIssuesAfterEdits(issuesRef.current, appliedIds, appliedEdits);
           const finalEditedRanges: EditedRange[] = computeFinalEditedRanges(appliedEdits);
@@ -1028,12 +936,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         }
       }
       if (appliedCount > 0) {
-        const existingUndo = undoStackByFieldRef.current.get(el) ?? [];
-        undoStackByFieldRef.current.set(el, [
-          ...existingUndo.slice(-4),
-          { text: snapBeforeText, cursor: snapCursor, ops: undoOps },
-        ]);
-        setCanUndo(true);
+        pushRawSnapshot(el, { text: snapBeforeText, cursor: snapCursor, ops: undoOps });
         const appliedIds = new Set(appliedEdits.map((e) => e.id));
         const remaining = shiftIssuesAfterEdits(issuesRef.current, appliedIds, appliedEdits);
         setActivePopover(null);
@@ -1173,7 +1076,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       setIssues([]);
       setIssueRects([]);
       setDetectedTone(undefined);
-      setCanUndo((undoStackByFieldRef.current.get(el)?.length ?? 0) > 0);
+      syncCanUndoForField(el);
       setActivePopover(null);
       setIsDrawerOpen(false);
       setSelectionState(null);

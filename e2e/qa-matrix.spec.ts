@@ -331,4 +331,57 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
 
     await page.close();
   });
+
+  test('Alt+L -> Undo в rich contenteditable с @-чипом и <b> сохраняет HTML и не утекает U+FFFC', async () => {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(baseUrl);
+
+    const ce = page.locator('#ce-rich');
+    await ce.click();
+    await ce.evaluate((el) => {
+      el.innerHTML = '<span contenteditable="false" class="mention">@Никита</span>, ghbdtn <b>мир</b>!';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const badge = page.locator('#msc-shadow-host button[data-msc-badge="true"]');
+    await expect(badge).toContainText('1', { timeout: 10_000 });
+
+    // Press Alt+L to fix QWERTY layout "ghbdtn" -> "привет"
+    await page.keyboard.press('Alt+KeyL');
+    await expect(ce).toContainText('привет');
+    await expect(ce.locator('span.mention')).toHaveText('@Никита');
+    await expect(ce.locator('b')).toHaveText('мир');
+
+    // Click 1-click Undo in Toast -> must restore "ghbdtn", keep @Никита & <b>мир</b>, zero U+FFFC!
+    const undoBtn = page.locator('#msc-shadow-host button', { hasText: 'Отменить' });
+    await expect(undoBtn).toBeVisible({ timeout: 5_000 });
+    await undoBtn.click();
+
+    await expect(ce).toContainText('ghbdtn');
+    await expect(ce.locator('span.mention')).toHaveText('@Никита');
+    await expect(ce.locator('b')).toHaveText('мир');
+    const rawText = await ce.evaluate((el) => el.textContent ?? '');
+    expect(rawText.includes('\uFFFC')).toBe(false);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('Ctrl+Shift+E до фокуса любого поля монтирует Shadow DOM UI через loader без ошибок', async () => {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(baseUrl);
+
+    // Before pressing Ctrl+Shift+E, Shadow DOM host must not exist
+    await expect(page.locator('#msc-shadow-host')).toHaveCount(0);
+
+    // Press Ctrl+Shift+E before focusing any field -> loader must mount UI cleanly
+    await page.keyboard.press('Control+Shift+KeyE');
+    await expect(page.locator('#msc-shadow-host')).toHaveCount(1, { timeout: 10_000 });
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 });

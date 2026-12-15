@@ -6,6 +6,7 @@ import { CATEGORY_META, TONE_LABELS } from '../../core/constants';
 interface CheckingSettingsSectionProps {
   settings: MscSettings;
   onPersist: (next: MscSettings) => void | Promise<void>;
+  onPersistDebounced?: (next: MscSettings) => void;
   onClearCache: () => void | Promise<void>;
   cacheCleared: boolean;
 }
@@ -13,6 +14,7 @@ interface CheckingSettingsSectionProps {
 export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = ({
   settings,
   onPersist,
+  onPersistDebounced,
   onClearCache,
   cacheCleared,
 }) => {
@@ -293,6 +295,32 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
             </span>
           </label>
 
+          {settings.enablePreSendGuard && (
+            <div className="ml-6 rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <label
+                htmlFor="msc-presend-domains"
+                className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-200"
+              >
+                Сайты для Pre-Send Guard (через запятую; пусто: на всех сайтах)
+              </label>
+              <input
+                id="msc-presend-domains"
+                type="text"
+                value={(settings.preSendGuardDomains ?? []).join(', ')}
+                onChange={(e) => {
+                  const domains = e.target.value
+                    .split(',')
+                    .map((d) => d.trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^www\./, '').split('/')[0])
+                    .filter(Boolean);
+                  const save = onPersistDebounced ?? onPersist;
+                  void save({ ...settings, preSendGuardDomains: domains });
+                }}
+                placeholder="app.pachca.com, web.telegram.org, mail.yandex.ru"
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <label
               htmlFor="msc-overlay-theme"
@@ -465,7 +493,10 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
                 rows={3}
                 maxLength={1200}
                 value={settings.customStyleGuide}
-                onChange={(e) => void onPersist({ ...settings, customStyleGuide: e.target.value })}
+                onChange={(e) => {
+                  const save = onPersistDebounced ?? onPersist;
+                  void save({ ...settings, customStyleGuide: e.target.value });
+                }}
                 placeholder="Например: пишем «Вы» с маленькой буквы, не используем восклицательные знаки в извинениях."
                 className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
