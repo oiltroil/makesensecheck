@@ -359,13 +359,23 @@ export function runEditorialCheck(
       while ((m = rx.exec(text)) !== null) {
         const orig = m[0];
         const rep = entry.replacement?.trim();
+        const isAllCapsAcronym =
+          orig.length >= 2 && orig === orig.toUpperCase() && orig !== orig.toLowerCase();
+        const beforeText = text.slice(0, m.index).trimEnd();
+        const isAtSentenceStart =
+          beforeText.length === 0 || /[.!?\n\r…—–]$/.test(beforeText);
+        const formattedRep = rep
+          ? isAllCapsAcronym && !isAtSentenceStart
+            ? rep
+            : matchInitialCase(orig, rep)
+          : '';
         pushIssue(
           `msc-local-team-stop-${i}-${m.index}`,
           'style',
           m.index,
           m.index + orig.length,
           orig,
-          rep ? [matchInitialCase(orig, rep)] : [],
+          formattedRep ? [formattedRep] : [],
           rep
             ? `Командное стоп-слово «${phrase}»: рекомендуется заменить на «${rep}».`
             : `Командное стоп-слово «${phrase}»: постарайтесь избегать его по правилам команды.`

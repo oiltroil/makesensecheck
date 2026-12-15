@@ -312,10 +312,20 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'бэклог',
     'тред',
     'сабмит',
+    'мерч',
+    'дрип',
+    'директ',
+    'эмотикон',
+    'стор',
+    'стартер',
   ];
   for (const w of modeledNounsMasc) {
     dict.add(w, 'блокнот');
   }
+
+  dict.add('отзовик', 'грузовик');
+  dict.add('супергерой', 'герой');
+  dict.add('милаш', 'шалаш');
 
   const modeledAdjectives = [
     'релизный',
@@ -327,6 +337,8 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'тестовый',
     'офлайновый',
     'онлайновый',
+    'вайбовый',
+    'суперлояльный',
   ];
   for (const w of modeledAdjectives) {
     dict.add(w, 'новый');
@@ -352,6 +364,7 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'сальмонелла',
     'удалёнка',
     'удаленка',
+    'личка',
   ];
   for (const w of modeledNounsFem) {
     dict.add(w, 'карта');
@@ -387,6 +400,7 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'модерация',
     'конверсия',
     'релокация',
+    'коллаборация',
   ];
   for (const w of modeledNounsFemIa) {
     dict.add(w, 'история');
@@ -459,6 +473,17 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'прив',
     'угу',
     'ага',
+    'вау',
+    'тг',
+    'мск',
+    'комбо',
+    'пепперони',
+    'чоризо',
+    'маракуйя',
+    'маракуйи',
+    'маракуйе',
+    'маракуйю',
+    'маракуйей',
     'сдэк',
     'дринкит',
     'пачка',
@@ -502,6 +527,12 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     ['загуглить', 'строить'],
     ['пересобрать', 'собрать'],
     ['дособрать', 'собрать'],
+    ['чекнуть', 'крикнуть'],
+    ['чекать', 'прочитать'],
+    ['тегнуть', 'крикнуть'],
+    ['тегать', 'прочитать'],
+    ['законнектить', 'строить'],
+    ['зеркалить', 'строить'],
   ] as const;
   for (const [verb, model] of modeledVerbs) {
     dict.add(verb, model);

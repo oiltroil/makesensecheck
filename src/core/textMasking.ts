@@ -18,6 +18,8 @@ const BASE_NON_PROSE_REGEX = new RegExp(
     // Social handles & hashtags
     '@[A-Za-zА-Яа-яЁё0-9_.-]+',
     '#[A-Za-zА-Яа-яЁё0-9_]+',
+    // Shortcode emojis used in Slack / Pachca / Mattermost (e.g. :blue_heart:, :cat_blush1:)
+    ':(?=[A-Za-z0-9_+-]*[A-Za-z_])[A-Za-z0-9_+-]{2,40}:',
     // Windows / Unix file paths
     '[A-Za-z]:\\\\[^\\s"\'<>|]+',
     '(?:^|\\s)\\/[\\w.-]+(?:\\/[\\w.-]+)+',

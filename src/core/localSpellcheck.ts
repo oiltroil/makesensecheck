@@ -287,6 +287,20 @@ export async function runLocalSpellcheck(
         isValidWord: isValidDictWord,
       })
     );
+    // Run explicit team stop-words BEFORE generic spellcheck so non-dictionary slang/diminutives
+    // (e.g. "промокодик" -> "промокод") receive the exact team replacement without waking nspell
+    if (options.enableStyle && options.teamStopWords && options.teamStopWords.length > 0) {
+      pushUnique(
+        runEditorialCheck(text, mask, {
+          enableGlavred: false,
+          enableFillerWords: false,
+          enableEuphony: false,
+          enablePassiveAgent: false,
+          enableConsistency: false,
+          teamStopWords: options.teamStopWords,
+        })
+      );
+    }
   }
   const grammarCovers = (start: number, end: number) =>
     issues.some((ex) => start < ex.endOffset && ex.startOffset < end);
@@ -823,7 +837,6 @@ export async function runLocalSpellcheck(
         enablePassiveAgent: options.enableStyle && (options.enableHumanizerFilter ?? true),
         enableConsistency: (options.enableConsistencyCheck ?? true) && (options.enableStyle || options.enableSpelling),
         tone: options.tone,
-        teamStopWords: options.enableStyle ? options.teamStopWords : undefined,
       })
     );
   }
