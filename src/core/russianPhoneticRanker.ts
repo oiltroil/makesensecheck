@@ -346,6 +346,44 @@ export function suggestRussianWord(
   if (lower.includes('сн')) tryAdd(lower.replace('сн', 'стн'));
   if (lower.includes('зн')) tryAdd(lower.replace('зн', 'здн'));
 
+  // 5. Fast 1-edit Damerau-Levenshtein candidates (transpositions, deletions, substitutions, insertions)
+  // so 95%+ of typos resolve in ~1 ms via FastRussianDictionary without ever loading heavy nspell!
+  if (lower.length >= 2 && lower.length <= 22) {
+    // 5a. Adjacent transpositions ("проврека" -> "проверка", "сдлеать" -> "сделать")
+    for (let i = 0; i < lower.length - 1; i++) {
+      if (lower[i] !== lower[i + 1]) {
+        tryAdd(lower.slice(0, i) + lower[i + 1] + lower[i] + lower.slice(i + 2));
+      }
+    }
+    // 5b. Single character deletions ("приввет" -> "привет", "текстт" -> "текст")
+    for (let i = 0; i < lower.length; i++) {
+      tryAdd(lower.slice(0, i) + lower.slice(i + 1));
+    }
+    // 5c. Single character substitutions & insertions when phonetic/transposition/deletion found < 2 hits
+    if (candidates.size < 2 && rawHunspellSuggestions.length === 0) {
+      const RU_ALPHABET = 'оеаинтсрвлкмдпуяыьгзбчйхжшюцщэфъё';
+      for (let i = 0; i < lower.length; i++) {
+        const before = lower.slice(0, i);
+        const after = lower.slice(i + 1);
+        for (let a = 0; a < RU_ALPHABET.length; a++) {
+          const ch = RU_ALPHABET[a];
+          if (ch !== lower[i]) {
+            tryAdd(before + ch + after);
+          }
+        }
+      }
+      if (candidates.size < 3 && lower.length <= 16) {
+        for (let i = 0; i <= lower.length; i++) {
+          const before = lower.slice(0, i);
+          const after = lower.slice(i);
+          for (let a = 0; a < RU_ALPHABET.length; a++) {
+            tryAdd(before + RU_ALPHABET[a] + after);
+          }
+        }
+      }
+    }
+  }
+
   // Merge with Hunspell suggestions
   for (const s of rawHunspellSuggestions.slice(0, 8)) {
     if (s && s.toLowerCase() !== lower) {

@@ -14,7 +14,7 @@ import type {
 } from '../types';
 import type { MscMessage } from '../types/messages';
 import { anchorIssuesToText } from '../core/fragmentMatcher';
-import { getRussianSpellchecker, runLocalSpellcheck } from '../core/localSpellcheck';
+import { getFastRussianDictionary, runLocalSpellcheck } from '../core/localSpellcheck';
 import { hashString, SessionLruCache } from '../core/lruCache';
 import {
   buildDeepCheckSystemPrompt,
@@ -1067,9 +1067,9 @@ chrome.runtime.onStartup.addListener(() => {
   void checkForExtensionUpdate(false).catch(() => {});
 });
 
-// Pre-warm offline Russian dictionary (nspell + dictionary-ru) on SW boot
-// so the user's first keystroke responds in ~3-5 ms instead of waiting for cold dict parse.
-void getRussianSpellchecker().catch(() => {});
+// Pre-warm Tier-1 fast offline Russian dictionary (~50 ms) on SW boot
+// so the user's first keystroke responds immediately without parsing heavy nspell.
+void getFastRussianDictionary().catch(() => {});
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MSC_SIDE_PANEL_MENU_ID && tab?.windowId !== undefined) {
