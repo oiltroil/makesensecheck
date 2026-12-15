@@ -306,6 +306,12 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'брендинг',
     'ретеншн',
     'раф',
+    'таймаут',
+    'скан',
+    'спринт',
+    'бэклог',
+    'тред',
+    'сабмит',
   ];
   for (const w of modeledNounsMasc) {
     dict.add(w, 'блокнот');
@@ -349,6 +355,11 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
   ];
   for (const w of modeledNounsFem) {
     dict.add(w, 'карта');
+  }
+
+  const modeledNounsFemKa = ['отгрузка', 'подгрузка', 'догрузка', 'доработка', 'распаковка'];
+  for (const w of modeledNounsFemKa) {
+    dict.add(w, 'загрузка');
   }
 
   const modeledNounsFemIa = [
@@ -489,6 +500,8 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     ['зарегать', 'прочитать'],
     ['гуглить', 'строить'],
     ['загуглить', 'строить'],
+    ['пересобрать', 'собрать'],
+    ['дособрать', 'собрать'],
   ] as const;
   for (const [verb, model] of modeledVerbs) {
     dict.add(verb, model);
