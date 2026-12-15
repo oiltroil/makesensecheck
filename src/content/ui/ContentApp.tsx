@@ -8,21 +8,25 @@ import type {
   ParaphraseResult,
   ParaphraseStyle,
   ProviderId,
-  StructureAnalysisResult,
-  StructureHint,
   SynonymsResult,
   TextIssue,
 } from '../../types';
 import type { MscMessage } from '../../types/messages';
 import { DEFAULT_SETTINGS, PROVIDER_META } from '../../core/constants';
+import {
+  collectCleanFixedSentences,
+  type EditedRange,
+  isNitpickOnAcceptedFragment,
+  normalizeAcceptedFragment,
+} from '../../core/acceptedFixes';
 import { getSentenceAtOffset, splitIntoSentences } from '../../core/sentenceSplitter';
 import { convertTextLayout } from '../../core/layoutDetector';
 import { stemRussianWord } from '../../core/tautologyDetector';
+import { canSendTextToProvider } from '../../core/urlSafety';
 import {
   getDisabledDomains,
   getSettings,
   isDomainInList,
-  recordWeeklyFixes,
   resolveEffectiveTone,
   subscribeStorageChanges,
 } from '../../core/storage';
@@ -150,13 +154,13 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const [issues, setIssues] = useState<TextIssue[]>([]);
   const [issueRects, setIssueRects] = useState<IssueRect[]>([]);
   const [detectedTone, setDetectedTone] = useState<DetectedTone | undefined>(undefined);
-  const [structureHint, setStructureHint] = useState<StructureHint | undefined>(undefined);
   const [canUndo, setCanUndo] = useState(false);
 
   const [isCheckingLocal, setIsCheckingLocal] = useState(false);
   const [isCheckingDeep, setIsCheckingDeep] = useState(false);
   const [hasDeepCheckedCurrent, setHasDeepCheckedCurrent] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
   const [isContextInvalidated, setIsContextInvalidated] = useState(false);
   const [dismissedInvalidated, setDismissedInvalidated] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -180,6 +184,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   const activePopoverRef = useRef(activePopover);
   const ignoredByFieldRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
   const ignoredRepeatStemsRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
+  const acceptedFragmentsByFieldRef = useRef<WeakMap<HTMLElement, Set<string>>>(new WeakMap());
   const undoStackByFieldRef = useRef<WeakMap<HTMLElement, UndoSnapshot[]>>(new WeakMap());
 
   const localTimerRef = useRef<number | null>(null);
@@ -336,22 +341,69 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     };
   }, [clearAllPendingTimers]);
 
-  const filterIgnored = useCallback((el: EditableElement, list: TextIssue[]): TextIssue[] => {
-    const ignored = ignoredByFieldRef.current.get(el);
-    const ignoredStems = ignoredRepeatStemsRef.current.get(el);
-    return list.filter((iss) => {
-      if (ignored && ignored.has(makeIgnoreKey(iss))) return false;
-      if (
-        ignoredStems &&
-        ignoredStems.size > 0 &&
-        iss.category === 'style' &&
-        ignoredStems.has(stemRussianWord(iss.originalFragment.trim()))
-      ) {
-        return false;
+  const filterIgnored = useCallback(
+    (el: EditableElement, list: TextIssue[], skipAcceptedGuard = false): TextIssue[] => {
+      const ignored = ignoredByFieldRef.current.get(el);
+      const ignoredStems = ignoredRepeatStemsRef.current.get(el);
+      const acceptedFragments = acceptedFragmentsByFieldRef.current.get(el);
+      return list.filter((iss) => {
+        if (ignored && ignored.has(makeIgnoreKey(iss))) return false;
+        if (
+          ignoredStems &&
+          ignoredStems.size > 0 &&
+          iss.category === 'style' &&
+          ignoredStems.has(stemRussianWord(iss.originalFragment.trim()))
+        ) {
+          return false;
+        }
+        if (!skipAcceptedGuard && isNitpickOnAcceptedFragment(iss, acceptedFragments)) {
+          return false;
+        }
+        return true;
+      });
+    },
+    []
+  );
+
+  const recordAcceptedFixes = useCallback(
+    (
+      el: EditableElement,
+      textAfterFix: string,
+      editedRanges: EditedRange[],
+      remainingIssues: TextIssue[],
+      acceptedReplacements: string[]
+    ) => {
+      let acceptedSet = acceptedFragmentsByFieldRef.current.get(el);
+      if (!acceptedSet) {
+        acceptedSet = new Set<string>();
+        acceptedFragmentsByFieldRef.current.set(el, acceptedSet);
       }
-      return true;
-    });
-  }, []);
+      for (const rep of acceptedReplacements) {
+        const norm = normalizeAcceptedFragment(rep);
+        if (norm.length >= 3) {
+          acceptedSet.add(norm);
+        }
+      }
+
+      const cleanSentences = collectCleanFixedSentences(
+        textAfterFix,
+        editedRanges,
+        remainingIssues
+      );
+      if (cleanSentences.length > 0) {
+        const toneForSite = resolveEffectiveTone(
+          settingsRef.current,
+          window.location.hostname
+        );
+        sendRuntimeMessage({
+          type: 'msc:mark-sentences-clean',
+          sentences: cleanSentences,
+          tone: toneForSite,
+        }).catch(() => {});
+      }
+    },
+    []
+  );
 
   const detachActiveField = useCallback(() => {
     clearAllPendingTimers();
@@ -369,7 +421,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setIssues([]);
     setIssueRects([]);
     setDetectedTone(undefined);
-    setStructureHint(undefined);
     setCanUndo(false);
     setActivePopover(null);
     setIsDrawerOpen(false);
@@ -377,6 +428,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setIsCheckingLocal(false);
     setIsCheckingDeep(false);
     setLastError(null);
+    setLastErrorCode(null);
     setHasDeepCheckedCurrent(false);
   }, [clearAllPendingTimers]);
 
@@ -423,9 +475,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       latestLocalReqRef.current = reqId;
 
       if (!text.trim()) {
+        acceptedFragmentsByFieldRef.current.delete(el);
         setIssues([]);
         setDetectedTone(undefined);
-        setStructureHint(undefined);
         setIsCheckingLocal(false);
         return;
       }
@@ -481,11 +533,12 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       if (!el.isConnected || activeFieldRef.current !== el) return;
       const text = getFieldText(el);
       if (text.trim().length < 3) {
+        acceptedFragmentsByFieldRef.current.delete(el);
         setIssues([]);
         setDetectedTone(undefined);
-        setStructureHint(undefined);
         setHasDeepCheckedCurrent(true);
         setLastError(null);
+        setLastErrorCode(null);
         return;
       }
 
@@ -493,6 +546,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       latestDeepReqRef.current = reqId;
       setIsCheckingDeep(true);
       setLastError(null);
+      setLastErrorCode(null);
 
       try {
         const toneForSite = resolveEffectiveTone(
@@ -519,14 +573,15 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
 
         if (res.error) {
           setLastError(res.error);
+          setLastErrorCode(res.errorCode ?? null);
         } else {
           setLastError(null);
+          setLastErrorCode(null);
         }
 
         if (getFieldText(el) === text) {
-          setIssues(filterIgnored(el, res.issues ?? []));
+          setIssues(filterIgnored(el, res.issues ?? [], forceRefresh));
           setDetectedTone(res.detectedTone);
-          setStructureHint(res.structureHint);
           setHasDeepCheckedCurrent(!res.error);
         }
       } catch (err) {
@@ -576,12 +631,16 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         runLocalCheck(el);
       }, 180);
 
-      // Level 2: Auto mode schedules deep check only when word count meets threshold
+      // Level 2: Auto mode schedules deep check only when word count meets threshold AND privacy gate allows
       const curSettings = settingsRef.current;
       const text = getFieldText(el);
       const minWords = Math.max(1, curSettings.minWordsForDeepCheck ?? 3);
 
-      if (curSettings.mode === 'auto' && countWords(text) >= minWords) {
+      if (
+        curSettings.mode === 'auto' &&
+        countWords(text) >= minWords &&
+        canSendTextToProvider(curSettings.primaryProvider, curSettings)
+      ) {
         deepTimerRef.current = window.setTimeout(() => {
           deepTimerRef.current = null;
           runDeepCheck(el, false);
@@ -636,7 +695,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setCanUndo(remaining.length > 0);
 
     markExtensionEdit(el);
-    // Prefer granular reverse-ops restore first so rich formatting (<b>, <a>, <p>, @mentions)
+    acceptedFragmentsByFieldRef.current.delete(el);
     // in contenteditable editors is 100% preserved on 1-click Undo!
     let restored = false;
     if (snap.ops && snap.ops.length > 0 && !isTextInputElement(el)) {
@@ -711,35 +770,75 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       pushUndoSnapshot(el, [{ start: safeStart, originalFragment: origSlice, replacement }]);
       markExtensionEdit(el);
       const applied = replaceTextRange(el, safeStart, safeEnd, replacement);
-      if (!applied) return;
+      if (!applied) {
+        setActivePopover(null);
+        showToast(
+          'warning',
+          'Этот редактор заблокировал автозамену. Скопируйте вариант и вставьте вручную.',
+          6000,
+          {
+            label: 'Копировать',
+            onClick: () => {
+              void navigator.clipboard?.writeText(replacement).catch(() => {});
+            },
+          }
+        );
+        return;
+      }
 
       const delta = replacement.length - (safeEnd - safeStart);
-      const remainingCount = issuesRef.current.filter((i) => i.id !== issue.id).length;
-      void recordWeeklyFixes([issue.category], remainingCount === 0).catch(() => {});
+      const prevIssuesSnapshot = issuesRef.current;
+      const nextRemaining = prevIssuesSnapshot
+        .filter((i) => i.id !== issue.id)
+        .map((i) =>
+          i.startOffset >= safeEnd
+            ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
+            : i
+        );
       setActivePopover(null);
-      setIssues((prev) =>
-        prev
-          .filter((i) => i.id !== issue.id)
-          .map((i) =>
-            i.startOffset >= safeEnd
-              ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
-              : i
-          )
-      );
-      showToast(
-        'success',
-        `Заменено на «${replacement}».`,
-        5500,
-        { label: 'Отменить', onClick: handleUndo }
-      );
-      scheduleGeometryRefresh();
-      window.setTimeout(() => {
-        if (activeFieldRef.current === el) {
-          runLocalCheck(el, true);
+      setIssues(nextRemaining);
+
+      // Verify on next animation frame that reactive editors (UseDesk WYSIWYG, Slate, React) did not revert DOM
+      window.requestAnimationFrame(() => {
+        if (activeFieldRef.current !== el || !el.isConnected) return;
+        const afterText = getFieldText(el);
+        if (afterText === currentText) {
+          setIssues(prevIssuesSnapshot);
+          showToast(
+            'warning',
+            'Редактор откатил автозамену. Скопируйте вариант и вставьте вручную.',
+            6000,
+            {
+              label: 'Копировать',
+              onClick: () => {
+                void navigator.clipboard?.writeText(replacement).catch(() => {});
+              },
+            }
+          );
+          return;
         }
-      }, 150);
+        recordAcceptedFixes(
+          el,
+          afterText,
+          [{ start: safeStart, end: safeStart + replacement.length }],
+          nextRemaining,
+          [replacement]
+        );
+        showToast(
+          'success',
+          `Заменено на «${replacement}».`,
+          5500,
+          { label: 'Отменить', onClick: handleUndo }
+        );
+        scheduleGeometryRefresh();
+        window.setTimeout(() => {
+          if (activeFieldRef.current === el) {
+            runLocalCheck(el, true);
+          }
+        }, 150);
+      });
     },
-    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+    [handleUndo, markExtensionEdit, pushUndoSnapshot, recordAcceptedFixes, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
 
   // Batch "Fix All" (applies non-overlapping replacements from end to start with atomic 1-click Undo)
@@ -770,7 +869,13 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       markExtensionEdit(el);
 
       let appliedCount = 0;
-      const appliedEdits: Array<{ start: number; end: number; delta: number; id: string }> = [];
+      const appliedEdits: Array<{
+        start: number;
+        end: number;
+        delta: number;
+        id: string;
+        replacement: string;
+      }> = [];
       const undoOps: UndoOp[] = [];
       for (const iss of nonOverlapping) {
         const rep = iss.replacements[0];
@@ -787,6 +892,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
             end: safeEnd,
             delta: rep.length - (safeEnd - safeStart),
             id: iss.id,
+            replacement: rep,
           });
           undoOps.push({ start: safeStart, originalFragment: origSlice, replacement: rep });
         }
@@ -800,26 +906,37 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         ]);
         setCanUndo(true);
         const appliedIds = new Set(appliedEdits.map((e) => e.id));
-        const appliedCats = nonOverlapping
-          .filter((i) => appliedIds.has(i.id))
-          .map((i) => i.category);
-        const remainingCount = issuesRef.current.filter((i) => !appliedIds.has(i.id)).length;
-        void recordWeeklyFixes(appliedCats, remainingCount === 0).catch(() => {});
-        setActivePopover(null);
-        setIssues((prev) =>
-          prev
-            .filter((i) => !appliedIds.has(i.id))
-            .map((i) => {
-              let shift = 0;
-              for (const edit of appliedEdits) {
-                if (edit.end <= i.startOffset) {
-                  shift += edit.delta;
-                }
+        const nextRemaining = issuesRef.current
+          .filter((i) => !appliedIds.has(i.id))
+          .map((i) => {
+            let shift = 0;
+            for (const edit of appliedEdits) {
+              if (edit.end <= i.startOffset) {
+                shift += edit.delta;
               }
-              return shift !== 0
-                ? { ...i, startOffset: i.startOffset + shift, endOffset: i.endOffset + shift }
-                : i;
-            })
+            }
+            return shift !== 0
+              ? { ...i, startOffset: i.startOffset + shift, endOffset: i.endOffset + shift }
+              : i;
+          });
+        const finalEditedRanges: EditedRange[] = appliedEdits.map((edit) => {
+          let shiftBefore = 0;
+          for (const other of appliedEdits) {
+            if (other.end <= edit.start) {
+              shiftBefore += other.delta;
+            }
+          }
+          const finalStart = edit.start + shiftBefore;
+          return { start: finalStart, end: finalStart + edit.replacement.length };
+        });
+        setActivePopover(null);
+        setIssues(nextRemaining);
+        recordAcceptedFixes(
+          el,
+          getFieldText(el),
+          finalEditedRanges,
+          nextRemaining,
+          appliedEdits.map((e) => e.replacement)
         );
         if (!category) {
           setIsDrawerOpen(false);
@@ -838,7 +955,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         }, 200);
       }
     },
-    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
+    [handleUndo, markExtensionEdit, pushUndoSnapshot, recordAcceptedFixes, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
 
   const handleQuickLayoutFix = useCallback((): boolean => {
@@ -863,10 +980,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       }
       if (appliedCount > 0) {
         const remaining = issuesRef.current.filter((i) => !appliedIds.has(i.id));
-        void recordWeeklyFixes(
-          Array.from({ length: appliedCount }, () => 'spelling' as IssueCategory),
-          remaining.length === 0
-        ).catch(() => {});
         setActivePopover(null);
         setIssues(remaining);
         showToast(
@@ -894,7 +1007,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         pushUndoSnapshot(el);
         markExtensionEdit(el);
         if (replaceTextRange(el, sel.start, sel.end, converted)) {
-          void recordWeeklyFixes(['spelling'], false).catch(() => {});
           setSelectionState(null);
           showToast('success', 'Раскладка выделенного текста переключена.', 4500, {
             label: 'Отменить',
@@ -928,6 +1040,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
   );
 
   const inspectSelection = useCallback((el: EditableElement) => {
+    if (!settingsRef.current.enableSelectionToolbar) {
+      setSelectionState(null);
+      return;
+    }
     const sel = getFieldSelection(el);
     if (!sel) {
       setSelectionState(null);
@@ -995,7 +1111,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       setIssues([]);
       setIssueRects([]);
       setDetectedTone(undefined);
-      setStructureHint(undefined);
       setCanUndo((undoStackByFieldRef.current.get(el)?.length ?? 0) > 0);
       setActivePopover(null);
       setIsDrawerOpen(false);
@@ -1003,6 +1118,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       setIsCheckingLocal(false);
       setIsCheckingDeep(false);
       setLastError(null);
+      setLastErrorCode(null);
       setHasDeepCheckedCurrent(false);
 
       const nextAnchor = computeBadgeAnchorRect(el);
@@ -1407,6 +1523,32 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     [runDeepCheck, showToast]
   );
 
+  const handleGrantCloudConsent = useCallback(async () => {
+    try {
+      await sendRuntimeMessage({ type: 'msc:set-cloud-consent', granted: true });
+      setSettings((prev) => ({ ...prev, cloudConsentGranted: true }));
+      setLastError(null);
+      setLastErrorCode(null);
+      showToast(
+        'success',
+        `Отправка текста в ${PROVIDER_META[settingsRef.current.primaryProvider].shortName} разрешена.`,
+        3500
+      );
+      if (activeFieldRef.current) {
+        window.setTimeout(() => {
+          if (activeFieldRef.current) {
+            runDeepCheck(activeFieldRef.current, true);
+          }
+        }, 120);
+      }
+    } catch (err) {
+      if (isContextInvalidatedError(err)) {
+        setIsContextInvalidated(true);
+        setLastError(CONTEXT_INVALIDATED_MSG);
+      }
+    }
+  }, [runDeepCheck, showToast]);
+
   const handleOpenOptions = useCallback(() => {
     sendRuntimeMessage({ type: 'msc:open-options' }).catch((err) => {
       if (isContextInvalidatedError(err)) {
@@ -1489,74 +1631,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       return res;
     },
     [showFallbackNotice]
-  );
-
-  const handleAnalyzeStructure = useCallback(async (): Promise<StructureAnalysisResult> => {
-    const el = activeFieldRef.current;
-    const text = el ? getFieldText(el) : '';
-    const toneForSite = resolveEffectiveTone(
-      settingsRef.current,
-      window.location.hostname
-    );
-    const res = await sendRuntimeMessage<StructureAnalysisResult>({
-      type: 'msc:analyze-structure',
-      requestId: String(++requestSeqRef.current),
-      text,
-      tone: toneForSite,
-    });
-    if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
-    return res;
-  }, [showFallbackNotice]);
-
-  const handleHumanizeFullText = useCallback(async (): Promise<ParaphraseResult> => {
-    const el = activeFieldRef.current;
-    const text = el ? getFieldText(el) : '';
-    const res = await sendRuntimeMessage<ParaphraseResult>({
-      type: 'msc:paraphrase',
-      requestId: String(++requestSeqRef.current),
-      text,
-      style: 'humanize',
-    });
-    if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
-    return res;
-  }, [showFallbackNotice]);
-
-  const handleSoftenFullText = useCallback(async (): Promise<ParaphraseResult> => {
-    const el = activeFieldRef.current;
-    const text = el ? getFieldText(el) : '';
-    const res = await sendRuntimeMessage<ParaphraseResult>({
-      type: 'msc:paraphrase',
-      requestId: String(++requestSeqRef.current),
-      text,
-      style: 'soften',
-    });
-    if (res.fallbackNotice) showFallbackNotice(res.fallbackNotice);
-    return res;
-  }, [showFallbackNotice]);
-
-  const handleReplaceFullText = useCallback(
-    (newText: string, toastMessage: string) => {
-      const el = activeFieldRef.current;
-      if (!el || !el.isConnected) return;
-      pushUndoSnapshot(el);
-      markExtensionEdit(el);
-      const ok = restoreFieldTextSnapshot(el, newText);
-      if (!ok) return;
-      setActivePopover(null);
-      setIssues([]);
-      setStructureHint(undefined);
-      showToast('success', toastMessage, 6000, {
-        label: 'Отменить',
-        onClick: handleUndo,
-      });
-      scheduleGeometryRefresh();
-      window.setTimeout(() => {
-        if (activeFieldRef.current === el) {
-          runLocalCheck(el, false);
-        }
-      }, 180);
-    },
-    [handleUndo, markExtensionEdit, pushUndoSnapshot, runLocalCheck, scheduleGeometryRefresh, showToast]
   );
 
   const handleRequestSynonyms = useCallback(
@@ -1674,6 +1748,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
               mode={settings.mode}
               hasDeepCheckedCurrent={hasDeepCheckedCurrent}
               lastError={lastError}
+              needsCloudConsent={lastErrorCode === 'CONSENT_REQUIRED'}
+              primaryProviderName={PROVIDER_META[settings.primaryProvider].shortName}
               isContextInvalidated={isContextInvalidated}
               isSurfaceDark={isFieldSurfaceDark}
               isDrawerOpen={isDrawerOpen}
@@ -1683,6 +1759,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
                 setActivePopover(null);
                 setIsDrawerOpen((prev) => !prev);
               }}
+              onGrantCloudConsent={handleGrantCloudConsent}
               onQuickSwitchProvider={handleQuickSwitchProvider}
               onOpenOptions={handleOpenOptions}
               onReloadPage={() => window.location.reload()}
@@ -1701,7 +1778,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
               issues={issues}
               effectiveTone={effectiveTone}
               detectedTone={detectedTone}
-              structureHint={structureHint}
               canUndo={canUndo}
               isCheckingDeep={isCheckingDeep}
               onApplyOne={handleApplyReplacement}
@@ -1714,11 +1790,6 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
                 openPopoverForIssue(iss);
               }}
               onRecheck={() => runDeepCheck(activeField, true)}
-              onAnalyzeStructure={handleAnalyzeStructure}
-              onHumanizeFullText={handleHumanizeFullText}
-              onSoftenFullText={handleSoftenFullText}
-              enableAutoDash={settings.enableAutoDash ?? true}
-              onReplaceFullText={handleReplaceFullText}
               onClose={() => setIsDrawerOpen(false)}
             />
           )}

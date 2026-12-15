@@ -330,6 +330,15 @@ export function computeIssueRects(
   const builtRanges = createContentEditableRanges(el, issues);
 
   for (const { item: iss, range } of builtRanges) {
+    // Never draw an underline if the DOM Range text drifted away from the issue fragment
+    const rangePlain = range.toString().replace(/[\u200B-\u200D\uFEFF]/g, '');
+    if (
+      iss.originalFragment &&
+      rangePlain !== iss.originalFragment &&
+      rangePlain.replace(/\r?\n/g, '\n') !== iss.originalFragment
+    ) {
+      continue;
+    }
     const clientRects = range.getClientRects();
     for (let i = 0; i < clientRects.length; i++) {
       const r = clientRects[i];

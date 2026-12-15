@@ -95,6 +95,15 @@ export type MscMessage =
   | {
       type: 'msc:dismiss-update';
       version: string;
+    }
+  | {
+      type: 'msc:set-cloud-consent';
+      granted: boolean;
+    }
+  | {
+      type: 'msc:mark-sentences-clean';
+      sentences: string[];
+      tone?: TextTone;
     };
 
 export interface MscResponseMap {
@@ -114,6 +123,8 @@ export interface MscResponseMap {
   'msc:switch-provider': { ok: boolean };
   'msc:trigger-deep-check': { ok: boolean };
   'msc:context-check': { ok: boolean };
+  'msc:mark-sentences-clean': { ok: boolean; cached: number };
   'msc:check-update': UpdateCheckResult;
   'msc:dismiss-update': { ok: boolean };
+  'msc:set-cloud-consent': { ok: boolean; cloudConsentGranted: boolean };
 }

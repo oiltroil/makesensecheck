@@ -40,11 +40,13 @@ import {
   isDomainInList,
   updateSettings,
 } from '../core/storage';
-import { MSC_STORAGE_KEYS } from '../core/constants';
+import { MSC_STORAGE_KEYS, PROVIDER_META } from '../core/constants';
 import {
+  applyPrivacyGateToSettings,
   containsSensitiveSecret,
   isExtensionUiSender,
   isLocalOnlyProvider,
+  sanitizeMentionsForLlm,
 } from '../core/urlSafety';
 import { checkForExtensionUpdate, dismissUpdateVersion } from '../core/updateChecker';
 import {
@@ -108,8 +110,8 @@ function buildSentenceCacheKey(
     settings.categories.logic ? '1' : '0',
     settings.categories.style ? '1' : '0',
     settings.enableYoification ? 'y' : 'n',
-    (settings.enableHumanizerFilter ?? true) ? 'h' : 'x',
-    settings.tautologyMode ?? 'soft',
+    (settings.enableHumanizerFilter ?? false) ? 'h' : 'x',
+    settings.tautologyMode ?? 'off',
   ].join('');
   const guideHash = settings.customStyleGuide?.trim()
     ? hashString(settings.customStyleGuide.trim())
@@ -128,6 +130,7 @@ function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): b
  * while still preserving deterministic Level-1 checks (mixed layout, double words, yoification, offline punctuation).
  */
 function mergeAndFilterIssues(
+  text: string,
   localIssues: TextIssue[],
   llmIssues: TextIssue[],
   settings: MscSettings,
@@ -148,7 +151,17 @@ function mergeAndFilterIssues(
     ) {
       return false;
     }
-    return issue.endOffset > issue.startOffset;
+    if (issue.endOffset <= issue.startOffset || issue.startOffset < 0 || issue.endOffset > text.length) {
+      return false;
+    }
+    // Never flag or offer to delete non-editable inline mention chips / attachments (U+FFFC)
+    if (
+      issue.originalFragment.includes('\uFFFC') ||
+      text.slice(issue.startOffset, issue.endOffset).includes('\uFFFC')
+    ) {
+      return false;
+    }
+    return true;
   };
 
   // Add LLM issues first (higher contextual precision)
@@ -208,17 +221,40 @@ function buildLocalCheckOptions(
     enableYoification: settings.enableYoification,
     enableLocalPunctuation: settings.enableLocalPunctuation,
     enableAutoDash: settings.enableAutoDash ?? true,
-    enableGlavredFilter: settings.enableGlavredFilter ?? true,
-    enableHumanizerFilter: settings.enableHumanizerFilter ?? true,
-    enableLongSentenceHint: settings.enableLongSentenceHint ?? true,
+    enableGlavredFilter: settings.enableGlavredFilter ?? false,
+    enableHumanizerFilter: settings.enableHumanizerFilter ?? false,
+    enableLongSentenceHint: settings.enableLongSentenceHint ?? false,
     enableLayoutFix: settings.enableLayoutFix ?? true,
-    enableFillerWords: settings.enableFillerWords ?? true,
-    enableEuphonyCheck: settings.enableEuphonyCheck ?? true,
-    enableConsistencyCheck: settings.enableConsistencyCheck ?? true,
+    enableFillerWords: settings.enableFillerWords ?? false,
+    enableEuphonyCheck: settings.enableEuphonyCheck ?? false,
+    enableConsistencyCheck: settings.enableConsistencyCheck ?? false,
     tone: toneOverride ?? settings.tone,
     teamStopWords: settings.teamStopWords ?? [],
-    tautologyMode: settings.tautologyMode ?? 'soft',
+    tautologyMode: settings.tautologyMode ?? 'off',
   };
+}
+
+async function handleMarkSentencesClean(
+  sentences: string[],
+  toneOverride?: TextTone
+): Promise<{ ok: boolean; cached: number }> {
+  if (!Array.isArray(sentences) || sentences.length === 0) {
+    return { ok: true, cached: 0 };
+  }
+  await sentenceLruCache.ensureHydrated();
+  const settings = await getSettings();
+  const tone = toneOverride ?? settings.tone;
+  let cached = 0;
+
+  for (const raw of sentences) {
+    const trimmed = raw.trim();
+    if (trimmed.length < 3 || !/[А-Яа-яЁё]/.test(trimmed)) continue;
+    const cacheKey = buildSentenceCacheKey(hashString(trimmed), tone, settings);
+    sentenceLruCache.set(cacheKey, []);
+    cached++;
+  }
+
+  return { ok: true, cached };
 }
 
 async function handleLocalCheck(text: string): Promise<CheckResult> {
@@ -309,10 +345,25 @@ async function handleDeepCheck(
       };
     }
 
+    // Privacy Gate: never transmit user text to a cloud LLM without explicit consent
+    const privacyGate = applyPrivacyGateToSettings(settings);
+    if (!privacyGate.allowed) {
+      const providerName = PROVIDER_META[settings.primaryProvider].shortName;
+      return {
+        issues: localIssues,
+        cachedSentences: 0,
+        analyzedSentences: 0,
+        durationMs: Math.round(performance.now() - startedAt),
+        errorCode: 'CONSENT_REQUIRED',
+        error: `Офлайн-проверка выполнена локально. Чтобы отправлять текст в облачный ИИ (${providerName}), разрешите отправку в настройках или выберите локальную Ollama.`,
+      };
+    }
+    const effectiveSettings = privacyGate.effectiveSettings;
+
     // Detect tautologies according to user's tautologyMode ('off' | 'soft' | 'strict')
-    const tautologyMode = settings.tautologyMode ?? 'soft';
+    const tautologyMode = effectiveSettings.tautologyMode ?? 'off';
     const tautologyGroups =
-      settings.categories.style && tautologyMode !== 'off'
+      effectiveSettings.categories.style && tautologyMode !== 'off'
         ? findTautologyGroups(text, tautologyMode, 2)
         : [];
     const tautologyTargetOffsets = tautologyGroups.flatMap((g) =>
@@ -325,9 +376,9 @@ async function handleDeepCheck(
     }));
 
     const isCloudProvider =
-      !isLocalOnlyProvider(settings.primaryProvider, settings) ||
-      (settings.fallbackProvider !== 'none' &&
-        !isLocalOnlyProvider(settings.fallbackProvider, settings));
+      !isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
+      (effectiveSettings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(effectiveSettings.fallbackProvider, effectiveSettings));
 
     // Split text into sentences and check sentence LRU cache
     const sentences = splitIntoSentences(text);
@@ -408,11 +459,11 @@ async function handleDeepCheck(
 
       const systemPrompt = buildDeepCheckSystemPrompt(
         tone,
-        settings.categories,
-        settings.enableYoification,
+        effectiveSettings.categories,
+        effectiveSettings.enableYoification,
         tautologyMode,
-        settings.enableHumanizerFilter ?? true,
-        settings.customStyleGuide ?? ''
+        effectiveSettings.enableHumanizerFilter ?? false,
+        effectiveSettings.customStyleGuide ?? ''
       );
 
       for (const batch of batches) {
@@ -441,20 +492,20 @@ async function handleDeepCheck(
         }
 
         const userPrompt = buildDeepCheckUserPrompt(
-          batch.map((s) => ({ id: s.index + 1, text: s.text })),
-          surroundingContext,
+          batch.map((s) => ({ id: s.index + 1, text: sanitizeMentionsForLlm(s.text) })),
+          surroundingContext ? sanitizeMentionsForLlm(surroundingContext) : undefined,
           tautologyHints
         );
 
         let managed: Awaited<ReturnType<typeof executeWithFallback>>;
         try {
           managed = await executeWithFallback(
-            settings,
+            effectiveSettings,
             {
               systemPrompt,
               userPrompt,
               geminiSchema: GEMINI_CHECK_SCHEMA,
-              temperature: 0.12,
+              temperature: 0,
               maxTokens: 2500,
               signal: controller.signal,
             },
@@ -561,9 +612,10 @@ async function handleDeepCheck(
     ]);
 
     const merged = mergeAndFilterIssues(
+      text,
       localIssues,
       [...cachedLlmIssues, ...freshLlmIssues],
-      settings,
+      effectiveSettings,
       customDictionary,
       llmVerifiedRanges
     );
@@ -629,11 +681,20 @@ async function handleSynonyms(
 
   try {
     const settings = await getSettings();
+    const privacyGate = applyPrivacyGateToSettings(settings);
+    if (!privacyGate.allowed) {
+      return {
+        word: cleanWord,
+        synonyms: [],
+        error: `Для подбора синонимов через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
+      };
+    }
+    const effectiveSettings = privacyGate.effectiveSettings;
     const managed = await executeWithFallback(
-      settings,
+      effectiveSettings,
       {
         systemPrompt: buildSynonymsSystemPrompt(),
-        userPrompt: buildSynonymsUserPrompt(cleanWord, sentenceContext),
+        userPrompt: buildSynonymsUserPrompt(cleanWord, sanitizeMentionsForLlm(sentenceContext)),
         geminiSchema: GEMINI_SYNONYMS_SCHEMA,
         temperature: 0.35,
         maxTokens: 512,
@@ -670,10 +731,20 @@ async function handleParaphrase(
 ): Promise<ParaphraseResult> {
   try {
     const settings = await getSettings();
+    const privacyGate = applyPrivacyGateToSettings(settings);
+    if (!privacyGate.allowed) {
+      return {
+        original: text,
+        rewritten: '',
+        style,
+        error: `Для перефразирования через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
+      };
+    }
+    const effectiveSettings = privacyGate.effectiveSettings;
     const isCloud =
-      !isLocalOnlyProvider(settings.primaryProvider, settings) ||
-      (settings.fallbackProvider !== 'none' &&
-        !isLocalOnlyProvider(settings.fallbackProvider, settings));
+      !isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
+      (effectiveSettings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(effectiveSettings.fallbackProvider, effectiveSettings));
     if (isCloud && (containsSensitiveSecret(text) || containsSensitiveSecret(fullContext ?? ''))) {
       return {
         original: text,
@@ -684,10 +755,13 @@ async function handleParaphrase(
       };
     }
     const managed = await executeWithFallback(
-      settings,
+      effectiveSettings,
       {
-        systemPrompt: buildParaphraseSystemPrompt(style, settings.customStyleGuide ?? ''),
-        userPrompt: buildParaphraseUserPrompt(text, fullContext),
+        systemPrompt: buildParaphraseSystemPrompt(style, effectiveSettings.customStyleGuide ?? ''),
+        userPrompt: buildParaphraseUserPrompt(
+          sanitizeMentionsForLlm(text),
+          fullContext ? sanitizeMentionsForLlm(fullContext) : undefined
+        ),
         geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
         temperature: style === 'humanize' ? 0.3 : 0.35,
         maxTokens: style === 'humanize' ? 2400 : 1400,
@@ -721,10 +795,22 @@ async function handleAnalyzeStructure(
 ): Promise<StructureAnalysisResult> {
   try {
     const settings = await getSettings();
+    const privacyGate = applyPrivacyGateToSettings(settings);
+    if (!privacyGate.allowed) {
+      return {
+        original: text,
+        flowScore: 0,
+        summary: '',
+        problems: [],
+        restructured: '',
+        error: `Для анализа структуры через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
+      };
+    }
+    const effectiveSettings = privacyGate.effectiveSettings;
     const isCloud =
-      !isLocalOnlyProvider(settings.primaryProvider, settings) ||
-      (settings.fallbackProvider !== 'none' &&
-        !isLocalOnlyProvider(settings.fallbackProvider, settings));
+      !isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
+      (effectiveSettings.fallbackProvider !== 'none' &&
+        !isLocalOnlyProvider(effectiveSettings.fallbackProvider, effectiveSettings));
     if (isCloud && containsSensitiveSecret(text)) {
       return {
         original: text,
@@ -736,12 +822,12 @@ async function handleAnalyzeStructure(
           'Обнаружен приватный ключ, API-токен или номер банковской карты: текст не отправлен во внешний ИИ ради безопасности. Используйте локальную Ollama или уберите секретные данные.',
       };
     }
-    const tone = toneOverride ?? settings.tone;
+    const tone = toneOverride ?? effectiveSettings.tone;
     const managed = await executeWithFallback(
-      settings,
+      effectiveSettings,
       {
-        systemPrompt: buildStructureSystemPrompt(tone, settings.customStyleGuide ?? ''),
-        userPrompt: buildStructureUserPrompt(text),
+        systemPrompt: buildStructureSystemPrompt(tone, effectiveSettings.customStyleGuide ?? ''),
+        userPrompt: buildStructureUserPrompt(sanitizeMentionsForLlm(text)),
         geminiSchema: GEMINI_STRUCTURE_SCHEMA,
         temperature: 0.22,
         maxTokens: 3200,
@@ -886,6 +972,16 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         if (!isOwnUiSender(sender)) return { ok: false };
         await dismissUpdateVersion(rawMsg.version);
         return { ok: true };
+
+      case 'msc:set-cloud-consent': {
+        const granted = Boolean(rawMsg.granted);
+        await updateSettings({ cloudConsentGranted: granted });
+        return { ok: true, cloudConsentGranted: granted };
+      }
+
+      case 'msc:mark-sentences-clean':
+        if (await isSenderTabDisabled(sender)) return { ok: false, cached: 0 };
+        return handleMarkSentencesClean(rawMsg.sentences, rawMsg.tone);
 
       default:
         return { ok: false };

@@ -3,10 +3,13 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/constants';
 import {
+  applyPrivacyGateToSettings,
+  canSendTextToProvider,
   containsSensitiveSecret,
   isExtensionUiSender,
   isLocalOnlyProvider,
   redactErrorSecrets,
+  sanitizeMentionsForLlm,
   validateProviderBaseUrl,
 } from '../src/core/urlSafety';
 
@@ -116,5 +119,40 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
         extOrigin
       )
     ).toBe(false);
+  });
+
+  it('Privacy Gate: по умолчанию текст не уходит в облако без согласия, а локальные модели работают сразу', () => {
+    expect(DEFAULT_SETTINGS.mode).toBe('manual');
+    expect(DEFAULT_SETTINGS.cloudConsentGranted).toBe(false);
+    expect(DEFAULT_SETTINGS.enableGlavredFilter).toBe(false);
+    expect(DEFAULT_SETTINGS.enableHumanizerFilter).toBe(false);
+    expect(DEFAULT_SETTINGS.enableSelectionToolbar).toBe(false);
+
+    // Default primary is cloud (pollinations) + consent=false -> MUST be blocked
+    expect(canSendTextToProvider('pollinations', DEFAULT_SETTINGS)).toBe(false);
+    expect(applyPrivacyGateToSettings(DEFAULT_SETTINGS).allowed).toBe(false);
+
+    // Local Ollama works without cloud consent AND strips cloud fallback so nothing leaks on error
+    const ollamaSettings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      primaryProvider: 'ollama' as const,
+      fallbackProvider: 'zai' as const,
+      cloudConsentGranted: false,
+    };
+    const ollamaGate = applyPrivacyGateToSettings(ollamaSettings);
+    expect(ollamaGate.allowed).toBe(true);
+    expect(ollamaGate.effectiveSettings.fallbackProvider).toBe('none');
+
+    // Explicit opt-in consent unlocks cloud provider and fallback
+    const consented = { ...structuredClone(DEFAULT_SETTINGS), cloudConsentGranted: true };
+    const consentedGate = applyPrivacyGateToSettings(consented);
+    expect(consentedGate.allowed).toBe(true);
+    expect(consentedGate.effectiveSettings.fallbackProvider).toBe('zai');
+  });
+
+  it('санитизирует sentinel-символ U+FFFC перед отправкой в LLM', () => {
+    expect(sanitizeMentionsForLlm('\uFFFC, привет! Проверь заказ.')).toBe(
+      '@упоминание, привет! Проверь заказ.'
+    );
   });
 });

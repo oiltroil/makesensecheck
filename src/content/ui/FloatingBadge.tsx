@@ -7,6 +7,7 @@ import {
   RotateCw,
   Settings,
   ArrowRightLeft,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import type { CheckMode, ProviderId, TextIssue } from '../../types';
@@ -21,12 +22,15 @@ interface FloatingBadgeProps {
   mode: CheckMode;
   hasDeepCheckedCurrent: boolean;
   lastError: string | null;
+  needsCloudConsent?: boolean;
+  primaryProviderName?: string;
   isContextInvalidated?: boolean;
   isSurfaceDark: boolean;
   isDrawerOpen: boolean;
   quickSwitchProvider: ProviderId | null;
   onTriggerDeepCheck: () => void;
   onToggleDrawer: () => void;
+  onGrantCloudConsent?: () => void;
   onQuickSwitchProvider: (provider: ProviderId) => void;
   onOpenOptions: () => void;
   onReloadPage?: () => void;
@@ -41,12 +45,15 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   mode,
   hasDeepCheckedCurrent,
   lastError,
+  needsCloudConsent = false,
+  primaryProviderName = 'ИИ',
   isContextInvalidated = false,
   isSurfaceDark,
   isDrawerOpen,
   quickSwitchProvider,
   onTriggerDeepCheck,
   onToggleDrawer,
+  onGrantCloudConsent,
   onQuickSwitchProvider,
   onOpenOptions,
   onReloadPage,
@@ -231,7 +238,49 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
               </div>
             )}
 
-            {lastError && !isContextInvalidated && (
+            {lastError && !isContextInvalidated && needsCloudConsent && (
+              <div className="mt-[8px] flex flex-wrap items-center gap-[6px] border-t border-white/10 pt-[8px]">
+                {onGrantCloudConsent && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setErrorPinned(false);
+                      onGrantCloudConsent();
+                    }}
+                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-blue-600 px-[10px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-blue-700"
+                  >
+                    <ShieldCheck className="h-[13px] w-[13px]" aria-hidden="true" />
+                    Разрешить отправку в {primaryProviderName}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setErrorPinned(false);
+                    onOpenOptions();
+                  }}
+                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12.5px] font-semibold text-slate-200 hover:bg-white/20"
+                >
+                  <Settings className="h-[13px] w-[13px]" aria-hidden="true" />
+                  Настройки
+                </button>
+              </div>
+            )}
+
+            {lastError && !isContextInvalidated && !needsCloudConsent && (
               <div className="mt-[8px] flex flex-wrap items-center gap-[6px] border-t border-white/10 pt-[8px]">
                 <button
                   type="button"

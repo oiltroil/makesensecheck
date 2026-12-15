@@ -825,58 +825,53 @@ export const OptionsApp: React.FC = () => {
 
           {/* First-run Welcome / Onboarding Card */}
           {showWelcome && (
-            <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-5 text-slate-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-100">
+            <section className="rounded-[10px] border border-blue-200 bg-blue-50/70 p-5 text-slate-800 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-100">
               <div className="mb-2 flex items-center gap-3">
                 <BrandLogo size={46} variant="mascot" mood="happy" className="shrink-0" />
                 <div className="text-base font-bold">
                   Добро пожаловать в MakeSenseCheck
                 </div>
               </div>
-              <p className="mb-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Офлайн-проверка и глубокий разбор через Pollinations уже готовы к работе без VPN и
-                без регистрации. Чтобы проверки шли без пауз, ниже можно добавить бесплатный
-                резервный ключ Z.ai или подключить провайдер для работы с VPN.
+              <p className="mb-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                Офлайн-проверка (орфография, раскладка, базовая пунктуация) уже работает локально и не отправляет текст в сеть. Облачный ИИ включается только после вашего явного согласия, либо можно использовать локальную Ollama.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
+                    void persist({ ...settings, cloudConsentGranted: false, mode: 'manual' });
+                    void completeOnboarding('manual');
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Работать только офлайн (рекомендуется)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void persist({
+                      ...settings,
+                      primaryProvider: 'pollinations',
+                      cloudConsentGranted: true,
+                    });
                     setActiveTab('providers');
                     setSelectedProviderTab('pollinations');
                     void completeOnboarding();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] border border-blue-300 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
                 >
-                  Pollinations (без ключа и VPN)
+                  Разрешить Pollinations (без ключа и VPN)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setActiveTab('providers');
-                    setSelectedProviderTab('zai');
+                    setSelectedProviderTab('ollama');
                     void completeOnboarding();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
-                  Z.ai GLM-Flash (без VPN)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('providers');
-                    setSelectedProviderTab('gemini');
-                    void completeOnboarding();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
-                >
-                  Google Gemini (с VPN)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void completeOnboarding('manual')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                >
-                  Остаться только офлайн
+                  Подключить локальную Ollama
                 </button>
               </div>
             </section>
@@ -2178,6 +2173,31 @@ export const OptionsApp: React.FC = () => {
           {/* TAB 2: CHECKING & CATEGORIES */}
           {activeTab === 'checking' && (
             <>
+              <section className="rounded-[10px] border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <h2 className="mb-1 text-base font-bold">Приватность и отправка текста</h2>
+                <p className="mb-4 text-xs text-slate-600 dark:text-slate-300">
+                  Офлайн-проверка и локальные модели (Ollama, localhost) всегда работают без отправки текста в интернет. Облачный ИИ отправляет текст только при включённом согласии ниже.
+                </p>
+                <label className="flex cursor-pointer items-start justify-between gap-4 rounded-[8px] border border-slate-200 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/60">
+                  <div>
+                    <div className="text-sm font-semibold">
+                      Разрешить отправку текста в облачный ИИ ({PROVIDER_META[settings.primaryProvider].shortName})
+                    </div>
+                    <div className="text-xs text-slate-600 dark:text-slate-300">
+                      Без этой галочки расширение гарантированно не отправляет текст из полей ввода во внешние API.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.cloudConsentGranted)}
+                    onChange={(e) =>
+                      persist({ ...settings, cloudConsentGranted: e.target.checked })
+                    }
+                    className="mt-1 h-4 w-4 cursor-pointer accent-blue-600"
+                  />
+                </label>
+              </section>
+
               <section className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                 <h2 className="mb-4 text-base font-bold">Режим работы и экономия лимитов</h2>
 
@@ -2427,7 +2447,7 @@ export const OptionsApp: React.FC = () => {
                     </div>
                     <input
                       type="checkbox"
-                      checked={settings.enableGlavredFilter ?? true}
+                      checked={settings.enableGlavredFilter ?? false}
                       onChange={(e) =>
                         persist({
                           ...settings,
@@ -2452,7 +2472,7 @@ export const OptionsApp: React.FC = () => {
                     </div>
                     <input
                       type="checkbox"
-                      checked={settings.enableHumanizerFilter ?? true}
+                      checked={settings.enableHumanizerFilter ?? false}
                       onChange={(e) =>
                         persist({
                           ...settings,
@@ -2476,7 +2496,7 @@ export const OptionsApp: React.FC = () => {
                     </div>
                     <input
                       type="checkbox"
-                      checked={settings.enableLongSentenceHint ?? true}
+                      checked={settings.enableLongSentenceHint ?? false}
                       onChange={(e) =>
                         persist({
                           ...settings,
@@ -2531,7 +2551,7 @@ export const OptionsApp: React.FC = () => {
                     </div>
                     <input
                       type="checkbox"
-                      checked={settings.enableFillerWords ?? true}
+                      checked={settings.enableFillerWords ?? false}
                       onChange={(e) =>
                         persist({ ...settings, enableFillerWords: e.target.checked })
                       }
@@ -2552,7 +2572,7 @@ export const OptionsApp: React.FC = () => {
                     </div>
                     <input
                       type="checkbox"
-                      checked={settings.enableEuphonyCheck ?? true}
+                      checked={settings.enableEuphonyCheck ?? false}
                       onChange={(e) =>
                         persist({ ...settings, enableEuphonyCheck: e.target.checked })
                       }
@@ -2573,11 +2593,31 @@ export const OptionsApp: React.FC = () => {
                     </div>
                     <input
                       type="checkbox"
-                      checked={settings.enableConsistencyCheck ?? true}
+                      checked={settings.enableConsistencyCheck ?? false}
                       onChange={(e) =>
                         persist({ ...settings, enableConsistencyCheck: e.target.checked })
                       }
                       className="mt-1 h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+
+                  {/* Optional Selection Toolbar (Synonyms / Paraphrase) */}
+                  <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200/80 p-3.5 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60">
+                    <div className="pl-6">
+                      <div className="text-sm font-semibold">
+                        Всплывающая панель при выделении текста (синонимы и перефразирование)
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        По умолчанию выключена, чтобы не мешать обычному выделению и копированию в полях ввода.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableSelectionToolbar ?? false}
+                      onChange={(e) =>
+                        persist({ ...settings, enableSelectionToolbar: e.target.checked })
+                      }
+                      className="mt-1 h-4 w-4 cursor-pointer accent-blue-600"
                     />
                   </label>
 

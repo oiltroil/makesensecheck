@@ -137,7 +137,15 @@ interface TextSegmentNode {
   isText: boolean;
   start: number;
   end: number;
+  domStart: number;
+  domEnd: number;
   text: string;
+}
+
+const ZERO_WIDTH_STRIP_RE = /[\u200B-\u200D\uFEFF]/g;
+
+function stripZeroWidth(str: string): string {
+  return str.replace(ZERO_WIDTH_STRIP_RE, '');
 }
 
 const BLOCK_TAGS = new Set([
@@ -166,16 +174,42 @@ export function walkContentEditableSegments(root: HTMLElement): {
   const segments: TextSegmentNode[] = [];
   let offset = 0;
 
-  const pushText = (node: Node, str: string, isText: boolean) => {
+  const pushText = (node: Node, str: string, isText: boolean, domStart = 0, domEnd = 0) => {
     if (!str) return;
     segments.push({
       node,
       isText,
       start: offset,
       end: offset + str.length,
+      domStart,
+      domEnd,
       text: str,
     });
     offset += str.length;
+  };
+
+  const pushVisibleTextRuns = (textNode: Node, raw: string) => {
+    if (!raw) return;
+    if (!/[\u200B-\u200D\uFEFF]/.test(raw)) {
+      pushText(textNode, raw, true, 0, raw.length);
+      return;
+    }
+    let runStart = -1;
+    for (let i = 0; i < raw.length; i++) {
+      const code = raw.charCodeAt(i);
+      const isZeroWidth = code === 0x200b || code === 0x200c || code === 0x200d || code === 0xfeff;
+      if (isZeroWidth) {
+        if (runStart !== -1) {
+          pushText(textNode, raw.slice(runStart, i), true, runStart, i);
+          runStart = -1;
+        }
+      } else if (runStart === -1) {
+        runStart = i;
+      }
+    }
+    if (runStart !== -1) {
+      pushText(textNode, raw.slice(runStart), true, runStart, raw.length);
+    }
   };
 
   const traverse = (el: Node) => {
@@ -184,7 +218,7 @@ export function walkContentEditableSegments(root: HTMLElement): {
       const child = children[i];
       if (child.nodeType === Node.TEXT_NODE) {
         const val = child.nodeValue ?? '';
-        pushText(child, val, true);
+        pushVisibleTextRuns(child, val);
       } else if (child.nodeType === Node.ELEMENT_NODE) {
         const htmlEl = child as HTMLElement;
         const tag = htmlEl.tagName;
@@ -240,36 +274,59 @@ export function getFieldText(el: EditableElement): string {
 function buildRangeFromSegments(
   segments: TextSegmentNode[],
   startOffset: number,
-  endOffset: number
+  endOffset: number,
+  doc: Document = document
 ): Range | null {
   if (endOffset < startOffset || segments.length === 0) return null;
+
+  // Never create a DOM Range spanning a non-editable inline mention / chip sentinel (U+FFFC)
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg.isText && seg.text === '\uFFFC' && seg.start < endOffset && seg.end > startOffset) {
+      return null;
+    }
+  }
 
   let startNode: Node | null = null;
   let startLocal = 0;
   let endNode: Node | null = null;
   let endLocal = 0;
+  const isCollapsed = startOffset === endOffset;
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     if (!seg.isText) continue;
 
-    if (!startNode && startOffset >= seg.start && startOffset <= seg.end) {
+    // Strict startOffset < seg.end for non-empty ranges so a boundary between two text nodes
+    // anchors at the start of the NEXT text node instead of the trailing end of the previous one.
+    if (
+      !startNode &&
+      startOffset >= seg.start &&
+      (isCollapsed ? startOffset <= seg.end : startOffset < seg.end)
+    ) {
       startNode = seg.node;
-      startLocal = Math.min(seg.text.length, Math.max(0, startOffset - seg.start));
+      startLocal = Math.min(seg.domEnd, Math.max(seg.domStart, seg.domStart + (startOffset - seg.start)));
     }
-    if (endOffset >= seg.start && endOffset <= seg.end) {
+    if (
+      (isCollapsed ? endOffset >= seg.start : endOffset > seg.start) &&
+      endOffset <= seg.end
+    ) {
       endNode = seg.node;
-      endLocal = Math.min(seg.text.length, Math.max(0, endOffset - seg.start));
+      endLocal = Math.min(seg.domEnd, Math.max(seg.domStart, seg.domStart + (endOffset - seg.start)));
       if (startNode) break;
     }
   }
 
   // Fallback if start or end landed on a synthetic newline boundary
   if (!startNode) {
-    const afterSeg = segments.find((s) => s.isText && s.end >= startOffset);
+    const afterSeg = segments.find((s) => s.isText && s.end > startOffset)
+      ?? segments.find((s) => s.isText && s.end >= startOffset);
     if (afterSeg) {
       startNode = afterSeg.node;
-      startLocal = Math.max(0, startOffset - afterSeg.start);
+      startLocal = Math.min(
+        afterSeg.domEnd,
+        Math.max(afterSeg.domStart, afterSeg.domStart + Math.max(0, startOffset - afterSeg.start))
+      );
     }
   }
   if (!endNode) {
@@ -277,7 +334,10 @@ function buildRangeFromSegments(
       const s = segments[i];
       if (s.isText && s.start <= endOffset) {
         endNode = s.node;
-        endLocal = Math.min(s.text.length, Math.max(0, endOffset - s.start));
+        endLocal = Math.min(
+          s.domEnd,
+          Math.max(s.domStart, s.domStart + Math.max(0, endOffset - s.start))
+        );
         break;
       }
     }
@@ -286,9 +346,11 @@ function buildRangeFromSegments(
   if (!startNode || !endNode) return null;
 
   try {
-    const range = document.createRange();
-    range.setStart(startNode, startLocal);
-    range.setEnd(endNode, endLocal);
+    const range = doc.createRange();
+    const maxStart = startNode.nodeValue?.length ?? startLocal;
+    const maxEnd = endNode.nodeValue?.length ?? endLocal;
+    range.setStart(startNode, Math.min(maxStart, Math.max(0, startLocal)));
+    range.setEnd(endNode, Math.min(maxEnd, Math.max(0, endLocal)));
     return range;
   } catch {
     return null;
@@ -305,7 +367,7 @@ export function createContentEditableRange(
 ): Range | null {
   if (endOffset < startOffset) return null;
   const { segments } = walkContentEditableSegments(root);
-  return buildRangeFromSegments(segments, startOffset, endOffset);
+  return buildRangeFromSegments(segments, startOffset, endOffset, root.ownerDocument || document);
 }
 
 /**
@@ -320,9 +382,10 @@ export function createContentEditableRanges<T extends { startOffset: number; end
   const { segments } = walkContentEditableSegments(root);
   if (segments.length === 0) return [];
 
+  const doc = root.ownerDocument || document;
   const result: Array<{ item: T; range: Range }> = [];
   for (const item of items) {
-    const range = buildRangeFromSegments(segments, item.startOffset, item.endOffset);
+    const range = buildRangeFromSegments(segments, item.startOffset, item.endOffset, doc);
     if (range) {
       result.push({ item, range });
     }
@@ -348,31 +411,41 @@ export function getFieldSelection(el: EditableElement): FieldSelectionInfo | nul
     };
   }
 
-  const sel = window.getSelection();
+  const doc = el.ownerDocument || document;
+  const win = doc.defaultView || window;
+  const sel = win.getSelection();
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
   const range = sel.getRangeAt(0);
   if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) {
     return null;
   }
 
-  const { segments } = walkContentEditableSegments(el);
+  const { segments, fullText } = walkContentEditableSegments(el);
   let start = -1;
   let end = -1;
 
   for (const seg of segments) {
-    if (seg.node === range.startContainer && seg.isText) {
-      start = seg.start + range.startOffset;
+    if (!seg.isText) continue;
+    if (
+      seg.node === range.startContainer &&
+      range.startOffset >= seg.domStart &&
+      range.startOffset <= seg.domEnd
+    ) {
+      start = seg.start + (range.startOffset - seg.domStart);
     }
-    if (seg.node === range.endContainer && seg.isText) {
-      end = seg.start + range.endOffset;
+    if (
+      seg.node === range.endContainer &&
+      range.endOffset >= seg.domStart &&
+      range.endOffset <= seg.domEnd
+    ) {
+      end = seg.start + (range.endOffset - seg.domStart);
     }
   }
 
   if (start === -1 || end === -1 || end <= start) {
-    const selectedText = sel.toString();
+    const selectedText = stripZeroWidth(sel.toString());
     if (!selectedText.trim()) return null;
-    const full = getFieldText(el);
-    const idx = full.indexOf(selectedText);
+    const idx = fullText.indexOf(selectedText);
     if (idx === -1) return null;
     return { start: idx, end: idx + selectedText.length, text: selectedText };
   }
@@ -380,7 +453,7 @@ export function getFieldSelection(el: EditableElement): FieldSelectionInfo | nul
   return {
     start,
     end,
-    text: getFieldText(el).slice(start, end),
+    text: fullText.slice(start, end),
   };
 }
 
@@ -526,24 +599,46 @@ export function replaceTextRange(
     return true;
   }
 
-  // ContentEditable replacement (hardened for Lexical, Slate, ProseMirror, Draft.js, Gmail, Telegram Web)
+  // ContentEditable replacement (hardened for Lexical, Slate, ProseMirror, TipTap, Draft.js, Gmail, Telegram Web, UseDesk)
+  const doc = el.ownerDocument || document;
+  const win = doc.defaultView || window;
   const beforeText = getFieldText(el);
   if (startOffset < 0 || endOffset > beforeText.length || endOffset < startOffset) {
     return false;
   }
+  const targetSlice = beforeText.slice(startOffset, endOffset);
   // Never wipe out non-editable inline mention chips / attachments (\uFFFC)
-  if (beforeText.slice(startOffset, endOffset).includes('\uFFFC')) {
+  if (targetSlice.includes('\uFFFC')) {
     return false;
   }
   const range = createContentEditableRange(el, startOffset, endOffset);
   if (!range) return false;
 
+  // Hard integrity guard: verify the DOM Range text matches the exact logical slice before mutating!
+  // Prevents slicing the wrong characters in ProseMirror/TipTap when DOM nodes have zero-width chars or inline wrappers.
+  const rangePlain = stripZeroWidth(range.toString());
+  if (rangePlain !== targetSlice && rangePlain.replace(/\r?\n/g, '\n') !== targetSlice) {
+    return false;
+  }
+
   const expectedText =
     beforeText.slice(0, startOffset) + replacement + beforeText.slice(endOffset);
   if (beforeText === expectedText) return true;
 
+  const verifyApplied = (): boolean => {
+    const afterText = getFieldText(el);
+    if (afterText === expectedText) return true;
+    if (afterText === beforeText) return false;
+    // Allow minor trailing newline normalization by ProseMirror / Quill / Slate
+    if (afterText.replace(/\n+$/, '') === expectedText.replace(/\n+$/, '')) return true;
+    return (
+      replacement.length > 0 &&
+      afterText.slice(startOffset, startOffset + replacement.length) === replacement
+    );
+  };
+
   el.focus();
-  const sel = window.getSelection();
+  const sel = win.getSelection();
   if (sel) {
     sel.removeAllRanges();
     sel.addRange(range);
@@ -553,8 +648,8 @@ export function replaceTextRange(
   // and integrates cleanly with ProseMirror, Draft.js, TipTap, Gmail, Telegram Web, and Undo stack.
   let replaced = false;
   try {
-    document.execCommand('insertText', false, replacement);
-    replaced = getFieldText(el) !== beforeText;
+    doc.execCommand('insertText', false, replacement);
+    replaced = verifyApplied();
   } catch {
     replaced = false;
   }
@@ -575,7 +670,7 @@ export function replaceTextRange(
         data: replacement,
       });
       el.dispatchEvent(beforeInputEv);
-      replaced = getFieldText(el) !== beforeText;
+      replaced = verifyApplied();
     } catch {
       replaced = false;
     }
@@ -597,20 +692,25 @@ export function replaceTextRange(
         clipboardData: dt,
       });
       el.dispatchEvent(pasteEv);
-      replaced = getFieldText(el) !== beforeText;
+      replaced = verifyApplied();
     } catch {
       replaced = false;
     }
   }
 
-  // Stage 4: Last-resort direct DOM mutation for plain contenteditable divs
+  // Stage 4: Last-resort direct DOM mutation for plain contenteditable divs (only if Range still matches!)
   if (!replaced) {
-    const fallbackRange = createContentEditableRange(el, startOffset, endOffset) ?? range;
+    const fallbackRange = createContentEditableRange(el, startOffset, endOffset);
+    if (!fallbackRange) return false;
+    const fbPlain = stripZeroWidth(fallbackRange.toString());
+    if (fbPlain !== targetSlice && fbPlain.replace(/\r?\n/g, '\n') !== targetSlice) {
+      return false;
+    }
     fallbackRange.deleteContents();
-    const textNode = document.createTextNode(replacement);
+    const textNode = doc.createTextNode(replacement);
     fallbackRange.insertNode(textNode);
     if (sel) {
-      const afterRange = document.createRange();
+      const afterRange = doc.createRange();
       afterRange.setStartAfter(textNode);
       afterRange.collapse(true);
       sel.removeAllRanges();
@@ -628,9 +728,10 @@ export function replaceTextRange(
     } catch {
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    replaced = verifyApplied();
   }
 
-  return true;
+  return replaced;
 }
 
 /**

@@ -85,6 +85,47 @@ export function isLocalOnlyProvider(provider: ProviderId, settings: MscSettings)
 }
 
 /**
+ * Checks whether MakeSenseCheck is allowed to send user text to the given provider.
+ * Local loopback providers (Ollama / LM Studio on localhost) never leave the machine and
+ * always pass; cloud providers require explicit user consent (`cloudConsentGranted === true`).
+ */
+export function canSendTextToProvider(provider: ProviderId, settings: MscSettings): boolean {
+  if (isLocalOnlyProvider(provider, settings)) return true;
+  return settings.cloudConsentGranted === true;
+}
+
+/**
+ * Returns an effective copy of settings where cloud fallback is stripped to 'none'
+ * when cloud consent has not been granted, preventing silent cloud leaks if a local model fails.
+ */
+export function applyPrivacyGateToSettings(settings: MscSettings): {
+  allowed: boolean;
+  effectiveSettings: MscSettings;
+} {
+  if (!canSendTextToProvider(settings.primaryProvider, settings)) {
+    return { allowed: false, effectiveSettings: settings };
+  }
+  if (
+    settings.fallbackProvider !== 'none' &&
+    !canSendTextToProvider(settings.fallbackProvider, settings)
+  ) {
+    return {
+      allowed: true,
+      effectiveSettings: { ...settings, fallbackProvider: 'none' },
+    };
+  }
+  return { allowed: true, effectiveSettings: settings };
+}
+
+/**
+ * Replaces inline non-editable mention chip sentinels (U+FFFC) with a clean Russian
+ * token before sending sentences to an LLM so models never report the sentinel as garbage.
+ */
+export function sanitizeMentionsForLlm(text: string): string {
+  return text.replace(/\uFFFC/g, '@упоминание');
+}
+
+/**
  * Scrubs API keys / bearer tokens if an upstream proxy echoes request headers in HTTP error bodies.
  */
 export function redactErrorSecrets(raw: string): string {

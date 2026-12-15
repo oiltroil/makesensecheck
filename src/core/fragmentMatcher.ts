@@ -179,6 +179,13 @@ export function anchorIssuesToText(
 
   for (const raw of rawIssues) {
     if (!raw.originalFragment?.trim()) continue;
+    // Never anchor LLM hallucinations about the synthetic mention placeholder or U+FFFC sentinel
+    if (
+      raw.originalFragment.includes('\uFFFC') ||
+      raw.originalFragment.includes('@упоминание')
+    ) {
+      continue;
+    }
     // Skip no-op replacements where the only replacement equals the original fragment
     const cleanedReplacements = (raw.replacements ?? [])
       .map((r) => (typeof r === 'string' ? r.trim() : ''))
@@ -198,6 +205,7 @@ export function anchorIssuesToText(
 
     // Extract actual substring from fullText so replacement is always consistent
     const actualFragment = fullText.slice(loc.startOffset, loc.endOffset);
+    if (actualFragment.includes('\uFFFC')) continue;
     const finalReplacements = cleanedReplacements.filter((r) => r !== actualFragment);
 
     anchored.push({

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { CheckResult, DetectedTone, TextIssue, TextTone } from '../../types';
 import { CATEGORY_META } from '../../core/constants';
+import { collectCleanFixedSentences, type EditedRange } from '../../core/acceptedFixes';
 import { computeTextStatistics } from '../../core/textStats';
 import { BrandLogo } from '../../shared/BrandLogo';
 
@@ -25,6 +26,7 @@ interface ContextCheckModalProps {
 
 export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
   initialText,
+  tone,
   onRunDeepCheck,
   onClose,
 }) => {
@@ -76,16 +78,25 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
     const nextText =
       text.slice(0, issue.startOffset) + replacement + text.slice(issue.endOffset);
     const delta = replacement.length - (issue.endOffset - issue.startOffset);
+    const nextRemaining = issues
+      .filter((i) => i.id !== issue.id)
+      .map((i) =>
+        i.startOffset >= issue.endOffset
+          ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
+          : i
+      );
     setText(nextText);
-    setIssues((prev) =>
-      prev
-        .filter((i) => i.id !== issue.id)
-        .map((i) =>
-          i.startOffset >= issue.endOffset
-            ? { ...i, startOffset: i.startOffset + delta, endOffset: i.endOffset + delta }
-            : i
-        )
+    setIssues(nextRemaining);
+    const cleanSentences = collectCleanFixedSentences(
+      nextText,
+      [{ start: issue.startOffset, end: issue.startOffset + replacement.length }],
+      nextRemaining
     );
+    if (cleanSentences.length > 0) {
+      chrome.runtime
+        .sendMessage({ type: 'msc:mark-sentences-clean', sentences: cleanSentences, tone })
+        .catch(() => {});
+    }
   };
 
   const applyAll = () => {
@@ -98,18 +109,50 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
     let nextText = text;
     let lastStart = Infinity;
     const appliedIds = new Set<string>();
+    const appliedEdits: Array<{ start: number; end: number; delta: number; repLen: number }> = [];
     for (const iss of candidates) {
       if (iss.endOffset <= lastStart) {
-        nextText =
-          nextText.slice(0, iss.startOffset) +
-          iss.replacements[0] +
-          nextText.slice(iss.endOffset);
+        const rep = iss.replacements[0];
+        nextText = nextText.slice(0, iss.startOffset) + rep + nextText.slice(iss.endOffset);
         lastStart = iss.startOffset;
         appliedIds.add(iss.id);
+        appliedEdits.push({
+          start: iss.startOffset,
+          end: iss.endOffset,
+          delta: rep.length - (iss.endOffset - iss.startOffset),
+          repLen: rep.length,
+        });
       }
     }
+    const nextRemaining = issues
+      .filter((i) => !appliedIds.has(i.id))
+      .map((i) => {
+        let shift = 0;
+        for (const edit of appliedEdits) {
+          if (edit.end <= i.startOffset) shift += edit.delta;
+        }
+        return shift !== 0
+          ? { ...i, startOffset: i.startOffset + shift, endOffset: i.endOffset + shift }
+          : i;
+      });
     setText(nextText);
-    setIssues((prev) => prev.filter((i) => !appliedIds.has(i.id)));
+    setIssues(nextRemaining);
+    if (appliedEdits.length > 0) {
+      const editedRanges: EditedRange[] = appliedEdits.map((edit) => {
+        let shiftBefore = 0;
+        for (const other of appliedEdits) {
+          if (other.end <= edit.start) shiftBefore += other.delta;
+        }
+        const finalStart = edit.start + shiftBefore;
+        return { start: finalStart, end: finalStart + edit.repLen };
+      });
+      const cleanSentences = collectCleanFixedSentences(nextText, editedRanges, nextRemaining);
+      if (cleanSentences.length > 0) {
+        chrome.runtime
+          .sendMessage({ type: 'msc:mark-sentences-clean', sentences: cleanSentences, tone })
+          .catch(() => {});
+      }
+    }
   };
 
   const handleUndo = () => {

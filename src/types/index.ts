@@ -104,6 +104,7 @@ export interface EnabledCategories {
 export interface MscSettings {
   enabled: boolean;
   mode: CheckMode;
+  cloudConsentGranted: boolean;
   debounceMs: number;
   minWordsForDeepCheck: number;
   theme: ThemeMode;
@@ -122,6 +123,7 @@ export interface MscSettings {
   enableFillerWords?: boolean;
   enableEuphonyCheck?: boolean;
   enableConsistencyCheck?: boolean;
+  enableSelectionToolbar?: boolean;
   teamStopWords?: Array<{ word: string; replacement?: string }>;
   tautologyMode: TautologyMode;
   customStyleGuide: string;

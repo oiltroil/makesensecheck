@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { resolveSafeRange } from '../src/content/dom/fieldAdapter';
+import {
+  createContentEditableRange,
+  resolveSafeRange,
+  walkContentEditableSegments,
+} from '../src/content/dom/fieldAdapter';
+import { anchorIssuesToText } from '../src/core/fragmentMatcher';
 import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
 
 const BASE_OPTS: LocalCheckOptions = {
@@ -62,6 +67,119 @@ describe('Надёжность редактора: безопасные смещ
     const issues = await runLocalSpellcheck(textWithMention, BASE_OPTS);
     expect(issues.some((i) => i.id.startsWith('msc-local-p-dblsp-'))).toBe(false);
     expect(issues.some((i) => i.originalFragment.includes('\uFFFC'))).toBe(false);
+  });
+
+  it('anchorIssuesToText отбрасывает галлюцинации ИИ про U+FFFC и @упоминание (регрессия YouGile)', () => {
+    const fieldText = '\uFFFC, привет! У гостя была доставка сторонним курьером.';
+    const llmHallucinations = [
+      {
+        id: 'ai-1',
+        category: 'spelling' as const,
+        originalFragment: '\uFFFC, привет!',
+        contextSnippet: '\uFFFC, привет! У гостя',
+        replacements: ['Привет!'],
+        explanation: 'Перед приветствием стоят лишние служебные символы.',
+      },
+      {
+        id: 'ai-2',
+        category: 'punctuation' as const,
+        originalFragment: '@упоминание, привет!',
+        contextSnippet: '@упоминание, привет!',
+        replacements: ['Привет!'],
+        explanation: 'Лишний маркер.',
+      },
+    ];
+    expect(anchorIssuesToText(llmHallucinations, fieldText)).toEqual([]);
+  });
+
+  it('walkContentEditableSegments и createContentEditableRange игнорируют zero-width (\\u200B), не сдвигают границы узлов и не захватывают чип U+FFFC (регрессия Pachca и YouGile)', () => {
+    // Minimal Node/Range harness for ProseMirror/TipTap DOM shape without external jsdom
+    (globalThis as unknown as { Node: { TEXT_NODE: number; ELEMENT_NODE: number } }).Node = {
+      TEXT_NODE: 3,
+      ELEMENT_NODE: 1,
+    };
+
+    const makeTextNode = (nodeValue: string) => ({
+      nodeType: 3,
+      nodeValue,
+      childNodes: [],
+    });
+
+    const t1 = makeTextNode('чего писа\u200Bла ');
+    const chip = {
+      nodeType: 1,
+      tagName: 'SPAN',
+      childNodes: [makeTextNode('@Эллиночка')],
+      getAttribute: (name: string) => (name === 'contenteditable' ? 'false' : null),
+    };
+    const t2 = makeTextNode(' такого');
+
+    const root = {
+      nodeType: 1,
+      tagName: 'DIV',
+      childNodes: [t1, chip, t2],
+      getAttribute: () => null,
+      ownerDocument: {
+        createRange: () => {
+          let sNode: unknown = null;
+          let sOff = 0;
+          let eNode: unknown = null;
+          let eOff = 0;
+          return {
+            setStart(n: unknown, o: number) {
+              sNode = n;
+              sOff = o;
+            },
+            setEnd(n: unknown, o: number) {
+              eNode = n;
+              eOff = o;
+            },
+            get startContainer() {
+              return sNode;
+            },
+            get startOffset() {
+              return sOff;
+            },
+            get endContainer() {
+              return eNode;
+            },
+            get endOffset() {
+              return eOff;
+            },
+            toString() {
+              if (sNode === eNode && sNode && typeof (sNode as { nodeValue?: string }).nodeValue === 'string') {
+                return (sNode as { nodeValue: string }).nodeValue.slice(sOff, eOff);
+              }
+              return '';
+            },
+          };
+        },
+      },
+    } as unknown as HTMLElement;
+
+    const { fullText } = walkContentEditableSegments(root);
+    // Zero-width space stripped cleanly so "писала" is contiguous; chip represented as U+FFFC
+    expect(fullText).toBe('чего писала \uFFFC такого');
+
+    // Word "писала" spans across the hidden \u200B inside t1 -> Range covers exact DOM indices [5..12]
+    const wordStart = fullText.indexOf('писала');
+    const wordRange = createContentEditableRange(root, wordStart, wordStart + 'писала'.length);
+    expect(wordRange).not.toBeNull();
+    expect(wordRange!.startContainer).toBe(t1);
+    expect(wordRange!.startOffset).toBe(5);
+    expect(wordRange!.endOffset).toBe(12);
+    expect(wordRange!.toString().replace(/\u200B/g, '')).toBe('писала');
+
+    // Word "такого" starts right after the chip boundary -> MUST anchor on t2 (never trailing end of t1!)
+    const afterStart = fullText.indexOf('такого');
+    const afterRange = createContentEditableRange(root, afterStart, afterStart + 'такого'.length);
+    expect(afterRange).not.toBeNull();
+    expect(afterRange!.startContainer).toBe(t2);
+    expect(afterRange!.toString()).toBe('такого');
+
+    // Any range overlapping the U+FFFC chip MUST return null so chips are never underlined or deleted
+    const chipIdx = fullText.indexOf('\uFFFC');
+    expect(createContentEditableRange(root, chipIdx, chipIdx + 2)).toBeNull();
   });
 
   it('гранулярная обратная отмена (reverse-ops Undo) точно восстанавливает исходный текст после серии правок разной длины', () => {

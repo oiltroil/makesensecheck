@@ -24,7 +24,8 @@ export const MSC_EVENTS = {
 
 export const DEFAULT_SETTINGS: MscSettings = {
   enabled: true,
-  mode: 'auto',
+  mode: 'manual',
+  cloudConsentGranted: false,
   debounceMs: 1200,
   minWordsForDeepCheck: 3,
   theme: 'auto',
@@ -41,15 +42,16 @@ export const DEFAULT_SETTINGS: MscSettings = {
   enableYoification: false,
   enableLocalPunctuation: true,
   enableAutoDash: true,
-  enableGlavredFilter: true,
-  enableHumanizerFilter: true,
-  enableLongSentenceHint: true,
+  enableGlavredFilter: false,
+  enableHumanizerFilter: false,
+  enableLongSentenceHint: false,
   enableLayoutFix: true,
-  enableFillerWords: true,
-  enableEuphonyCheck: true,
-  enableConsistencyCheck: true,
+  enableFillerWords: false,
+  enableEuphonyCheck: false,
+  enableConsistencyCheck: false,
+  enableSelectionToolbar: false,
   teamStopWords: [],
-  tautologyMode: 'soft',
+  tautologyMode: 'off',
   customStyleGuide: '',
   providers: {
     pollinations: {

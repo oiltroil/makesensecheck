@@ -211,19 +211,29 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'менеджмент',
       'брендинг',
       'ретеншн',
+      'раф',
     ];
     for (const w of modeledNounsMasc) {
       checker.add(w, 'блокнот');
     }
 
+    const modeledAdjectives = [
+      'релизный',
+      'кастомный',
+      'дефолтный',
+      'акционный',
+      'бонусный',
+      'скидочный',
+      'тестовый',
+      'офлайновый',
+      'онлайновый',
+    ];
+    for (const w of modeledAdjectives) {
+      checker.add(w, 'новый');
+    }
+
     const modeledNounsFem = [
       'фича',
-      'валидация',
-      'синхронизация',
-      'авторизация',
-      'аутентификация',
-      'ёфикация',
-      'тавтология',
       'техподдержка',
       'поддержка',
       'рассылка',
@@ -237,19 +247,11 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'фотка',
       'картинка',
       'сторис',
-      'геолокация',
-      'регистрация',
-      'интеграция',
-      'презентация',
-      'коммуникация',
-      'модерация',
       'аналитика',
       'метрика',
-      'конверсия',
       'сальмонелла',
       'удалёнка',
       'удаленка',
-      'релокация',
     ];
     for (const w of modeledNounsFem) {
       checker.add(w, 'карта');
@@ -258,6 +260,28 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
     const modeledNounsFemIa = [
       'листерия',
       'эмпатия',
+      'кастомизация',
+      'валидация',
+      'синхронизация',
+      'авторизация',
+      'аутентификация',
+      'верификация',
+      'персонализация',
+      'компенсация',
+      'детализация',
+      'оптимизация',
+      'автоматизация',
+      'локализация',
+      'ёфикация',
+      'тавтология',
+      'геолокация',
+      'регистрация',
+      'интеграция',
+      'презентация',
+      'коммуникация',
+      'модерация',
+      'конверсия',
+      'релокация',
     ];
     for (const w of modeledNounsFemIa) {
       checker.add(w, 'история');
@@ -268,9 +292,12 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'офлайн',
       'оффлайн',
       'локально',
+      'эспрессо',
+      'американо',
+      'маккиато',
+      'фраппе',
       'капучино',
       'латте',
-      'раф',
       'матча',
       'смузи',
       'брауни',
@@ -319,30 +346,53 @@ export async function getRussianSpellchecker(): Promise<NSpellInstance> {
       'сообщений',
       'ок',
       'окей',
+      'норм',
       'плиз',
       'сорри',
       'спс',
       'пж',
+      'прив',
+      'угу',
+      'ага',
+      'сдэк',
+      'дринкит',
+      'пачка',
+      'юджайл',
+      'юзедеск',
     ];
     for (const w of modeledInvariants) {
       checker.add(w);
     }
 
     const modeledVerbs = [
+      ['начислить', 'отчислить'],
       ['начислиться', 'случиться'],
+      ['зачислить', 'отчислить'],
+      ['перечислить', 'отчислить'],
+      ['засчитать', 'прочитать'],
       ['засчитаться', 'остаться'],
+      ['отписать', 'написать'],
       ['отписаться', 'подписаться'],
       ['созвониться', 'позвонить'],
       ['залогиниться', 'случиться'],
       ['разлогиниться', 'случиться'],
       ['зафикситься', 'случиться'],
       ['апдейтиться', 'случиться'],
+      ['кастомизировать', 'организовать'],
+      ['продублировать', 'организовать'],
+      ['синхронизировать', 'организовать'],
+      ['валидировать', 'организовать'],
+      ['подгрузить', 'погрузить'],
+      ['догрузить', 'погрузить'],
+      ['отгрузить', 'погрузить'],
       ['скроллить', 'строить'],
       ['кликнуть', 'крикнуть'],
       ['лайкнуть', 'крикнуть'],
       ['пофиксить', 'строить'],
       ['задеплоить', 'строить'],
       ['закоммитить', 'строить'],
+      ['заскринить', 'строить'],
+      ['зарегать', 'прочитать'],
       ['гуглить', 'строить'],
       ['загуглить', 'строить'],
     ] as const;
@@ -654,15 +704,33 @@ export async function runLocalSpellcheck(
         }
       }
 
-      // Skip capitalized brand / company names directly inside quotes: «Весталаб», "ВкусВилл"
+      // Skip capitalized proper nouns:
+      // 1) inside quotes («Весталаб», "ВкусВилл")
+      // 2) mid-sentence names/cities/brands (e.g. "Эллиночка", "Астана", "Дринкит")
+      // 3) clear Russian diminutive/patronymic/surname forms even at sentence start ("Эллиночка, привет!")
       const isCapitalized = word[0] !== word[0].toLowerCase() && word[0] === word[0].toUpperCase();
-      if (isCapitalized) {
+      if (isCapitalized && /^[А-ЯЁ][а-яё-]+$/.test(word)) {
         const beforeCh = text[start - 1] ?? '';
         const afterCh = text[end] ?? '';
         if (
           (beforeCh === '«' && afterCh === '»') ||
           (beforeCh === '"' && afterCh === '"') ||
           (beforeCh === '„' && afterCh === '“')
+        ) {
+          continue;
+        }
+        const beforeTrimmed = text.slice(0, start).replace(/[ \t]+$/, '');
+        const prevSignificant = beforeTrimmed[beforeTrimmed.length - 1] ?? '';
+        const isSentenceStart =
+          beforeTrimmed.length === 0 ||
+          /[.!?\n\r…—–]/.test(prevSignificant);
+        if (!isSentenceStart) {
+          continue;
+        }
+        if (
+          /^[А-ЯЁ][а-яё]{3,}(?:очк[аиеу]|ечк[аиеу]|еньк[аиеу]|ович|евич|овна|евна|енко|чук)$/.test(
+            word
+          )
         ) {
           continue;
         }
