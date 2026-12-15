@@ -386,18 +386,20 @@ export const PopupApp: React.FC = () => {
 
   const statusLabel = !settings.enabled
     ? 'Пауза'
-    : isLocalProvider
-      ? `${activeProviderMeta.shortName} (локально)`
-      : !settings.cloudConsentGranted
-        ? 'Только офлайн'
-        : providerConfigured
-          ? activeProviderMeta.shortName
-          : `${activeProviderMeta.shortName}: нужен ключ`;
+    : settings.offlineOnly
+      ? 'Только офлайн'
+      : isLocalProvider
+        ? `${activeProviderMeta.shortName} (локально)`
+        : !settings.cloudConsentGranted
+          ? 'Только офлайн'
+          : providerConfigured
+            ? activeProviderMeta.shortName
+            : `${activeProviderMeta.shortName}: нужен ключ`;
 
   return (
-    <div className="flex min-h-[440px] flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-[280px] flex-col bg-[#F4F3EE] text-[#121715] dark:bg-[#0C1110] dark:text-[#EDF2F0]">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+      <header className="flex items-center justify-between border-b border-[#D6D9D3] bg-white px-4 py-3 dark:border-[#24322E] dark:bg-[#141C1A]">
         <div className="flex items-center gap-2.5">
           <BrandLogo
             size={32}
@@ -952,9 +954,9 @@ export const PopupApp: React.FC = () => {
         </section>
       </main>
 
-      <footer className="flex items-center justify-between border-t border-slate-200/80 bg-white px-4 py-2 text-[11px] text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-        <span title="Alt+Shift+R: глубокая проверка, Alt+Shift+L: раскладка">
-          Alt+Shift+R · Alt+Shift+L
+      <footer className="flex items-center justify-between border-t border-[#D6D9D3] bg-white px-4 py-2 text-[11px] text-[#404F4A] dark:border-[#24322E] dark:bg-[#141C1A] dark:text-[#B3C2BC]">
+        <span title="Ctrl+Shift+E: глубокая проверка, Alt+L: раскладка, Ctrl+Shift+Y: выделенный текст">
+          Ctrl+Shift+E · Alt+L
         </span>
         <button
           type="button"

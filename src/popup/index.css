@@ -7,7 +7,14 @@
     width: 390px;
     min-height: 280px;
     margin: 0;
+    background-color: #f4f3ee;
+    color: #121715;
     font-family: "Golos Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  html.dark body {
+    background-color: #0c1110;
+    color: #edf2f0;
   }
 
   a[href],

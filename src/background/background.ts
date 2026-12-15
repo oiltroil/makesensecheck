@@ -999,7 +999,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
   return true; // Keep message channel open for async response
 });
 
-// Hotkey command Alt+Shift+R -> trigger deep check on active tab
+// Hotkey command Ctrl+Shift+E -> trigger deep check on active tab
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== 'msc-deep-check') return;
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });

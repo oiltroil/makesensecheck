@@ -1163,11 +1163,12 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // Alt+Shift+C: check selected text on any read-only page
+      // Ctrl+Shift+Y (Cmd+Shift+Y on macOS): check selected text on any read-only page
       if (
-        e.altKey &&
+        (e.ctrlKey || e.metaKey) &&
         e.shiftKey &&
-        (e.code === 'KeyC' || e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'с')
+        !e.altKey &&
+        (e.code === 'KeyY' || e.key.toLowerCase() === 'y' || e.key.toLowerCase() === 'н')
       ) {
         const selected = window.getSelection()?.toString().trim() ?? '';
         if (selected.length >= 2) {
@@ -1177,9 +1178,12 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         return;
       }
 
+      // Alt+L (no Shift -> zero conflict with Windows Alt+Shift layout switch): fix keyboard layout
       if (
         e.altKey &&
-        e.shiftKey &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
         (e.code === 'KeyL' || e.key.toLowerCase() === 'l' || e.key.toLowerCase() === 'д')
       ) {
         if (handleQuickLayoutFix()) {
@@ -1188,10 +1192,12 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         return;
       }
 
+      // Ctrl+Shift+E (Cmd+Shift+E on macOS): trigger deep AI check
       if (
-        e.altKey &&
+        (e.ctrlKey || e.metaKey) &&
         e.shiftKey &&
-        (e.code === 'KeyR' || e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к')
+        !e.altKey &&
+        (e.code === 'KeyE' || e.key.toLowerCase() === 'e' || e.key.toLowerCase() === 'у')
       ) {
         const el = activeFieldRef.current;
         if (el) {
@@ -1400,7 +1406,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     };
   }, [activeField, detachActiveField, scheduleGeometryRefresh]);
 
-  // Listen for bootstrap custom event (when lazy-mounted via Alt+Shift+C or context menu)
+  // Listen for bootstrap custom event (when lazy-mounted via Ctrl+Shift+Y or context menu)
   useEffect(() => {
     const onBootstrapContext = (e: Event) => {
       const detail = (e as CustomEvent<{ text?: string }>).detail;

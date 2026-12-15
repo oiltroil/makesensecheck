@@ -59,8 +59,8 @@
   "commands": {
     "msc-deep-check": {
       "suggested_key": {
-        "default": "Alt+Shift+R",
-        "mac": "Alt+Shift+R"
+        "default": "Ctrl+Shift+E",
+        "mac": "Command+Shift+E"
       },
       "description": "Запустить глубокую проверку MakeSenseCheck"
     }

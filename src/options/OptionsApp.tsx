@@ -299,9 +299,9 @@ export const OptionsApp: React.FC = () => {
 
   if (!loaded) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300">
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F3EE] text-[#404F4A] dark:bg-[#0C1110] dark:text-[#B3C2BC]">
         <div className="flex items-center gap-2 text-sm">
-          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-teal-700 dark:text-teal-400" />
+          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-[#0F766E] dark:text-[#2DD4BF]" />
           <span>Загрузка настроек...</span>
         </div>
       </div>
@@ -309,8 +309,8 @@ export const OptionsApp: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="min-h-screen bg-[#F4F3EE] text-[#121715] dark:bg-[#0C1110] dark:text-[#EDF2F0]">
+      <header className="sticky top-0 z-20 border-b border-[#D6D9D3] bg-white dark:border-[#24322E] dark:bg-[#141C1A]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-3">
             <BrandLogo size={36} />

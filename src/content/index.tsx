@@ -68,12 +68,13 @@ function onBootstrapFocus(e: FocusEvent): void {
   }
 }
 
-// Alt+Shift+C: check selected text on any read-only page without opening right-click menu
+// Ctrl+Shift+Y: check selected text on any read-only page without opening right-click menu
 function onBootstrapKeyDown(e: KeyboardEvent): void {
   if (
-    e.altKey &&
+    (e.ctrlKey || e.metaKey) &&
     e.shiftKey &&
-    (e.code === 'KeyC' || e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'с')
+    !e.altKey &&
+    (e.code === 'KeyY' || e.key.toLowerCase() === 'y' || e.key.toLowerCase() === 'н')
   ) {
     const selected = window.getSelection()?.toString().trim() ?? '';
     if (selected.length >= 2) {

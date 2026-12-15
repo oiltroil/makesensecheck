@@ -71,7 +71,7 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
               }
               className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
-              <option value="manual">Вручную (Alt+Shift+R или клик по бейджу)</option>
+              <option value="manual">Вручную (Ctrl+Shift+E или клик по бейджу)</option>
               <option value="auto">Автоматически после паузы в наборе</option>
             </select>
           </div>

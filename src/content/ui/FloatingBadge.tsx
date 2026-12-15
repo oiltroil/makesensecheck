@@ -144,7 +144,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
       : lastError
         ? lastError
         : mode === 'manual' && !hasDeepCheckedCurrent
-          ? 'Нажмите для глубокой проверки (Alt+Shift+R)'
+          ? 'Нажмите для глубокой проверки (Ctrl+Shift+E)'
           : issueCount > 0
             ? `Найдено замечаний: ${issueCount}. Нажмите, чтобы открыть список и «Исправить всё»`
             : 'Ошибок нет. Нажмите, чтобы перепроверить';
@@ -347,7 +347,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
       {mode === 'manual' && !isBusy && (hasDeepCheckedCurrent || issueCount > 0) && (
         <button
           type="button"
-          title="Запустить глубокую проверку (Alt+Shift+R)"
+          title="Запустить глубокую проверку (Ctrl+Shift+E)"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             e.preventDefault();

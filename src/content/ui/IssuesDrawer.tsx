@@ -170,7 +170,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             onClick={onRecheck}
             disabled={isCheckingDeep}
             aria-label="Перепроверить нейросетью"
-            title="Перепроверить нейросетью (Alt+Shift+R)"
+            title="Перепроверить нейросетью (Ctrl+Shift+E)"
             className="cursor-pointer rounded-[8px] p-[6px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-blue-400"
           >
             <RotateCw
@@ -410,7 +410,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
       {/* Footer hint */}
       <div className="flex items-center justify-between border-t border-slate-200/70 px-[14px] py-[7px] text-[12px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
         <span>Alt+←/→ навигация · Alt+↵ принять</span>
-        <span>Alt+Shift+R проверить</span>
+        <span>Ctrl+Shift+E проверить</span>
       </div>
     </div>
   );
