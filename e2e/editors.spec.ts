@@ -87,9 +87,12 @@ test.afterAll(async () => {
 });
 
 test.describe('MakeSenseCheck Chromium E2E: редакторы и UI расширения', () => {
-  test('textarea: находит опечатку, применяет «Исправить всё» и откатывает через «Отменить»', async () => {
+  test('textarea: лениво подгружает content-ui.js по фокусу, находит опечатку, применяет «Исправить всё» и откатывает через «Отменить»', async () => {
     const page = await context.newPage();
     await page.goto(baseUrl);
+
+    // Before focusing any editable field, Shadow DOM UI must NOT be mounted (zero React overhead)
+    await expect(page.locator('#msc-shadow-host')).toHaveCount(0);
 
     const ta = page.locator('#ta');
     await ta.click();

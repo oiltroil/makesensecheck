@@ -78,7 +78,10 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(manifest.host_permissions).not.toContain('<all_urls>');
     expect(manifest.host_permissions).not.toContain('https://*/*');
     expect(manifest.host_permissions).not.toContain('http://*/*');
-    expect(manifest.web_accessible_resources).toBeUndefined();
+    // Only the lazily imported content UI module may be exposed; never dictionaries or extension pages
+    expect(manifest.web_accessible_resources).toEqual([
+      { resources: ['content-ui.js'], matches: ['<all_urls>'] },
+    ]);
   });
 
   it('разрешает служебные команды со страницы настроек options.html (вкладка с sender.tab) и popup.html, но блокирует сайты', () => {

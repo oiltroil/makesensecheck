@@ -1,0 +1,43 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(__dirname, '..');
+const manifest = JSON.parse(readFileSync(resolve(ROOT, 'public/manifest.json'), 'utf8'));
+const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'));
+
+describe('public/manifest.json: безопасность, хоткеи и двухэтапная загрузка', () => {
+  it('версия в manifest.json совпадает с package.json', () => {
+    expect(manifest.manifest_version).toBe(3);
+    expect(manifest.version).toBe(pkg.version);
+  });
+
+  it('инжектит только тонкий content-loader.js и открывает только content-ui.js в web_accessible_resources', () => {
+    expect(manifest.content_scripts).toHaveLength(1);
+    expect(manifest.content_scripts[0].js).toEqual(['content-loader.js']);
+    expect(manifest.web_accessible_resources).toEqual([
+      {
+        resources: ['content-ui.js'],
+        matches: ['<all_urls>'],
+      },
+    ]);
+
+    const loaderDist = resolve(ROOT, 'dist/content-loader.js');
+    if (existsSync(loaderDist)) {
+      expect(statSync(loaderDist).size).toBeLessThan(10_000);
+    }
+  });
+
+  it('горячие клавиши не конфликтуют с переключением раскладки Alt+Shift на Windows', () => {
+    const deepCmd = manifest.commands?.['msc-deep-check']?.suggested_key;
+    expect(deepCmd?.default).toBeTruthy();
+    expect(deepCmd.default).not.toMatch(/Alt\+Shift/i);
+    expect(deepCmd.mac).not.toMatch(/Alt\+Shift/i);
+  });
+
+  it('Side Panel открывает popup.html?panel=1 и нет лишних неиспользуемых host_permissions', () => {
+    expect(manifest.side_panel?.default_path).toBe('popup.html?panel=1');
+    const hosts: string[] = manifest.host_permissions ?? [];
+    expect(hosts.some((h) => h.includes('yandex.net'))).toBe(false);
+  });
+});
