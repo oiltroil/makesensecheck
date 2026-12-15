@@ -21,3 +21,5 @@ desktop.ini
 tmp/
 *.tmp
 promo/
+test-results/
+playwright-report/

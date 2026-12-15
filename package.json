@@ -10,6 +10,7 @@
     "generate:icons": "node scripts/generate-icons.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "build:main": "vite build",
     "build:content": "vite build --config vite.content.config.ts",
     "build": "npm run generate:icons && npm run typecheck && npm run build:main && npm run build:content",
@@ -25,6 +26,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/chrome": "^0.0.287",
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.18",
