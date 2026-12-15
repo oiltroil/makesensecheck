@@ -318,6 +318,14 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'эмотикон',
     'стор',
     'стартер',
+    'багет',
+    'конфиг',
+    'бенчмарк',
+    'фрейм',
+    'медиаплан',
+    'автотест',
+    'продакшен',
+    'юнит',
   ];
   for (const w of modeledNounsMasc) {
     dict.add(w, 'блокнот');
@@ -326,6 +334,7 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
   dict.add('отзовик', 'грузовик');
   dict.add('супергерой', 'герой');
   dict.add('милаш', 'шалаш');
+  dict.add('зависание', 'задание');
 
   const modeledAdjectives = [
     'релизный',
@@ -339,6 +348,8 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'онлайновый',
     'вайбовый',
     'суперлояльный',
+    'свежевыжатый',
+    'свежемолотый',
   ];
   for (const w of modeledAdjectives) {
     dict.add(w, 'новый');
@@ -474,6 +485,12 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     'угу',
     'ага',
     'вау',
+    'демо',
+    'ревью',
+    'мержа',
+    'мержу',
+    'мержем',
+    'мерже',
     'тг',
     'мск',
     'комбо',
@@ -533,6 +550,8 @@ export function applyModernRussianVocabulary(dict: DictionaryLike): void {
     ['тегать', 'прочитать'],
     ['законнектить', 'строить'],
     ['зеркалить', 'строить'],
+    ['кэшировать', 'организовать'],
+    ['кешировать', 'организовать'],
   ] as const;
   for (const [verb, model] of modeledVerbs) {
     dict.add(verb, model);

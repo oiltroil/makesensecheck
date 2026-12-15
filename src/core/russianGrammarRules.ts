@@ -1,11 +1,14 @@
 import type { IssueCategory, TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
+import rawPhraseRules from './data/russianPhraseRules.json';
 
-interface GrammarPhraseRule {
+export interface GrammarPhraseRule {
   pattern: string;
   replacements: string[];
   category: IssueCategory;
   explanation: string;
+  valid?: string;
+  invalid?: string;
 }
 
 function escapeRegex(s: string): string {
@@ -28,110 +31,8 @@ function ctx(text: string, start: number, end: number): string {
   return text.slice(Math.max(0, start - 20), Math.min(text.length, end + 20)).trim();
 }
 
-/**
- * Unambiguous Russian confusables, prepositions, government norms, and frequent spelling traps
- * that Hunspell/nspell misses (because individual words exist in the dictionary or are split).
- * Runs 100% offline in < 1 ms (0 API tokens).
- */
-const CONFUSABLE_PHRASE_RULES: GrammarPhraseRule[] = [
-  // Частые ошибки в предлогах и союзах
-  { pattern: 'по приезду', replacements: ['по приезде'], category: 'punctuation', explanation: 'После предлога «по» в значении «после чего-либо» нужен предложный падеж: «по приезде».' },
-  { pattern: 'по прилёту', replacements: ['по прилёте'], category: 'punctuation', explanation: 'После предлога «по» в значении «после» нужен предложный падеж: «по прилёте».' },
-  { pattern: 'по прилету', replacements: ['по прилёте', 'по прилете'], category: 'punctuation', explanation: 'После предлога «по» в значении «после» нужен предложный падеж: «по прилёте».' },
-  { pattern: 'по окончанию', replacements: ['по окончании'], category: 'punctuation', explanation: 'После предлога «по» в значении «после» пишется «по окончании».' },
-  { pattern: 'по завершению', replacements: ['по завершении'], category: 'punctuation', explanation: 'После предлога «по» в значении «после» пишется «по завершении».' },
-  { pattern: 'по истечению', replacements: ['по истечении'], category: 'punctuation', explanation: 'Правильная норма: «по истечении» (предложный падеж).' },
-  { pattern: 'по возвращению', replacements: ['по возвращении'], category: 'punctuation', explanation: 'Правильная норма: «по возвращении» (предложный падеж).' },
-  { pattern: 'на протяжение', replacements: ['на протяжении'], category: 'punctuation', explanation: 'Предлог пишется с окончанием «-ии»: «на протяжении».' },
-  { pattern: 'в тоже время', replacements: ['в то же время'], category: 'spelling', explanation: 'В устойчивом сочетании «в то же время» частица «же» пишется раздельно.' },
-  { pattern: 'по тому что', replacements: ['потому что'], category: 'spelling', explanation: 'Причинный союз пишется как «потому что».' },
-  { pattern: 'по скольку', replacements: ['поскольку'], category: 'spelling', explanation: 'Союз «поскольку» пишется слитно.' },
-  { pattern: 'во что бы то не стало', replacements: ['во что бы то ни стало'], category: 'spelling', explanation: 'В устойчивом выражении пишется частица «ни»: «во что бы то ни стало».' },
-  { pattern: 'что бы то не стало', replacements: ['что бы то ни стало'], category: 'spelling', explanation: 'В устойчивом выражении пишется частица «ни»: «что бы то ни стало».' },
-
-  // Слитное / раздельное / разговорные ошибки
-  { pattern: 'вообщем', replacements: ['в общем'], category: 'spelling', explanation: 'Слова «вообщем» не существует: пишите «в общем» или «вообще».' },
-  { pattern: 'вобщем', replacements: ['в общем'], category: 'spelling', explanation: 'Правильное написание: «в общем» (раздельно).' },
-  { pattern: 'во общем', replacements: ['в общем'], category: 'spelling', explanation: 'Правильное написание: «в общем».' },
-  { pattern: 'в крации', replacements: ['вкратце'], category: 'spelling', explanation: 'Наречие пишется слитно и с буквой «т»: «вкратце».' },
-  { pattern: 'вкрации', replacements: ['вкратце'], category: 'spelling', explanation: 'Правильное написание: «вкратце».' },
-  { pattern: 'в кратце', replacements: ['вкратце'], category: 'spelling', explanation: 'Наречие «вкратце» пишется слитно.' },
-  { pattern: 'врятли', replacements: ['вряд ли'], category: 'spelling', explanation: 'Частица «ли» пишется раздельно, в корне «д»: «вряд ли».' },
-  { pattern: 'врят ли', replacements: ['вряд ли'], category: 'spelling', explanation: 'В корне пишется «д»: «вряд ли».' },
-  { pattern: 'врядли', replacements: ['вряд ли'], category: 'spelling', explanation: 'Частица «ли» пишется раздельно: «вряд ли».' },
-  { pattern: 'как-будто', replacements: ['как будто'], category: 'spelling', explanation: 'Союз «как будто» пишется раздельно, без дефиса.' },
-  { pattern: 'какбудто', replacements: ['как будто'], category: 'spelling', explanation: 'Союз «как будто» пишется раздельно.' },
-  { pattern: 'что-ли', replacements: ['что ли'], category: 'spelling', explanation: 'Частица «ли» пишется раздельно, без дефиса: «что ли».' },
-  { pattern: 'незачто', replacements: ['не за что'], category: 'spelling', explanation: 'Выражение «не за что» пишется в три слова.' },
-  { pattern: 'не зачто', replacements: ['не за что'], category: 'spelling', explanation: 'Выражение «не за что» пишется в три слова.' },
-  { pattern: 'всеравно', replacements: ['всё равно', 'все равно'], category: 'spelling', explanation: 'Выражение «всё равно» пишется раздельно.' },
-  { pattern: 'всёравно', replacements: ['всё равно'], category: 'spelling', explanation: 'Выражение «всё равно» пишется раздельно.' },
-  { pattern: 'за место', replacements: ['вместо'], category: 'style', explanation: 'Разговорное «за место» лучше заменить на литературное «вместо».' },
-  { pattern: 'заместо', replacements: ['вместо'], category: 'style', explanation: 'Разговорное «заместо» лучше заменить на литературное «вместо».' },
-  { pattern: 'черезчур', replacements: ['чересчур'], category: 'spelling', explanation: 'Перед глухой «ч» пишется «с»: «чересчур».' },
-  { pattern: 'через чур', replacements: ['чересчур'], category: 'spelling', explanation: 'Наречие «чересчур» пишется слитно и с буквой «с».' },
-  { pattern: 'черес чур', replacements: ['чересчур'], category: 'spelling', explanation: 'Наречие «чересчур» пишется слитно.' },
-  { pattern: 'придти', replacements: ['прийти'], category: 'spelling', explanation: 'Современная норма написания глагола: «прийти».' },
-  { pattern: 'координально', replacements: ['кардинально'], category: 'spelling', explanation: 'В значении «коренным образом» пишется «кардинально».' },
-  { pattern: 'извените', replacements: ['извините'], category: 'spelling', explanation: 'Проверочное слово «вина», поэтому пишется «извините».' },
-  { pattern: 'извени', replacements: ['извини'], category: 'spelling', explanation: 'Проверочное слово «вина», поэтому пишется «извини».' },
-  { pattern: 'симпотичный', replacements: ['симпатичный'], category: 'spelling', explanation: 'Проверочное слово «симпатия», пишется «симпатичный».' },
-  { pattern: 'симпотичная', replacements: ['симпатичная'], category: 'spelling', explanation: 'Проверочное слово «симпатия», пишется «симпатичная».' },
-  { pattern: 'симпотично', replacements: ['симпатично'], category: 'spelling', explanation: 'Проверочное слово «симпатия», пишется «симпатично».' },
-  { pattern: 'ихний', replacements: ['их'], category: 'style', explanation: 'Просторечие: в грамотной речи используется «их».' },
-  { pattern: 'ихняя', replacements: ['их'], category: 'style', explanation: 'Просторечие: в грамотной речи используется «их».' },
-  { pattern: 'ихнее', replacements: ['их'], category: 'style', explanation: 'Просторечие: в грамотной речи используется «их».' },
-  { pattern: 'ихние', replacements: ['их'], category: 'style', explanation: 'Просторечие: в грамотной речи используется «их».' },
-  { pattern: 'евонный', replacements: ['его'], category: 'style', explanation: 'Просторечие: замените на «его».' },
-  { pattern: 'ейный', replacements: ['её'], category: 'style', explanation: 'Просторечие: замените на «её».' },
-  { pattern: 'ложить', replacements: ['класть'], category: 'style', explanation: 'Глагол «ложить» без приставки не употребляется: используйте «класть».' },
-  { pattern: 'ложу', replacements: ['кладу'], category: 'style', explanation: 'Без приставки используется глагол «класть»: «кладу».' },
-  { pattern: 'ложит', replacements: ['кладёт'], category: 'style', explanation: 'Без приставки используется глагол «класть»: «кладёт».' },
-  { pattern: 'ложим', replacements: ['кладём'], category: 'style', explanation: 'Без приставки используется глагол «класть»: «кладём».' },
-  { pattern: 'ложат', replacements: ['кладут'], category: 'style', explanation: 'Без приставки используется глагол «класть»: «кладут».' },
-  { pattern: 'пол часа', replacements: ['полчаса'], category: 'spelling', explanation: 'Слова с «пол-» перед согласной (кроме «л») пишутся слитно: «полчаса».' },
-  { pattern: 'пол года', replacements: ['полгода'], category: 'spelling', explanation: 'Пишется слитно: «полгода».' },
-  { pattern: 'пол дня', replacements: ['полдня'], category: 'spelling', explanation: 'Пишется слитно: «полдня».' },
-  { pattern: 'пол месяца', replacements: ['полмесяца'], category: 'spelling', explanation: 'Пишется слитно: «полмесяца».' },
-  { pattern: 'пол литра', replacements: ['пол-литра'], category: 'spelling', explanation: 'Перед буквой «л» часть «пол-» пишется через дефис: «пол-литра».' },
-  { pattern: 'ни кто', replacements: ['никто'], category: 'spelling', explanation: 'Отрицательное местоимение без предлога пишется слитно: «никто».' },
-  { pattern: 'ни где', replacements: ['нигде'], category: 'spelling', explanation: 'Отрицательное наречие пишется слитно: «нигде».' },
-  { pattern: 'ни когда', replacements: ['никогда'], category: 'spelling', explanation: 'Отрицательное наречие пишется слитно: «никогда».' },
-  { pattern: 'ни куда', replacements: ['никуда'], category: 'spelling', explanation: 'Отрицательное наречие пишется слитно: «никуда».' },
-
-  // Управление и речевые нормы
-  { pattern: 'оплатить за', replacements: ['оплатить', 'заплатить за'], category: 'punctuation', explanation: 'Глагол «оплатить» управляет винительным падежом без предлога («оплатить заказ» или «заплатить за заказ»).' },
-  { pattern: 'уделять внимание на', replacements: ['уделять внимание', 'обращать внимание на'], category: 'punctuation', explanation: '«Уделять внимание чему-либо» (без предлога «на») или «обращать внимание на что-либо».' },
-  { pattern: 'играть значение', replacements: ['иметь значение', 'играть роль'], category: 'logic', explanation: 'Смешение устойчивых выражений: правильно «иметь значение» или «играть роль».' },
-  { pattern: 'иметь роль', replacements: ['играть роль', 'иметь значение'], category: 'logic', explanation: 'Смешение устойчивых выражений: правильно «играть роль» или «иметь значение».' },
-  { pattern: 'одержать поражение', replacements: ['потерпеть поражение'], category: 'logic', explanation: 'Одерживают победу, а поражение терпят: «потерпеть поражение».' },
-  { pattern: 'скучаю за тобой', replacements: ['скучаю по тебе'], category: 'punctuation', explanation: 'Литературная норма управления: «скучаю по тебе».' },
-  { pattern: 'скучаю за вами', replacements: ['скучаю по вам'], category: 'punctuation', explanation: 'Литературная норма управления: «скучаю по вам».' },
-  { pattern: 'согласно приказа', replacements: ['согласно приказу'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно приказу».' },
-  { pattern: 'согласно договора', replacements: ['согласно договору'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно договору».' },
-  { pattern: 'согласно закона', replacements: ['согласно закону'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно закону».' },
-  { pattern: 'согласно правил', replacements: ['согласно правилам'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно правилам».' },
-  { pattern: 'согласно регламента', replacements: ['согласно регламенту'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно регламенту».' },
-  { pattern: 'согласно условий', replacements: ['согласно условиям'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно условиям».' },
-  { pattern: 'согласно графика', replacements: ['согласно графику'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно графику».' },
-  { pattern: 'согласно плана', replacements: ['согласно плану'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно плану».' },
-  { pattern: 'согласно пункта', replacements: ['согласно пункту'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно пункту».' },
-  { pattern: 'согласно требований', replacements: ['согласно требованиям'], category: 'punctuation', explanation: 'Предлог «согласно» требует дательного падежа: «согласно требованиям».' },
-
-  // Двойные сравнительные степени
-  { pattern: 'более лучше', replacements: ['лучше'], category: 'logic', explanation: 'Двойная сравнительная степень: достаточно «лучше».' },
-  { pattern: 'более проще', replacements: ['проще', 'более просто'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите «проще» или «более просто».' },
-  { pattern: 'более быстрее', replacements: ['быстрее', 'более быстро'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите «быстрее».' },
-  { pattern: 'более легче', replacements: ['легче'], category: 'logic', explanation: 'Двойная сравнительная степень: достаточно «легче».' },
-  { pattern: 'более дешевле', replacements: ['дешевле'], category: 'logic', explanation: 'Двойная сравнительная степень: достаточно «дешевле».' },
-  { pattern: 'более дороже', replacements: ['дороже'], category: 'logic', explanation: 'Двойная сравнительная степень: достаточно «дороже».' },
-  { pattern: 'более точнее', replacements: ['точнее', 'более точно'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите «точнее» или «более точно».' },
-  { pattern: 'более качественнее', replacements: ['качественнее', 'более качественно'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите один вариант.' },
-  { pattern: 'более эффективнее', replacements: ['эффективнее', 'более эффективно'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите один вариант.' },
-  { pattern: 'более выгоднее', replacements: ['выгоднее', 'более выгодно'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите один вариант.' },
-  { pattern: 'более удобнее', replacements: ['удобнее', 'более удобно'], category: 'logic', explanation: 'Двойная сравнительная степень: выберите один вариант.' },
-  { pattern: 'самый оптимальный', replacements: ['оптимальный'], category: 'logic', explanation: '«Оптимальный» уже означает «наилучший из возможных», слово «самый» лишнее.' },
-];
+export const CONFUSABLE_PHRASE_RULES: GrammarPhraseRule[] =
+  rawPhraseRules as GrammarPhraseRule[];
 
 const COMPILED_CONFUSABLES = CONFUSABLE_PHRASE_RULES.map((rule, idx) => ({
   id: idx,
@@ -188,12 +89,22 @@ const ODET_CLOTHES_RE =
 const BLAGODARYA_NEG_RE =
   /(?<![А-Яа-яЁё])благодаря(\s+(?:ошибк|сбо[юя]|поломк|задержк|проблем|авари|кризис|вирус|пожар|штраф|убытк)[а-яё]*)/gi;
 
+// Conjugated government errors: "оплатил(и/им/ит) за ..." and "игра(ет/ют/л) [adj] значение"
+const OPLATIT_ZA_RE =
+  /(?<![А-Яа-яЁё])(оплат(?:ить|ил[аои]?|им|ит|ите|ишь|ят))\s+за(?=\s+[А-Яа-яЁё])/gi;
+
+const IGRAT_ZNACHENIE_RE =
+  /(?<![А-Яа-яЁё])(игра(?:ть|ю|ешь|ет|ем|ете|ют|л[аои]?))(\s+(?:[а-яё]+\s+)?значени[еяю])/gi;
+
 // High-precision offline Russian commas
 const VERB_CHTO_COMMA_RE =
   /(?<![А-Яа-яЁё])(сказал[аои]?|скажу|говорит|говорю|говорим|думаю|думает|думаем|думал[аои]?|знаю|знает|знаем|знал[аои]?|вижу|видит|видим|видел[аои]?|понимаю|понимает|понимаем|понял[аои]?|считаю|считает|считаем|надеюсь|надеется|надеемся|уверен[аы]?|написал[аои]?|сообщил[аои]?|уточнил[аои]?|проверил[аои]?|оказалось|выяснилось|получилось|жаль|хорошо|важно|рад[аы]?|обещал[аои]?|предупредил[аои]?|подтвердил[аои]?|заметил[аои]?|объяснил[аои]?)\s+(что)(?![А-Яа-яЁё-])/gi;
 
 const CONJ_COMMA_RE =
   /(?<![А-Яа-яЁё])([а-яё]{2,})\s+(но|однако|зато|потому\s+что|поскольку|чтобы|хотя|а\s+также)(?![А-Яа-яЁё-])/gi;
+
+const CONJ_A_COMMA_RE =
+  /(?<![А-Яа-яЁё])([а-яё]{3,})\s+(а)(?=\s+(?:потом|затем|после|теперь|сейчас|дальше|уже|ещ[ёе]|по\s|в\s|на\s|у\s|к\s|с\s|до\s|от\s|не\s|мы|вы|я|он|она|они|оно|вс[ёе]|кажд[а-яё]+|инструкц[а-яё]+|курьер[а-яё]*|менеджер[а-яё]*|клиент[а-яё]*)(?![А-Яа-яЁё]))/gi;
 
 const INTRO_START_RE =
   /(?:^|(?<=[.!?]\s+)|(?<=\n))(К\s+сожалению|К\s+счастью|Во-первых|Во-вторых|В-третьих|Кроме\s+того|Более\s+того|Между\s+прочим|По-моему|По-видимому|К\s+примеру|Кстати|Следовательно|Таким\s+образом|С\s+одной\s+стороны|С\s+другой\s+стороны)\s+([а-яё]{2,})/g;
@@ -471,6 +382,49 @@ export function runRussianGrammarCheck(
     );
   }
 
+  OPLATIT_ZA_RE.lastIndex = 0;
+  while ((m = OPLATIT_ZA_RE.exec(text)) !== null) {
+    const verb = m[1];
+    const zaplatit = matchInitialCase(verb, `запл${verb.slice(3)}`);
+    pushIssue(
+      `msc-local-gram-oplat-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [verb, `${zaplatit} за`],
+      'Глагол «оплатить» употребляется без предлога «за» («оплатить заказ» или «заплатить за заказ»).'
+    );
+  }
+
+  IGRAT_ZNACHENIE_RE.lastIndex = 0;
+  while ((m = IGRAT_ZNACHENIE_RE.exec(text)) !== null) {
+    const verb = m[1].toLowerCase();
+    const imetMap: Record<string, string> = {
+      играть: 'иметь',
+      играю: 'имею',
+      играешь: 'имеешь',
+      играет: 'имеет',
+      играем: 'имеем',
+      играете: 'имеете',
+      играют: 'имеют',
+      играл: 'имел',
+      играла: 'имела',
+      играло: 'имело',
+      играли: 'имели',
+    };
+    const imet = matchInitialCase(m[1], imetMap[verb] ?? 'иметь');
+    pushIssue(
+      `msc-local-gram-igrat-${m.index}`,
+      'logic',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${imet}${m[2]}`],
+      'Смешение выражений: правильно «иметь значение» или «играть роль».'
+    );
+  }
+
   // 3. Curated phrase confusables & norms
   for (const item of COMPILED_CONFUSABLES) {
     item.regex.lastIndex = 0;
@@ -528,6 +482,24 @@ export function runRussianGrammarCheck(
         m[0],
         [`${m[1]}, ${m[2]}`],
         `Перед союзом «${m[2]}» нужна запятая.`
+      );
+    }
+
+    CONJ_A_COMMA_RE.lastIndex = 0;
+    while ((m = CONJ_A_COMMA_RE.exec(text)) !== null) {
+      const prev = m[1].toLowerCase();
+      if (NO_COMMA_BEFORE_CONJ_PREV.has(prev)) continue;
+      // Skip "а именно" and "а также" handled by dedicated rules
+      const afterA = text.slice(m.index + m[0].length);
+      if (/^\s+(?:именно|также)(?![А-Яа-яЁё])/i.test(afterA)) continue;
+      pushIssue(
+        `msc-local-gram-cm-a-${m.index}`,
+        'punctuation',
+        m.index,
+        m.index + m[0].length,
+        m[0],
+        [`${m[1]}, ${m[2]}`],
+        'Перед противительным союзом «а» нужна запятая.'
       );
     }
 
