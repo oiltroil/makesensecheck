@@ -700,15 +700,47 @@ export function replaceTextRange(
     return afterText.slice(startOffset, startOffset + replacement.length) === replacement;
   };
 
-  el.focus();
+  const selectRangeAndNotify = (r: Range) => {
+    el.focus();
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    try {
+      doc.dispatchEvent(new Event('selectionchange'));
+    } catch {
+      // Ignore
+    }
+  };
+
+  const getDispatchTarget = (r: Range): Element =>
+    r.startContainer.nodeType === Node.ELEMENT_NODE
+      ? (r.startContainer as Element)
+      : (r.startContainer.parentElement ?? el);
+
+  const buildTargetRanges = (r: Range): StaticRange[] => {
+    try {
+      if (typeof StaticRange === 'function') {
+        return [
+          new StaticRange({
+            startContainer: r.startContainer,
+            startOffset: r.startOffset,
+            endContainer: r.endContainer,
+            endOffset: r.endOffset,
+          }),
+        ];
+      }
+    } catch {
+      // Ignore if StaticRange unavailable
+    }
+    return [];
+  };
+
   const sel = win.getSelection();
-  if (sel) {
-    sel.removeAllRanges();
-    sel.addRange(range);
-  }
+  selectRangeAndNotify(range);
 
   // Stage 1: Native execCommand('insertText') triggers browser-authentic beforeinput/input events
-  // and integrates cleanly with ProseMirror, Draft.js, TipTap, Gmail, Telegram Web, and Undo stack.
+  // and integrates cleanly with ProseMirror, Draft.js, TipTap, Gmail, Telegram Web, TinyMCE, and Undo stack.
   let replaced = false;
   try {
     doc.execCommand('insertText', false, replacement);
@@ -717,50 +749,57 @@ export function replaceTextRange(
     replaced = false;
   }
 
-  // Stage 2: For strict Lexical / Slate / Notion / Discord editors that ignore execCommand,
-  // dispatch a cancelable beforeinput with insertReplacementText and check whether the editor handled it.
+  // Stage 2: For strict CKEditor 5 (HelpDeskEddy), Lexical, Slate, Notion, and Quill editors that ignore execCommand,
+  // dispatch cancelable beforeinput with targetRanges (StaticRange) on the deepest range container.
   if (!replaced) {
-    const retryRange = createContentEditableRange(el, startOffset, endOffset);
-    if (!rangeMatchesTarget(retryRange)) {
-      return false;
-    }
-    if (retryRange && sel) {
-      sel.removeAllRanges();
-      sel.addRange(retryRange);
-    }
-    try {
-      const beforeInputEv = new InputEvent('beforeinput', {
-        bubbles: true,
-        cancelable: true,
-        inputType: 'insertReplacementText',
-        data: replacement,
-      });
-      el.dispatchEvent(beforeInputEv);
-      replaced = verifyApplied();
-    } catch {
-      replaced = false;
+    for (const inputType of ['insertText', 'insertReplacementText'] as const) {
+      const retryRange = createContentEditableRange(el, startOffset, endOffset);
+      if (!rangeMatchesTarget(retryRange)) {
+        return false;
+      }
+      selectRangeAndNotify(retryRange!);
+      const targetEl = getDispatchTarget(retryRange!);
+      try {
+        const dt = typeof DataTransfer === 'function' ? new DataTransfer() : undefined;
+        if (dt) {
+          dt.setData('text/plain', replacement);
+        }
+        const beforeInputEv = new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          inputType,
+          data: replacement,
+          dataTransfer: inputType === 'insertReplacementText' ? dt : undefined,
+          targetRanges: buildTargetRanges(retryRange!),
+        });
+        targetEl.dispatchEvent(beforeInputEv);
+        replaced = verifyApplied();
+        if (replaced) break;
+      } catch {
+        replaced = false;
+      }
     }
   }
 
-  // Stage 3: Synthetic plain-text ClipboardEvent('paste') — widely supported by Slate, Lexical, Discord, Notion.
+  // Stage 3: Synthetic plain-text ClipboardEvent('paste') — widely supported by CKEditor 5, Slate, Lexical, Discord, Notion.
   if (!replaced) {
     const retryRange = createContentEditableRange(el, startOffset, endOffset);
     if (!rangeMatchesTarget(retryRange)) {
       return false;
     }
-    if (retryRange && sel) {
-      sel.removeAllRanges();
-      sel.addRange(retryRange);
-    }
+    selectRangeAndNotify(retryRange!);
+    const targetEl = getDispatchTarget(retryRange!);
     try {
       const dt = new DataTransfer();
       dt.setData('text/plain', replacement);
       const pasteEv = new ClipboardEvent('paste', {
         bubbles: true,
         cancelable: true,
+        composed: true,
         clipboardData: dt,
       });
-      el.dispatchEvent(pasteEv);
+      targetEl.dispatchEvent(pasteEv);
       replaced = verifyApplied();
     } catch {
       replaced = false;

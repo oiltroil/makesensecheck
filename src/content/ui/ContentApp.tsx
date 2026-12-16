@@ -410,6 +410,33 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     setHasDeepCheckedCurrent(false);
   }, [clearAllPendingTimers, syncCanUndoForField]);
 
+  const isFieldOccludedByModal = useCallback((el: EditableElement, rect: DOMRect): boolean => {
+    if (rect.width < 10 || rect.height < 10 || el.getClientRects().length === 0) return true;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw) return true;
+    const visLeft = Math.max(0, rect.left);
+    const visRight = Math.min(vw - 1, rect.right);
+    const visTop = Math.max(0, rect.top);
+    const visBottom = Math.min(vh - 1, rect.bottom);
+    if (visRight <= visLeft || visBottom <= visTop) return true;
+
+    const points: Array<[number, number]> = [
+      [(visLeft + visRight) / 2, (visTop + visBottom) / 2],
+      [visLeft + Math.min(18, (visRight - visLeft) / 3), visTop + Math.min(12, (visBottom - visTop) / 3)],
+    ];
+    let occludedCount = 0;
+    for (const [x, y] of points) {
+      const topEl = document.elementFromPoint(x, y);
+      if (!topEl) continue;
+      if (topEl.id === 'msc-shadow-host') continue;
+      if (topEl !== el && !el.contains(topEl) && !topEl.contains(el)) {
+        occludedCount++;
+      }
+    }
+    return occludedCount === points.length;
+  }, []);
+
   const recomputeGeometry = useCallback(() => {
     const el = activeFieldRef.current;
     if (!el || !el.isConnected) {
@@ -420,6 +447,20 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
     }
 
     const nextFieldRect = computeBadgeAnchorRect(el);
+    if (isFieldOccludedByModal(el, nextFieldRect)) {
+      if (fieldRectRef.current !== null) {
+        fieldRectRef.current = null;
+        setFieldRect(null);
+      }
+      clearCssHighlights();
+      if (issueRectsRef.current.length > 0) {
+        issueRectsRef.current = [];
+        setIssueRects([]);
+      }
+      setActivePopover(null);
+      setIsDrawerOpen(false);
+      return;
+    }
     if (!domRectEqual(fieldRectRef.current, nextFieldRect)) {
       fieldRectRef.current = nextFieldRect;
       setFieldRect(nextFieldRect);
@@ -440,7 +481,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       issueRectsRef.current = nextIssueRects;
       setIssueRects(nextIssueRects);
     }
-  }, [detachActiveField]);
+  }, [detachActiveField, isFieldOccludedByModal]);
 
   const scheduleGeometryRefresh = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -756,12 +797,24 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       setActivePopover(null);
       setIssues(nextRemaining);
 
-      // Verify on next animation frame that reactive editors (UseDesk WYSIWYG, Slate, React) did not revert DOM
-      window.requestAnimationFrame(() => {
-        applyingIssueIdsRef.current.delete(issue.id);
-        if (activeFieldRef.current !== el || !el.isConnected) return;
+      // Verify on next animation frame that reactive editors (HelpDeskEddy CKEditor, UseDesk, Slate, React) did not revert DOM.
+      // If reverted on first tick (often because focus/selection wasn't settled yet), retry ONCE on the settled frame!
+      const finalizeReplacement = (allowRetry: boolean) => {
+        if (activeFieldRef.current !== el || !el.isConnected) {
+          applyingIssueIdsRef.current.delete(issue.id);
+          return;
+        }
         const afterText = getFieldText(el);
         if (afterText === currentText) {
+          if (allowRetry) {
+            markExtensionEdit(el);
+            const retryRange = resolveSafeRange(afterText, safeStart, safeEnd, issue.originalFragment);
+            if (retryRange && replaceTextRange(el, retryRange[0], retryRange[1], replacement)) {
+              window.requestAnimationFrame(() => finalizeReplacement(false));
+              return;
+            }
+          }
+          applyingIssueIdsRef.current.delete(issue.id);
           popUndoSnapshot(el);
           setIssues(prevIssuesSnapshot);
           showToast(
@@ -777,6 +830,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
           );
           return;
         }
+        applyingIssueIdsRef.current.delete(issue.id);
         recordAcceptedFixes(
           el,
           afterText,
@@ -796,7 +850,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
             runLocalCheck(el, true);
           }
         }, 150);
-      });
+      };
+
+      window.requestAnimationFrame(() => finalizeReplacement(true));
     },
     [
       handleUndo,
@@ -1315,6 +1371,15 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
       } else {
         setActivePopover(null);
         setIsDrawerOpen(false);
+        // Re-check modal/lightbox occlusion after clicks outside Shadow DOM (e.g., opening a photo preview)
+        if (activeFieldRef.current) {
+          scheduleGeometryRefresh();
+          window.setTimeout(() => {
+            if (activeFieldRef.current) {
+              scheduleGeometryRefresh();
+            }
+          }, 140);
+        }
       }
     };
 

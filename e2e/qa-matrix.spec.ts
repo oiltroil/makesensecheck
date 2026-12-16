@@ -384,4 +384,99 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
     expect(errors).toEqual([]);
     await page.close();
   });
+
+  test('компактное поле, тултип у левого края, модалка-лайтбокс и строгий CKEditor beforeinput(targetRanges)', async () => {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(baseUrl);
+
+    // 1. Narrow left-aligned compact textarea (52px tall, 210px wide) -> badge docks OUTSIDE below field
+    //    and hover tooltip flips to the RIGHT instead of clipping off the left viewport edge
+    await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed; left:16px; top:120px; width:210px;';
+      const ta = document.createElement('textarea');
+      ta.id = 'ta-compact-left';
+      ta.style.cssText = 'width:210px; height:52px; box-sizing:border-box;';
+      box.appendChild(ta);
+      document.body.appendChild(box);
+    });
+
+    const compactTa = page.locator('#ta-compact-left');
+    await compactTa.click();
+    await compactTa.fill('Проверили ошыбка тут.');
+
+    const badge = page.locator('#msc-shadow-host button[data-msc-badge="true"]');
+    await expect(badge).toContainText('1', { timeout: 10_000 });
+
+    const compactGeom = await page.evaluate(() => {
+      const taRect = document.getElementById('ta-compact-left')!.getBoundingClientRect();
+      const bRect = document
+        .getElementById('msc-shadow-host')!
+        .shadowRoot!.querySelector('button[data-msc-badge="true"]')!
+        .getBoundingClientRect();
+      return { taBottom: taRect.bottom, bTop: bRect.top };
+    });
+    expect(compactGeom.bTop).toBeGreaterThanOrEqual(compactGeom.taBottom);
+
+    // Hover badge -> tooltip must remain inside viewport (left >= 4)
+    await badge.hover();
+    await page.waitForTimeout(120);
+    const tooltipLeft = await page.evaluate(() => {
+      const host = document.getElementById('msc-shadow-host')!;
+      const tip = host.shadowRoot!.querySelector('.msc-animate-in');
+      return tip ? tip.getBoundingClientRect().left : -999;
+    });
+    expect(tooltipLeft).toBeGreaterThanOrEqual(4);
+
+    // 2. Fullscreen lightbox modal covering the field -> badge must hide instead of floating over the photo
+    await page.evaluate(() => {
+      const modal = document.createElement('div');
+      modal.id = 'test-lightbox';
+      modal.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.85);';
+      document.body.appendChild(modal);
+    });
+    await page.locator('#test-lightbox').click();
+    await expect(badge).toHaveCount(0, { timeout: 5_000 });
+
+    // Remove lightbox and test CKEditor-5-style beforeinput(targetRanges) editor
+    await page.evaluate(() => {
+      document.getElementById('test-lightbox')?.remove();
+      const ce = document.createElement('div');
+      ce.id = 'ce-ckeditor-sim';
+      ce.contentEditable = 'true';
+      ce.style.cssText = 'position:fixed; left:300px; top:120px; width:400px; height:120px; border:1px solid #ccc; padding:8px;';
+      ce.innerHTML = '<p>Уточните пожалуйста, сохранился ли чек за ошыбка сегодня.</p>';
+      // Simulate CKEditor 5 / HelpDeskEddy: cancel execCommand beforeinput if no targetRanges, handle insertText with targetRanges
+      ce.addEventListener('beforeinput', (ev) => {
+        const ie = ev as InputEvent;
+        const ranges = typeof ie.getTargetRanges === 'function' ? ie.getTargetRanges() : [];
+        if (ie.inputType === 'insertText' && ie.data && ranges.length > 0) {
+          ev.preventDefault();
+          const sr = ranges[0];
+          const r = document.createRange();
+          r.setStart(sr.startContainer, sr.startOffset);
+          r.setEnd(sr.endContainer, sr.endOffset);
+          r.deleteContents();
+          r.insertNode(document.createTextNode(ie.data));
+          ce.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
+      document.body.appendChild(ce);
+    });
+
+    const ck = page.locator('#ce-ckeditor-sim');
+    await ck.click();
+    await ck.dispatchEvent('input');
+    await expect(badge).toContainText('1', { timeout: 10_000 });
+    await badge.click();
+    const fixAllBtn = page.locator('#msc-shadow-host button', { hasText: 'Исправить всё' });
+    await expect(fixAllBtn).toBeVisible({ timeout: 5_000 });
+    await fixAllBtn.click();
+    await expect(ck).toContainText('ошибка', { timeout: 5_000 });
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 });

@@ -98,16 +98,34 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           ? 'happy'
           : 'idle';
 
-  // Bottom-right corner for multiline editors so the badge never covers the first line of text or field labels.
-  // Vertically centered inside right edge for compact single-line <input>.
+  // Smart badge placement:
+  // - Compact or narrow fields (height < 96 or width < 320, e.g. chat composers & short form fields):
+  //   dock OUTSIDE below the bottom-right edge so the badge NEVER covers typed text.
+  // - Tall wide multiline editors: anchor inside bottom-right corner (never covering first line or labels).
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
-  const isSingleLine = fieldRect.height < 48;
   const badgeHeight = 28;
-  const rawTop = isSingleLine
-    ? fieldRect.top + (fieldRect.height - badgeHeight) / 2
-    : fieldRect.bottom - badgeHeight - 8;
+  const isCompactOrNarrow = fieldRect.height < 96 || fieldRect.width < 320;
+  const fitsBelow = fieldRect.bottom + badgeHeight + 8 <= window.innerHeight;
+  let rawTop: number;
+  let right: number;
+  if (isCompactOrNarrow && fitsBelow) {
+    rawTop = fieldRect.bottom + 4;
+    right = Math.max(8, viewportW - fieldRect.right);
+  } else if (fieldRect.height < 48) {
+    rawTop = fieldRect.top + (fieldRect.height - badgeHeight) / 2;
+    right = Math.max(8, viewportW - fieldRect.right + 10);
+  } else {
+    rawTop = fieldRect.bottom - badgeHeight - 8;
+    right = Math.max(8, viewportW - fieldRect.right + 10);
+  }
   const top = Math.max(6, Math.min(window.innerHeight - badgeHeight - 6, rawTop));
-  const right = Math.max(8, viewportW - fieldRect.right + 10);
+
+  const estimatedBadgeWidth = lastError ? 112 : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0 ? 112 : 56;
+  const badgeLeft = viewportW - right - estimatedBadgeWidth;
+  const openTooltipRight = badgeLeft < 260 && right > badgeLeft;
+  const tooltipMaxWidth = openTooltipRight
+    ? Math.max(180, Math.min(320, viewportW - (badgeLeft + estimatedBadgeWidth) - 20))
+    : Math.max(180, Math.min(320, badgeLeft - 16));
 
   const severityBadgeClass = issues.some((i) => i.category === 'spelling')
     ? 'bg-[#DC2626] text-white'
@@ -177,15 +195,16 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
     >
       {(hovered || (Boolean(lastError) && errorPinned)) && !isDrawerOpen && (
         <div
-          className={`pointer-events-auto absolute right-full pr-[8px] ${
-            openTooltipUpward ? 'bottom-0' : 'top-0'
-          }`}
+          className={`pointer-events-auto absolute ${
+            openTooltipRight ? 'left-full pl-[8px]' : 'right-full pr-[8px]'
+          } ${openTooltipUpward ? 'bottom-0' : 'top-0'}`}
         >
           <div
+            style={{ maxWidth: `${tooltipMaxWidth}px` }}
             onMouseDown={(e) => {
               e.stopPropagation();
             }}
-            className={`msc-animate-in w-max max-w-[min(320px,calc(100vw-160px))] max-h-[calc(100vh-24px)] overflow-y-auto rounded-[10px] border px-[12px] py-[9px] text-[13px] font-medium leading-[1.4] shadow-msc-card ${
+            className={`msc-animate-in w-max max-h-[calc(100vh-24px)] overflow-y-auto rounded-[10px] border px-[12px] py-[9px] text-[13px] font-medium leading-[1.4] shadow-msc-card ${
               lastError
                 ? 'border-amber-500/70 bg-slate-950 text-amber-100'
                 : isSurfaceDark
@@ -359,9 +378,8 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         <BrandLogo size={20} variant="face" mood={badgeMood} className="shrink-0" />
 
         {isBusy ? (
-          <span className="flex items-center gap-[4px] pr-[2px] text-brand-600 dark:text-brand-400">
-            <Loader2 className="h-[13px] w-[13px] animate-spin" aria-hidden="true" />
-            <span className="text-[11.5px] font-semibold">Анализ</span>
+          <span className="inline-flex h-[20px] w-[20px] items-center justify-center rounded-full text-brand-600 dark:text-brand-400">
+            <Loader2 className="h-[13.5px] w-[13.5px] animate-spin" aria-hidden="true" />
           </span>
         ) : lastError ? (
           <span className="flex items-center gap-[4px]">
