@@ -98,27 +98,14 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           ? 'happy'
           : 'idle';
 
-  // Smart badge placement:
-  // - Compact or narrow fields (height < 96 or width < 320, e.g. chat composers & short form fields):
-  //   dock OUTSIDE below the bottom-right edge so the badge NEVER covers typed text.
-  // - Tall wide multiline editors: anchor inside bottom-right corner (never covering first line or labels).
+  // Always dock cleanly to the right edge of the viewport (right: 12px),
+  // vertically aligned just above the active field's top edge (never covering typed text,
+  // formatting buttons on the left, or Send buttons at the bottom-right of chat composers).
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
   const badgeHeight = 28;
-  const isCompactOrNarrow = fieldRect.height < 96 || fieldRect.width < 320;
-  const fitsBelow = fieldRect.bottom + badgeHeight + 8 <= window.innerHeight;
-  let rawTop: number;
-  let right: number;
-  if (isCompactOrNarrow && fitsBelow) {
-    rawTop = fieldRect.bottom + 4;
-    right = Math.max(8, viewportW - fieldRect.right);
-  } else if (fieldRect.height < 48) {
-    rawTop = fieldRect.top + (fieldRect.height - badgeHeight) / 2;
-    right = Math.max(8, viewportW - fieldRect.right + 10);
-  } else {
-    rawTop = fieldRect.bottom - badgeHeight - 8;
-    right = Math.max(8, viewportW - fieldRect.right + 10);
-  }
-  const top = Math.max(6, Math.min(window.innerHeight - badgeHeight - 6, rawTop));
+  const rawTop = fieldRect.top - badgeHeight - 8;
+  const top = Math.max(12, Math.min(window.innerHeight - badgeHeight - 12, rawTop));
+  const right = 12;
 
   const estimatedBadgeWidth = lastError ? 112 : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0 ? 112 : 56;
   const badgeLeft = viewportW - right - estimatedBadgeWidth;
