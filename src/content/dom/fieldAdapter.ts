@@ -558,6 +558,87 @@ export function resolveSafeRange(
   return null;
 }
 
+export interface ReplaceTextOptions {
+  allowDirectDomFallback?: boolean;
+}
+
+function dispatchMainWorldBridge(
+  el: HTMLElement,
+  mode: 'api' | 'events',
+  replacement: string,
+  originalText: string,
+  startOffset: number,
+  endOffset: number
+): boolean {
+  const doc = el.ownerDocument || document;
+  const requestId = `msc-br-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let handled = false;
+  const onResult = (rawEv: Event) => {
+    const ev = rawEv as CustomEvent<{ requestId?: string; ok?: boolean }>;
+    if (ev.detail?.requestId === requestId) {
+      handled = Boolean(ev.detail.ok);
+    }
+  };
+  doc.addEventListener('msc:main-replace-result', onResult);
+  try {
+    el.dispatchEvent(
+      new CustomEvent('msc:main-replace', {
+        bubbles: true,
+        composed: true,
+        detail: {
+          requestId,
+          mode,
+          replacement,
+          originalText,
+          startOffset,
+          endOffset,
+        },
+      })
+    );
+  } catch {
+    handled = false;
+  } finally {
+    doc.removeEventListener('msc:main-replace-result', onResult);
+  }
+  return handled;
+}
+
+/**
+ * Selects [startOffset, endOffset] inside a contenteditable element and focuses it,
+ * allowing strict rich-text editors to sync their internal model selection asynchronously.
+ */
+export function selectFieldTextRange(
+  el: EditableElement,
+  startOffset: number,
+  endOffset: number
+): boolean {
+  if (isTextInputElement(el)) {
+    try {
+      el.focus();
+      el.setSelectionRange(startOffset, endOffset);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const range = createContentEditableRange(el, startOffset, endOffset);
+  if (!range) return false;
+  const doc = el.ownerDocument || document;
+  const win = doc.defaultView || window;
+  el.focus();
+  const sel = win.getSelection();
+  if (sel) {
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  try {
+    doc.dispatchEvent(new Event('selectionchange'));
+  } catch {
+    // Ignore
+  }
+  return true;
+}
+
 /**
  * Safely replaces text in <textarea>, <input>, or [contenteditable="true"]
  * while triggering native React/Vue/Angular events and preserving cursor position.
@@ -566,8 +647,10 @@ export function replaceTextRange(
   el: EditableElement,
   startOffset: number,
   endOffset: number,
-  replacement: string
+  replacement: string,
+  options: ReplaceTextOptions = {}
 ): boolean {
+  const allowDirectDomFallback = options.allowDirectDomFallback ?? true;
   if (isTextInputElement(el)) {
     const prevValue = el.value;
     if (startOffset < 0 || endOffset > prevValue.length || endOffset < startOffset) {
@@ -739,14 +822,44 @@ export function replaceTextRange(
   const sel = win.getSelection();
   selectRangeAndNotify(range);
 
+  // Stage 0: MAIN-world native editor API bridge (CKEditor 5, Quill, ProseMirror/TipTap, TinyMCE, CKEditor 4, Froala).
+  // Uses the editor's official model/transaction API directly so strict WYSIWYG editors never revert DOM changes.
+  let replaced = false;
+  if (dispatchMainWorldBridge(el, 'api', replacement, targetSlice, startOffset, endOffset)) {
+    replaced = verifyApplied();
+  }
+
   // Stage 1: Native execCommand('insertText') triggers browser-authentic beforeinput/input events
   // and integrates cleanly with ProseMirror, Draft.js, TipTap, Gmail, Telegram Web, TinyMCE, and Undo stack.
-  let replaced = false;
-  try {
-    doc.execCommand('insertText', false, replacement);
-    replaced = verifyApplied();
-  } catch {
-    replaced = false;
+  if (!replaced) {
+    const r1 = createContentEditableRange(el, startOffset, endOffset);
+    if (r1 && rangeMatchesTarget(r1)) {
+      selectRangeAndNotify(r1);
+      try {
+        doc.execCommand('insertText', false, replacement);
+        replaced = verifyApplied();
+      } catch {
+        replaced = false;
+      }
+    }
+  }
+
+  // Stage 1b: Two-step execCommand('delete') + execCommand('insertText') for editors that reject
+  // insertText over a non-collapsed selection unless deleted first.
+  if (!replaced) {
+    const r1b = createContentEditableRange(el, startOffset, endOffset);
+    if (r1b && rangeMatchesTarget(r1b)) {
+      selectRangeAndNotify(r1b);
+      try {
+        doc.execCommand('delete', false);
+        if (replacement.length > 0) {
+          doc.execCommand('insertText', false, replacement);
+        }
+        replaced = verifyApplied();
+      } catch {
+        replaced = false;
+      }
+    }
   }
 
   // Stage 2: For strict CKEditor 5 (HelpDeskEddy), Lexical, Slate, Notion, and Quill editors that ignore execCommand,
@@ -806,8 +919,20 @@ export function replaceTextRange(
     }
   }
 
-  // Stage 4: Last-resort direct DOM mutation for plain contenteditable divs (only if Range still matches!)
+  // Stage 3b: MAIN-world ClipboardEvent('paste') / InputEvent('beforeinput') / TextEvent('textInput')
+  // (DataTransfer & StaticRange created in MAIN world are never stripped by Chrome's Isolated World boundary!)
   if (!replaced) {
+    const retryRange = createContentEditableRange(el, startOffset, endOffset);
+    if (retryRange && rangeMatchesTarget(retryRange)) {
+      selectRangeAndNotify(retryRange);
+      if (dispatchMainWorldBridge(el, 'events', replacement, targetSlice, startOffset, endOffset)) {
+        replaced = verifyApplied();
+      }
+    }
+  }
+
+  // Stage 4: Last-resort direct DOM mutation for plain contenteditable divs (only if allowed and Range still matches!)
+  if (!replaced && allowDirectDomFallback) {
     const fallbackRange = createContentEditableRange(el, startOffset, endOffset);
     if (!fallbackRange || !rangeMatchesTarget(fallbackRange)) {
       return false;

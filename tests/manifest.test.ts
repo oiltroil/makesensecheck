@@ -12,9 +12,11 @@ describe('public/manifest.json: безопасность, хоткеи и дву
     expect(manifest.version).toBe(pkg.version);
   });
 
-  it('инжектит только тонкий content-loader.js и открывает только content-ui.js в web_accessible_resources', () => {
-    expect(manifest.content_scripts).toHaveLength(1);
+  it('инжектит только тонкие content-loader.js и content-bridge.js (MAIN) и открывает только content-ui.js в web_accessible_resources', () => {
+    expect(manifest.content_scripts).toHaveLength(2);
     expect(manifest.content_scripts[0].js).toEqual(['content-loader.js']);
+    expect(manifest.content_scripts[1].js).toEqual(['content-bridge.js']);
+    expect(manifest.content_scripts[1].world).toBe('MAIN');
     expect(manifest.web_accessible_resources).toEqual([
       {
         resources: ['content-ui.js'],
@@ -25,6 +27,10 @@ describe('public/manifest.json: безопасность, хоткеи и дву
     const loaderDist = resolve(ROOT, 'dist/content-loader.js');
     if (existsSync(loaderDist)) {
       expect(statSync(loaderDist).size).toBeLessThan(10_000);
+    }
+    const bridgeDist = resolve(ROOT, 'dist/content-bridge.js');
+    if (existsSync(bridgeDist)) {
+      expect(statSync(bridgeDist).size).toBeLessThan(10_000);
     }
   });
 

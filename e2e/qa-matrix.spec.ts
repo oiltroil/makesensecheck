@@ -485,6 +485,65 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
     await fixAllBtn.click();
     await expect(ck).toContainText('ошибка', { timeout: 5_000 });
 
+    // 3. Strict MAIN-world CKEditor 5 mock: blocks execCommand/beforeinput AND reverts raw DOM edits,
+    //    allowing updates ONLY via `el.ckeditorInstance.model.change(...)` from content-bridge.js (world: MAIN)!
+    await page.evaluate(() => {
+      document.getElementById('ce-ckeditor-sim')?.remove();
+      const ce = document.createElement('div');
+      ce.id = 'ce-ck5-main';
+      ce.contentEditable = 'true';
+      ce.style.cssText = 'position:fixed; left:300px; top:120px; width:400px; height:120px; border:1px solid #ccc; padding:8px;';
+      let modelText = 'Ошыбка в ответе.';
+      ce.innerHTML = `<p>${modelText}</p>`;
+      // Block native beforeinput so execCommand cannot mutate model
+      ce.addEventListener('beforeinput', (ev) => ev.preventDefault());
+      // Revert any unsanctioned direct DOM edits on next frame (like CKEditor 5 MutationObserver)
+      const mo = new MutationObserver(() => {
+        if ((ce.textContent ?? '') !== modelText) {
+          ce.innerHTML = `<p>${modelText}</p>`;
+        }
+      });
+      mo.observe(ce, { childList: true, subtree: true, characterData: true });
+      // Expose official CKEditor 5 instance on the DOM node in MAIN world
+      (ce as unknown as Record<string, unknown>).ckeditorInstance = {
+        editing: {
+          view: {
+            focus: () => ce.focus(),
+            domConverter: {
+              domRangeToView: (domRange: Range) => ({
+                start: domRange.startOffset,
+                end: domRange.endOffset,
+              }),
+            },
+          },
+          mapper: {
+            toModelRange: (vr: { start: number; end: number }) => vr,
+          },
+        },
+        model: {
+          document: { selection: { start: 0, end: 6 } },
+          change: (cb: (writer: { createText: (t: string) => string }) => void) => {
+            cb({ createText: (t: string) => t });
+          },
+          insertContent: (text: string, range: { start: number; end: number }) => {
+            modelText = modelText.slice(0, range.start) + text + modelText.slice(range.end);
+            ce.innerHTML = `<p>${modelText}</p>`;
+          },
+        },
+      };
+      document.body.appendChild(ce);
+    });
+
+    const ck5 = page.locator('#ce-ck5-main');
+    await ck5.click();
+    await ck5.dispatchEvent('input');
+    await expect(badge).toContainText('1', { timeout: 10_000 });
+    await badge.click();
+    await expect(fixAllBtn).toBeVisible({ timeout: 5_000 });
+    await fixAllBtn.click();
+    await page.waitForTimeout(150);
+    await expect(ck5).toContainText('Ошибка в ответе.', { timeout: 5_000 });
+
     expect(errors).toEqual([]);
     await page.close();
   });

@@ -47,6 +47,7 @@ import {
   resolveEditableTarget,
   resolveSafeRange,
   restoreSpellcheckAttribute,
+  selectFieldTextRange,
 } from '../dom/fieldAdapter';
 import {
   clearCssHighlights,
@@ -807,10 +808,37 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
         const afterText = getFieldText(el);
         if (afterText === currentText) {
           if (allowRetry) {
+            // Re-select the range and yield 2 animation frames so strict editors (CKEditor 5, Slate, Draft.js, Quill)
+            // receive a browser-trusted `selectionchange` and sync their internal selection before replacing.
             markExtensionEdit(el);
             const retryRange = resolveSafeRange(afterText, safeStart, safeEnd, issue.originalFragment);
-            if (retryRange && replaceTextRange(el, retryRange[0], retryRange[1], replacement)) {
-              window.requestAnimationFrame(() => finalizeReplacement(false));
+            if (retryRange && selectFieldTextRange(el, retryRange[0], retryRange[1])) {
+              window.requestAnimationFrame(() => {
+                window.requestAnimationFrame(() => {
+                  if (activeFieldRef.current !== el || !el.isConnected) {
+                    applyingIssueIdsRef.current.delete(issue.id);
+                    return;
+                  }
+                  markExtensionEdit(el);
+                  const latestText = getFieldText(el);
+                  const settledRange = resolveSafeRange(
+                    latestText,
+                    retryRange[0],
+                    retryRange[1],
+                    issue.originalFragment
+                  );
+                  if (
+                    settledRange &&
+                    replaceTextRange(el, settledRange[0], settledRange[1], replacement, {
+                      allowDirectDomFallback: false,
+                    })
+                  ) {
+                    window.requestAnimationFrame(() => finalizeReplacement(false));
+                  } else {
+                    finalizeReplacement(false);
+                  }
+                });
+              });
               return;
             }
           }
