@@ -98,16 +98,42 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           ? 'happy'
           : 'idle';
 
-  // Always dock cleanly to the right edge of the viewport (right: 12px),
-  // vertically aligned just above the active field's top edge (never covering typed text,
-  // formatting buttons on the left, or Send buttons at the bottom-right of chat composers).
+  // Anchor cleanly just ABOVE the top-right edge of the active field:
+  // - Never covers typed text inside the field
+  // - Never covers Send buttons at the bottom-right of chat composers (Pachca, HelpDeskEddy, Pyrus)
+  // - Never flies away into an unrelated right sidebar (Pyrus "ФАЙЛЫ", HelpDeskEddy ticket panel)
+  // - Nudges left if a small toolbar button sits at the exact top-right corner (e.g. HelpDeskEddy templates/emoji icons)
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
   const badgeHeight = 28;
-  const rawTop = fieldRect.top - badgeHeight - 8;
-  const top = Math.max(12, Math.min(window.innerHeight - badgeHeight - 12, rawTop));
-  const right = 12;
+  const estimatedBadgeWidth = lastError
+    ? 112
+    : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0
+      ? 112
+      : 56;
 
-  const estimatedBadgeWidth = lastError ? 112 : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0 ? 112 : 56;
+  const rawTop = fieldRect.top - badgeHeight - 6;
+  const top = Math.max(8, Math.min(window.innerHeight - badgeHeight - 8, rawTop));
+  let right = Math.max(12, Math.min(viewportW - estimatedBadgeWidth - 8, viewportW - fieldRect.right + 4));
+
+  // Avoid colliding with small buttons sitting immediately above the field's top-right corner
+  // (e.g., HelpDeskEddy's templates/emoji buttons), while staying right of any left-aligned label/tabs
+  const minAllowedLeft = Math.min(fieldRect.left + Math.max(96, fieldRect.width * 0.45), fieldRect.right - estimatedBadgeWidth);
+  for (let step = 0; step < 3; step++) {
+    const curRightEdge = viewportW - right;
+    const sampleX = Math.max(8, Math.min(viewportW - 8, curRightEdge - estimatedBadgeWidth / 2));
+    const sampleY = Math.max(8, Math.min(window.innerHeight - 8, top + badgeHeight / 2));
+    const hitEl = document.elementFromPoint(sampleX, sampleY);
+    const blockingCtrl =
+      hitEl && hitEl.id !== 'msc-shadow-host'
+        ? hitEl.closest('button, a, [role="button"], [role="tab"], input, select')
+        : null;
+    if (!blockingCtrl) break;
+    const ctrlRect = blockingCtrl.getBoundingClientRect();
+    const nudgedLeft = ctrlRect.left - 8 - estimatedBadgeWidth;
+    if (nudgedLeft < minAllowedLeft) break;
+    right = Math.max(12, viewportW - (ctrlRect.left - 8));
+  }
+
   const badgeLeft = viewportW - right - estimatedBadgeWidth;
   const openTooltipRight = badgeLeft < 260 && right > badgeLeft;
   const tooltipMaxWidth = openTooltipRight

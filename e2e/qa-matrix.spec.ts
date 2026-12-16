@@ -156,7 +156,7 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
     // Native spellcheck must be suppressed while active
     await expect(ta).toHaveAttribute('spellcheck', 'false');
 
-    // Badge docks at the right edge of the window, never covering the typed text or Send buttons below
+    // Badge anchors cleanly above the active field's top-right edge (never covering text, Send buttons, or sidebars)
     const geom = await page.evaluate(() => {
       const taEl = document.getElementById('ta-main')!;
       const host = document.getElementById('msc-shadow-host')!;
@@ -164,18 +164,17 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
       const taRect = taEl.getBoundingClientRect();
       const bRect = badgeBtn.getBoundingClientRect();
       return {
-        viewportW: document.documentElement.clientWidth || window.innerWidth,
         taTop: taRect.top,
-        bTop: bRect.top,
+        taRight: taRect.right,
         bBottom: bRect.bottom,
         bRight: bRect.right,
       };
     });
-    expect(geom.viewportW - geom.bRight).toBeLessThanOrEqual(20);
     expect(geom.bBottom).toBeLessThanOrEqual(geom.taTop + 2);
+    expect(Math.abs(geom.bRight - geom.taRight)).toBeLessThanOrEqual(24);
 
     // Switching focus to single-line <input> restores textarea's original spellcheck="true"
-    // and keeps badge docked at the right edge of the window (never overlapping the <label> on the left)
+    // and keeps badge anchored above the input's right edge (clear of the left-aligned <label>)
     const inp = page.locator('#inp-single');
     await inp.click();
     await inp.fill('Очень длинная однострочная фраза с ошыбка для проверки горизонтального скролла поля ввода');
@@ -183,14 +182,19 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
     await expect(badge).toContainText('1', { timeout: 10_000 });
 
     const inpGeom = await page.evaluate(() => {
+      const inpEl = document.getElementById('inp-single')!;
       const host = document.getElementById('msc-shadow-host')!;
       const bRect = host.shadowRoot!.querySelector('button[data-msc-badge="true"]')!.getBoundingClientRect();
+      const iRect = inpEl.getBoundingClientRect();
       return {
-        viewportW: document.documentElement.clientWidth || window.innerWidth,
+        iTop: iRect.top,
+        iRight: iRect.right,
+        bBottom: bRect.bottom,
         bRight: bRect.right,
       };
     });
-    expect(inpGeom.viewportW - inpGeom.bRight).toBeLessThanOrEqual(20);
+    expect(inpGeom.bBottom).toBeLessThanOrEqual(inpGeom.iTop + 2);
+    expect(Math.abs(inpGeom.bRight - inpGeom.iRight)).toBeLessThanOrEqual(24);
 
     // Horizontal caret movement via Home / ArrowRight must not throw errors
     await inp.press('Home');
@@ -420,14 +424,14 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
         .shadowRoot!.querySelector('button[data-msc-badge="true"]')!
         .getBoundingClientRect();
       return {
-        viewportW: document.documentElement.clientWidth || window.innerWidth,
+        taTop: taRect.top,
         taRight: taRect.right,
-        bLeft: bRect.left,
+        bBottom: bRect.bottom,
         bRight: bRect.right,
       };
     });
-    expect(compactGeom.viewportW - compactGeom.bRight).toBeLessThanOrEqual(20);
-    expect(compactGeom.bLeft).toBeGreaterThan(compactGeom.taRight);
+    expect(compactGeom.bBottom).toBeLessThanOrEqual(compactGeom.taTop + 2);
+    expect(Math.abs(compactGeom.bRight - compactGeom.taRight)).toBeLessThanOrEqual(24);
 
     // Hover badge -> tooltip must remain inside viewport (left >= 4)
     await badge.hover();

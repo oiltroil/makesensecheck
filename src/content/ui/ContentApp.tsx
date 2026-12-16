@@ -1861,7 +1861,13 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText }) =>
             activeIssueId={activePopover?.issue.id ?? null}
           />
 
-          {activeField && !(isContextInvalidated && dismissedInvalidated) && (
+          {activeField &&
+            !(isContextInvalidated && dismissedInvalidated) &&
+            (issues.length > 0 ||
+              isCheckingLocal ||
+              isCheckingDeep ||
+              Boolean(lastError) ||
+              getFieldText(activeField).trim().length > 0) && (
             <FloatingBadge
               fieldRect={fieldRect}
               issues={issues}
