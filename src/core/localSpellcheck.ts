@@ -7,18 +7,21 @@ import {
 } from './fastRussianDict';
 import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
-import { runLayoutMistakeCheck } from './layoutDetector';
+import { runLayoutMistakeCheck, convertTextLayout } from './layoutDetector';
 import { LruCache } from './lruCache';
+import { conflict, editBounds } from './issueRanges';
 import { runRussianGrammarCheck } from './russianGrammarRules';
 import { runRussianMorphologyCheck } from './russianMorphologyRules';
 import { russianPhoneticDistance, suggestRussianWord } from './russianPhoneticRanker';
 import { runRussianPunctuationCheck } from './russianPunctuationRules';
-import { ensureRussianMorphLoaded } from './russianMorphAnalyzer';
+import { dictionaryReadings, ensureRussianMorphLoaded } from './russianMorphAnalyzer';
 import { runRussianSyntaxCheck } from './russianSyntaxEngine';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
 import { runTypographyHints } from './typographyRules';
+import { rankInContext } from './spellingContext';
+import { missingSpace } from './wordBoundaries';
 import { UNAMBIGUOUS_YO_MAP } from './yoDictionary';
 
 let fastDictInstance: FastRussianDictionary | null = null;
@@ -110,6 +113,10 @@ export function isFullSpellcheckerLoaded(): boolean {
   return false;
 }
 
+// Recognition only. Adding these forms to the suggestion dictionary would
+// introduce slang as a replacement in otherwise formal correspondence.
+const INFORMAL_WORD = /^(?:(?:скуф|думер|бумер|зумер|хилер|дамагер|читер|чит|диз|бутер|толкан|спавн|респавн|баф|дебаф|лут|гринд|крафт)(?:а|у|ом|е|ы|ов|ам|ами|ах)?|(?:хил|сидуш|бутыля)к(?:а|и|е|у|ой|ою|ам|ами|ах)|няшн(?:ый|ая|ое|ые|ого|ой|ому|ым|ую|ых|ыми|ом)|(?:скип|лут)а(?:ть|ю|ешь|ет|ем|ете|ют|л[аои]?|й|йте)|спавн(?:иться|ится|ятся|имся|итесь|ился|илась|ились)|фильм(?:ец|ца|цу|цем|це|цы|цев)|исекай|ребзь|нехило|впадлу|чё|малёх|малёха)$/i;
+
 function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: Set<string>): boolean {
   const lower = word.toLowerCase();
   if (customSet.has(lower)) return true;
@@ -151,7 +158,11 @@ function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: 
   if (lower.length >= 6 && (lower.endsWith('ся') || lower.endsWith('сь'))) {
     const base = lower.slice(0, -2);
     const checkBase = checker.correctExact ? checker.correctExact(base) : checker.correct(base);
-    if (base.length >= 4 && checkBase) {
+    // «занят» is a short participle, not evidence that «занятся» exists.
+    // Require a verb here, including when a noun has the same spelling.
+    if (base.length >= 4 && checkBase && dictionaryReadings(base).some(p =>
+      p.tag.POS === 'VERB' || p.tag.POS === 'INFN'
+    )) {
       return true;
     }
   }
@@ -210,13 +221,13 @@ export async function runLocalSpellcheck(
   const hasLatin = /[A-Za-z]/.test(text);
 
   // --- PART A0: High-Precision Offline Russian Grammar, Morphology & Advanced Commas (0 ms) ---
+  const grammarRanges: { start: number; end: number }[] = [];
   const pushUnique = (incoming: TextIssue[]) => {
     for (const iss of incoming) {
-      const overlaps = issues.some(
-        (ex) => iss.startOffset < ex.endOffset && ex.startOffset < iss.endOffset
-      );
-      if (!overlaps) {
+      const bounds = editBounds(iss);
+      if (!grammarRanges.some(ex => conflict(ex, bounds))) {
         issues.push(iss);
+        grammarRanges.push(bounds);
       }
     }
   };
@@ -284,12 +295,14 @@ export async function runLocalSpellcheck(
     }
   }
   const grammarCovers = (start: number, end: number) =>
-    issues.some((ex) => start < ex.endOffset && ex.startOffset < end);
+    grammarRanges.some(ex => start < ex.end && ex.start < end);
 
   // --- PART A: Offline Russian Spelling & Layout Fix (nspell + dictionary-ru) ---
   if (loadedChecker && options.enableSpelling && (hasCyrillic || (options.enableLayoutFix && hasLatin))) {
     const checker = loadedChecker;
     const customSet = loadedCustomSet;
+    // Keep suggestions influenced by a private dictionary scoped to this check.
+    const cache = customSet.size ? new Map<string, string[]>() : suggestionCache;
 
     // Typography hints that benefit from dictionary check (double Shift caps "ПРивет", symbols, ranges, nested quotes, ё-homographs)
     if (hasCyrillic) {
@@ -307,7 +320,7 @@ export async function runLocalSpellcheck(
       const layoutIssues = runLayoutMistakeCheck(text, mask, (w) =>
         isCorrectRussianWord(checker, w, customSet)
       );
-      issues.push(...layoutIssues);
+      pushUnique(layoutIssues);
     }
 
     if (hasCyrillic) {
@@ -315,7 +328,6 @@ export async function runLocalSpellcheck(
     // 1. Mixed Cyrillic+Latin lookalike typos (e.g. "привeт" with Latin 'e')
     const mixedRegex = /[А-Яа-яЁёA-Za-z]+/g;
     let mixedMatch: RegExpExecArray | null;
-    const mixedCheckedOffsets = new Set<number>();
     while ((mixedMatch = mixedRegex.exec(text)) !== null) {
       const token = mixedMatch[0];
       const start = mixedMatch.index;
@@ -325,6 +337,7 @@ export async function runLocalSpellcheck(
       const hasCyr = /[А-Яа-яЁё]/.test(token);
       const hasLat = /[A-Za-z]/.test(token);
       if (hasCyr && hasLat) {
+        if (token.length > 40 || customSet.has(token.toLowerCase())) continue;
         let fixed = '';
         let allMapped = true;
         for (const ch of token) {
@@ -339,8 +352,16 @@ export async function runLocalSpellcheck(
             fixed += ch;
           }
         }
+        // A single switched key may not be a visual lookalike.
+        if ((!allMapped || !checker.correctExact(fixed)) && options.enableLayoutFix &&
+          token.length >= 5 && token.match(/[a-z]/gi)?.length === 1) {
+          const candidate = token.replace(/[a-z]/i, c => convertTextLayout(c) ?? c);
+          if (checker.correctExact(candidate)) {
+            fixed = candidate;
+            allMapped = true;
+          }
+        }
         if (allMapped && fixed !== token && isCorrectRussianWord(checker, fixed, customSet)) {
-          mixedCheckedOffsets.add(start);
           issues.push({
             id: `msc-local-mix-${start}`,
             category: 'spelling',
@@ -357,7 +378,7 @@ export async function runLocalSpellcheck(
     }
 
     // 2. Russian word spellcheck via nspell + dictionary-ru
-    const wordRegex = /[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*/g;
+    const wordRegex = /(?<![\p{L}\p{N}_])[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*(?![\p{L}\p{N}_])/gu;
     let match: RegExpExecArray | null;
     let prevWord = '';
     let prevEnd = -1;
@@ -368,18 +389,21 @@ export async function runLocalSpellcheck(
       const end = start + word.length;
       const lower = word.toLowerCase();
 
-      if (isMasked(start, end) || mixedCheckedOffsets.has(start)) {
-        prevWord = lower;
+      if (word.length > 48 || isMasked(start, end)) {
+        prevWord = '';
         prevEnd = end;
         continue;
       }
 
+      const adjacent = prevEnd >= 0 && /^[ \t]+$/.test(text.slice(prevEnd, start));
+      const preceding = adjacent ? prevWord : '';
       // 2a. Accidental immediate word repetition ("и и", "на на", "в в")
       if (
         prevWord &&
         prevWord === lower &&
-        prevEnd >= 0 &&
-        /^[ \t]+$/.test(text.slice(prevEnd, start))
+        adjacent &&
+        // Do not remove intentional emphasis in a batch correction.
+        !/^(?:очень|давно|далеко|еле|чуть|тихо|быстро|да|нет|то|вот|ну)$/.test(lower)
       ) {
         const repeatStart = prevEnd - prevWord.length;
         const repeatFragment = text.slice(repeatStart, end);
@@ -412,6 +436,8 @@ export async function runLocalSpellcheck(
       ) {
         continue;
       }
+
+      if (customSet.has(lower) || grammarCovers(start, end) || INFORMAL_WORD.test(lower)) continue;
 
       // Optional unambiguous yoification
       if (options.enableYoification && UNAMBIGUOUS_YO_MAP[lower]) {
@@ -451,7 +477,7 @@ export async function runLocalSpellcheck(
         ) {
           continue;
         }
-        const beforeTrimmed = text.slice(0, start).replace(/[ \t]+$/, '');
+        const beforeTrimmed = text.slice(Math.max(0, start - 80), start).replace(/[ \t]+$/, '');
         const prevSignificant = beforeTrimmed[beforeTrimmed.length - 1] ?? '';
         const isSentenceStart =
           beforeTrimmed.length === 0 ||
@@ -468,7 +494,12 @@ export async function runLocalSpellcheck(
       }
 
       // Main fast dictionary check (skip if already covered by contextual grammar rule)
-      if (!grammarCovers(start, end) && !isCorrectRussianWord(checker, word, customSet)) {
+      if (!isCorrectRussianWord(checker, word, customSet)) {
+        // Only accept exact dictionary analyses, never suffix predictions.
+        if (morphAnalyzer && !word.includes('-') && morphAnalyzer.parse(lower).some(p =>
+          p.parser === 'Dictionary' && p.word.replace(/ё/g, 'е') === lower.replace(/ё/g, 'е') &&
+          (isCapitalized || !p.tag.stat.some(t => ['Name', 'Surn', 'Patr', 'Geox', 'Orgn', 'Abbr'].includes(t)))
+        )) continue;
         const isExactDictWord = (cand: string) =>
           customSet.has(cand.toLowerCase()) ||
           (checker.correctExact ? checker.correctExact(cand) : checker.correct(cand));
@@ -478,11 +509,15 @@ export async function runLocalSpellcheck(
               isExactDictWord(cand[0].toUpperCase() + cand.slice(1))
           : (cand: string) => isExactDictWord(cand);
         const capPrefix = isCapitalized ? 'U:' : 'L:';
-        const cacheKey = customSet.size > 0 ? `${capPrefix}${lower}|c:${customSet.size}` : `${capPrefix}${lower}`;
-        let rankedSuggestions = suggestionCache.get(cacheKey);
+        const cacheKey = capPrefix + lower;
+        let rankedSuggestions = cache.get(cacheKey);
         if (rankedSuggestions === undefined) {
           rankedSuggestions = suggestRussianWord(lower, isCandValid, []);
-          suggestionCache.set(cacheKey, rankedSuggestions);
+          cache.set(cacheKey, rankedSuggestions);
+        }
+
+        if (morphAnalyzer && !isMidSentenceProperCandidate) {
+          rankedSuggestions = rankInContext(rankedSuggestions, preceding, lower, morphAnalyzer);
         }
 
         if (isMidSentenceProperCandidate) {
@@ -499,6 +534,23 @@ export async function runLocalSpellcheck(
           }
         }
 
+        if (morphAnalyzer && !isMidSentenceProperCandidate && word !== word.toUpperCase() &&
+            (!isCapitalized || /^[А-ЯЁ][а-яё]+$/.test(word)) &&
+            (!rankedSuggestions.length || russianPhoneticDistance(lower, rankedSuggestions[0]) > 0.85)) {
+          const split = missingSpace(lower, morphAnalyzer, w => checker.correctExact(w), !!rankedSuggestions.length);
+          if (split) {
+            issues.push({
+              id: `msc-local-word-break-${start}`, source: 'local', category: 'spelling',
+              startOffset: start, endOffset: end, originalFragment: word,
+              contextSnippet: getContextSnippet(text, start, end),
+              replacements: [matchWordCase(word, split), ...rankedSuggestions.slice(0, 2).map(s => matchWordCase(word, s))],
+              explanation: 'Возможно, между словами пропущен пробел.',
+            });
+            continue;
+          }
+        }
+        // An unknown name or neologism alone is too weak a signal.
+        if (!rankedSuggestions.length) continue;
         const suggestions = Array.from(
           new Set(rankedSuggestions.map((s) => matchWordCase(word, s)))
         ).slice(0, 3);
@@ -509,10 +561,7 @@ export async function runLocalSpellcheck(
           originalFragment: word,
           contextSnippet: getContextSnippet(text, start, end),
           replacements: suggestions,
-          explanation:
-            suggestions.length > 0
-              ? `Возможная опечатка или орфографическая ошибка в слове «${word}».`
-              : `Слово «${word}» не найдено в словаре. Проверьте написание или добавьте в словарь.`,
+          explanation: `Возможная опечатка или орфографическая ошибка в слове «${word}».`,
           startOffset: start,
           endOffset: end,
           source: 'local',
@@ -893,5 +942,23 @@ export async function runLocalSpellcheck(
     }
   }
 
-  return issues.sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
+  const enabled = {
+    spelling: options.enableSpelling, punctuation: options.enablePunctuation,
+    logic: options.enableLogic, style: options.enableStyle,
+  };
+  // Later typography and style passes also produce suggestions directly.
+  // Resolve by actual edit, so identical insertions collapse, while a typo
+  // next to a missing comma can be fixed in the same transaction.
+  const selected = new Set<string>();
+  return issues.filter(i => enabled[i.category] &&
+    !i.originalFragment.includes('\uFFFC') &&
+    text.slice(i.startOffset, i.endOffset) === i.originalFragment &&
+    !(i.category === 'spelling' && loadedCustomSet.has(i.originalFragment.toLowerCase()))
+  ).filter(issue => {
+    const { start, end } = editBounds(issue);
+    const key = issue.category + ':' + start + ':' + end;
+    if (selected.has(key)) return false;
+    selected.add(key);
+    return true;
+  }).sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
 }

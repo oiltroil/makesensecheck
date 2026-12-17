@@ -1,3 +1,4 @@
+import { issueMark } from '../../core/issueRanges';
 import type { TextIssue } from '../../types';
 import {
   createContentEditableRange,
@@ -369,9 +370,9 @@ export function computeIssueRects(
   if (isTextInputElement(el)) {
     return measureRangesInMirror(
       el,
-      issues.map((iss) => ({
-        id: iss.id,
-        category: iss.category,
+      issues.map(issueMark).map((iss) => ({
+        id: iss.issue.id,
+        category: iss.issue.category,
         start: iss.startOffset,
         end: iss.endOffset,
       }))
@@ -381,7 +382,7 @@ export function computeIssueRects(
   // ContentEditable: single-pass O(N+M) Range.getClientRects() clipped by field + scrollable ancestors
   const fieldRect = getVisibleClipBounds(el, el.getBoundingClientRect());
   const results: IssueRect[] = [];
-  const builtRanges = createContentEditableRanges(el, issues);
+  const builtRanges = createContentEditableRanges(el, issues.map(issueMark));
 
   for (const { item: iss, range } of builtRanges) {
     // Never draw an underline if the DOM Range text drifted away from the issue fragment
@@ -403,8 +404,8 @@ export function computeIssueRects(
       );
       if (clipped) {
         results.push({
-          issueId: iss.id,
-          category: iss.category,
+          issueId: iss.issue.id,
+          category: iss.issue.category,
           ...clipped,
         });
       }

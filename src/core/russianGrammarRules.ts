@@ -1,6 +1,7 @@
 import type { IssueCategory, TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
 import rawPhraseRules from './data/russianPhraseRules.json';
+import { dictionaryReadings, isDemonstrativeTo, nextWordReadings } from './russianMorphAnalyzer';
 
 export interface GrammarPhraseRule {
   pattern: string;
@@ -42,6 +43,38 @@ const COMPILED_CONFUSABLES = CONFUSABLE_PHRASE_RULES.map((rule, idx) => ({
     'gi'
   ),
 }));
+
+// Literal readings must be rejected before the dictionary of fixed phrases
+// is allowed to suppress other checks. Limit both windows to the same sentence.
+const TEMPORAL_PO = new Set(['по приезду', 'по прилёту', 'по прилету', 'по окончанию', 'по завершению', 'по истечению', 'по возвращению', 'по прибытию', 'по приходу']);
+function phraseFitsContext(pattern: string, text: string, start: number, end: number): boolean {
+  const left = text.slice(Math.max(0, start - 80), start).split(/[.!?;\n]/).pop()!.toLowerCase();
+  const right = text.slice(end, end + 80).split(/[.!?;\n]/, 1)[0].toLowerCase();
+  if (TEMPORAL_PO.has(pattern)) {
+    // Distinguish an adverbial of time from "меры по завершению работ",
+    // "по окончанию слова" and "помощь по возвращению средств".
+    if (/^\s+(?:слов[ао]|глагола|фамилии|существительного|прилагательного|средств|денег|долга)(?![а-яё])/.test(right)) return false;
+    if (/(?:определ|суд|узна|различ|работ|мер|план|помощ|услуг|инструкц|рекомендац|вопрос|задач|проект)[а-яё]*\s+$/.test(left)) return false;
+    return true;
+  }
+  if (pattern === 'ложу') return /(?:^|[^а-яё])я\s+(?:не\s+)?$/.test(left);
+  if (pattern === 'за место') {
+    return /^\s+[а-яё]+/.test(right) && !/^\s+(?:в|у|на|под|для|за|из|и|с|по)(?![а-яё])/.test(right)
+      && !/(?:бор[еёоть]|плат|мест|конкур|претенд)[а-яё]*\s+$/.test(left);
+  }
+  if (pattern.startsWith('ни ')) {
+    return !/(?:^|[^а-яё])ни\s/.test(left + ' ' + right)
+      && /(?:^|[^а-яё])не(?:т)?(?![а-яё])/.test(left + ' ' + right);
+  }
+  if (pattern === 'уделять внимание на') {
+    const readings = nextWordReadings(right);
+    return !readings.length || readings.some(p => p.tag.CAse === 'accs');
+  }
+  if (pattern === 'по скольку') return !/^\s+раз(?![а-яё])/.test(right) && !/^[^.!?\n]*\?/.test(text.slice(end, end + 80));
+  if (pattern.startsWith('эффектный ')) return !/(?:внешн|визуал|красив|зрелищ|впечатл|сцен|публику)/.test(left + right);
+  if (pattern === 'гарантированный срок') return !/^\s+(?:доставки|оплаты|исполнения|возврата)/.test(right);
+  return true;
+}
 
 // Words before conjunctions where a comma is NOT normally inserted
 const NO_COMMA_BEFORE_CONJ_PREV = new Set([
@@ -97,11 +130,12 @@ const IMET_VVIDU_RE =
 const V_ZAKLYUCHENII_RE =
   /(?<![А-Яа-яЁё])(в\s+заключени)и(?=\s+(?:хочу|хотел|отметим|отмечу|скажу|добавлю|стоит)|,)/gi;
 
-const ODET_CLOTHES_RE =
-  /(?<![А-Яа-яЁё])(оде(?:ть|л[аои]?|ну|нешь|нет|нем|нете|нут|нь(?:те)?|вать|ваю|ваешь|вает|ваем|ваете|вают|вал[аои]?))(\s+(?:куртк|пальто|шапк|обув|плать|рубашк|футболк|свитер|джинс|брюк|костюм|перчатк|очки|маск|наушник|кроссовк|туфл|ботинк|носк|кофт|пиджак|худи|свитшот|кепк|шляп|шарф)[а-яё]*)/gi;
+// Remove only a redundant word. Keep the inflected part of the phrase intact.
+const REDUNDANT_PHRASE_RE =
+  /(?<![\p{L}\d_-])(?:(в[ \t\u00a0]+(?:январе|феврале|марте|апреле|мае|июне|июле|августе|сентябре|октябре|ноябре|декабре))[ \t\u00a0]+месяце|(прейскурант(?:а|у|ом|е|ы|ов|ам|ами|ах)?)[ \t\u00a0]+цен|перв(?:ый|ого|ому|ым|ом)[ \t\u00a0]+(дебют(?:а|у|ом|е)?)|(объедин(?:ить|ил[аио]?|им|ите|яют|яет|ять))[ \t\u00a0]+вместе(?!\s+со?(?!\p{L})))(?![\p{L}\d_-])/giu;
 
-const BLAGODARYA_NEG_RE =
-  /(?<![А-Яа-яЁё])благодаря(\s+(?:ошибк|сбо[юя]|поломк|задержк|проблем|авари|кризис|вирус|пожар|штраф|убытк)[а-яё]*)/gi;
+const ODET_CLOTHES_RE =
+  /(?<![\p{L}\p{N}_-])(оде(?:ть|л[аои]?|ну|нешь|нет|нем|нете|нут|нь(?:те)?|вать|вай(?:те)?|ваю|ваешь|вает|ваем|ваете|вают|вал[аои]?))[ \t\u00a0]+((?:[а-яё-]+[ \t\u00a0]+){0,2}?)(куртку|пальто|шапку|обувь|платье|рубашку|футболку|свитер|джинсы|брюки|костюм|перчатки|очки|маску|наушники|кроссовки|туфли|ботинки|носки|кофту|пиджак|худи|свитшот|кепку|шляпу|шарф|юбку|плащ|шубу|сапоги|каску|ремень|кольцо|жилет|пуховик|тапочки|варежки|шорты|шлем|галстук|сандалии|бельё|белье|одежду)(?![\p{L}\p{N}_-])/giu;
 
 // Conjugated government errors: "оплатил(и/им/ит) за ..." and "игра(ет/ют/л) [adj] значение"
 const OPLATIT_ZA_RE =
@@ -222,7 +256,7 @@ export function runRussianGrammarCheck(
     if (category === 'punctuation' && !options.enablePunctuation) return;
     if (category === 'logic' && !options.enableLogic) return;
     if (category === 'style' && !options.enableStyle) return;
-    if (mask.isMasked(start, end) || overlapsExisting(start, end)) return;
+    if (/[\r\n]/.test(original) || mask.isMasked(start, end) || overlapsExisting(start, end)) return;
 
     issues.push({
       id,
@@ -247,9 +281,9 @@ export function runRussianGrammarCheck(
       // Russian infinitives NEVER end in vowel + "еться" (e.g. "открываеться" is impossible)
       if (/[аяуеиоы]е$/.test(stem)) continue;
       const verbStart = m.index + m[1].length + m[2].length;
-      const origVerb = `${m[3]}тся`;
+      const origVerb = text.slice(verbStart, m.index + m[0].length);
       const verbEnd = verbStart + origVerb.length;
-      const fixedVerb = `${m[3]}ться`;
+      const fixedVerb = matchInitialCase(origVerb, stem + 'ться');
       // Guard against non-existent infinitives via Hunspell dictionary when available
       if (options.isValidWord && !options.isValidWord(fixedVerb.toLowerCase())) continue;
       pushIssue(
@@ -268,9 +302,16 @@ export function runRussianGrammarCheck(
       const stem = m[3].toLowerCase();
       if (/[аяуеиоы]е$/.test(stem)) continue;
       const verbStart = m.index + m[1].length + m[2].length;
-      const origVerb = `${m[3]}тся`;
+      const origVerb = text.slice(verbStart, m.index + m[0].length);
+      // "Кому нравится музыка?", "Куда торопится поезд?" are finite clauses.
+      // A valid finite form is ambiguous even if an infinitive is also possible.
+      const requestForAdvice = /^к\s+кому$/i.test(m[1]) &&
+        /(?:^|[\s.!?])(?:подскажите|скажите|посоветуйте|уточните|объясните)[ \t]*,[ \t]*$/i.test(
+          text.slice(Math.max(0, m.index - 48), m.index)
+        ) && /^[ \t]*(?:[.!?…]|$)/.test(text.slice(verbStart + origVerb.length));
+      if (!requestForAdvice && dictionaryReadings(origVerb).some(p => p.tag.POS === 'VERB')) continue;
       const verbEnd = verbStart + origVerb.length;
-      const fixedVerb = `${m[3]}ться`;
+      const fixedVerb = matchInitialCase(origVerb, stem + 'ться');
       if (options.isValidWord && !options.isValidWord(fixedVerb.toLowerCase())) continue;
       pushIssue(
         `msc-local-gram-int-tsya-${verbStart}`,
@@ -285,10 +326,12 @@ export function runRussianGrammarCheck(
 
     FINITE_ITSYA_RE.lastIndex = 0;
     while ((m = FINITE_ITSYA_RE.exec(text)) !== null) {
+      if (/^\s+(?:хочет|будет|может|долж[а-яё]+|собирается|решил[ао]?|начал[ао]?|умеет|любит)(?![а-яё])/i.test(text.slice(m.index + m[0].length))) continue;
       const verbStart = m.index + m[1].length + m[2].length;
-      const origVerb = `${m[3]}иться`;
+      const origVerb = text.slice(verbStart, m.index + m[0].length);
       const verbEnd = verbStart + origVerb.length;
-      const fixedVerb = `${m[3]}ится`;
+      const fixedVerb = matchInitialCase(origVerb, m[3].toLowerCase() + 'ится');
+      if (dictionaryReadings(origVerb).length && !dictionaryReadings(fixedVerb).some(p => p.tag.POS === 'VERB')) continue;
       pushIssue(
         `msc-local-gram-itsya-${verbStart}`,
         'spelling',
@@ -304,6 +347,7 @@ export function runRussianGrammarCheck(
   // 2. Contextual confusables & prepositions
   V_TECHENII_RE.lastIndex = 0;
   while ((m = V_TECHENII_RE.exec(text)) !== null) {
+    if (nextWordReadings(text.slice(m.index + m[0].length)).some(p => p.tag.POS === 'NOUN' && !/^(?:секунд|минут|час|дн|сут|недел|месяц|год|лет|квартал|сезон|век|врем)/i.test(p.word))) continue;
     pushIssue(
       `msc-local-gram-tech-${m.index}`,
       'spelling',
@@ -389,6 +433,7 @@ export function runRussianGrammarCheck(
 
   V_ZAKLYUCHENII_RE.lastIndex = 0;
   while ((m = V_ZAKLYUCHENII_RE.exec(text)) !== null) {
+    if (text[m.index + m[0].length] === ',') continue;
     pushIssue(
       `msc-local-gram-zakl-${m.index}`,
       'spelling',
@@ -400,40 +445,47 @@ export function runRussianGrammarCheck(
     );
   }
 
+  if (options.enableStyle) {
+    for (const phrase of text.matchAll(REDUNDANT_PHRASE_RE)) {
+      const short = phrase[1] ?? phrase[2] ?? phrase[3] ?? phrase[4];
+      const replacement = phrase[3] ? matchInitialCase(phrase[0], short) : short;
+      pushIssue('msc-local-concise-' + phrase.index, 'style', phrase.index,
+        phrase.index + phrase[0].length, phrase[0], [replacement],
+        'В этой фразе повторяется один и тот же смысл. Можно написать короче.');
+    }
+  }
+
   ODET_CLOTHES_RE.lastIndex = 0;
   while ((m = ODET_CLOTHES_RE.exec(text)) !== null) {
+    if (mask.isMasked(m.index, m.index + m[0].length)) continue;
+    // A person between the verb and garment changes the construction.
+    // Accept only attributive modifiers, never a free sequence of words.
+    if (m[2] && !m[2].trim().split(/\s+/).every(word =>
+      dictionaryReadings(word.toLowerCase()).some(p => p.tag.POS === 'ADJF' && p.tag.CAse === 'accs')
+    )) continue;
     const fixedVerb = matchInitialCase(m[1], `на${m[1].slice(1).toLowerCase()}`);
     pushIssue(
       `msc-local-gram-odet-${m.index}`,
-      'style',
+      'logic',
       m.index,
-      m.index + m[0].length,
-      m[0],
-      [`${fixedVerb}${m[2]}`],
+      m.index + m[1].length,
+      m[1],
+      [fixedVerb],
       'Одевают кого-то, а одежду и вещи надевают: «надеть».'
-    );
-  }
-
-  BLAGODARYA_NEG_RE.lastIndex = 0;
-  while ((m = BLAGODARYA_NEG_RE.exec(text)) !== null) {
-    pushIssue(
-      `msc-local-gram-blag-${m.index}`,
-      'style',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [`${matchInitialCase(m[0], 'из-за')}${m[1]}`],
-      'Предлог «благодаря» используется для положительных причин; для сбоя или ошибки лучше «из-за».'
     );
   }
 
   OPLATIT_ZA_RE.lastIndex = 0;
   while ((m = OPLATIT_ZA_RE.exec(text)) !== null) {
+    // "Оплатить за клиента", "за месяц" and "за счёт..." denote a
+    // beneficiary, time or source, not a direct object of the payment.
+    const after = text.slice(m.index + m[0].length);
+    if (!/^\s+(?:проезд|доставку|услуг[уи]|заказ|товар[ы]?|покупк[уи]|подписку|билет[ы]?|проживание|обучение|ремонт|аренду|интернет|связь|парковку)(?![а-яё])/i.test(after)) continue;
     const verb = m[1];
     const zaplatit = matchInitialCase(verb, `запл${verb.slice(3)}`);
     pushIssue(
       `msc-local-gram-oplat-${m.index}`,
-      'punctuation',
+      'spelling',
       m.index,
       m.index + m[0].length,
       m[0],
@@ -475,6 +527,7 @@ export function runRussianGrammarCheck(
     item.regex.lastIndex = 0;
     while ((m = item.regex.exec(text)) !== null) {
       const original = m[0];
+      if (!phraseFitsContext(item.rule.pattern, text, m.index, m.index + original.length)) continue;
       const replacements = item.rule.replacements.map((r) => matchInitialCase(original, r));
       pushIssue(
         `msc-local-gram-ph-${item.id}-${m.index}`,
@@ -493,6 +546,9 @@ export function runRussianGrammarCheck(
     VERB_CHTO_COMMA_RE.lastIndex = 0;
     while ((m = VERB_CHTO_COMMA_RE.exec(text)) !== null) {
       const afterChto = text.slice(m.index + m[0].length);
+      if (!/^[^\S\r\n]+[\p{L}\d«"]/u.test(afterChto)) continue;
+      const particle = afterChto.match(/^[^\S\r\n]+то(?![а-яё-])/i);
+      if (particle && !isDemonstrativeTo(afterChto.slice(particle[0].length))) continue;
       // Fixed expressions with "что" that never take a comma: "что угодно", "что ли", "что попало", "что надо", "что бы то ни было"
       if (/^\s+(?:угодно|ли|попало|надо|бы\s+то\s+ни\s+было|нибудь|либо)(?![А-Яа-яЁё])/i.test(afterChto)) {
         continue;
@@ -515,7 +571,7 @@ export function runRussianGrammarCheck(
         continue;
       }
       const advStart = m.index + m[0].indexOf(m[1]);
-      const frag = `${m[1]} ${m[2]}`;
+      const frag = text.slice(advStart, m.index + m[0].length);
       pushIssue(
         `msc-local-gram-cm-takchto-${advStart}`,
         'punctuation',
@@ -533,6 +589,7 @@ export function runRussianGrammarCheck(
       if (NO_COMMA_BEFORE_CONJ_PREV.has(prev)) continue;
       // Avoid flagging "не только ..., но и" when prev is part of "не только"
       const conjLower = m[2].toLowerCase();
+      if (conjLower === 'но' && /^(?:одно|это|одно-единственное|большое|маленькое|есть|своё|свое)$/.test(prev)) continue;
       if (conjLower === 'но' && prev === 'только') continue;
       // NEVER insert comma before particle "хотя бы" / "хотя б" ("подтвердилась хотя бы на одном этапе")
       if (conjLower === 'хотя' && /^\s+бы?(?![А-Яа-яЁё])/i.test(text.slice(m.index + m[0].length))) {
@@ -551,6 +608,7 @@ export function runRussianGrammarCheck(
 
     CONJ_A_COMMA_RE.lastIndex = 0;
     while ((m = CONJ_A_COMMA_RE.exec(text)) !== null) {
+      if (m[2] !== 'а') continue;
       const prev = m[1].toLowerCase();
       if (NO_COMMA_BEFORE_CONJ_PREV.has(prev)) continue;
       // Skip "а именно" and "а также" handled by dedicated rules
@@ -571,10 +629,9 @@ export function runRussianGrammarCheck(
     while ((m = GREETING_COMMA_RE.exec(text)) !== null) {
       const greeting = m[1];
       const nextWord = m[2];
-      // Don't flag "Добрый день и спасибо" or "Привет от ..."
-      if (['и', 'от', 'из', 'для', 'всем', 'тебе', 'вам', 'друзья', 'коллеги'].includes(nextWord.toLowerCase())) {
-        continue;
-      }
+      if (/^(?:от|из|для|всем|тебе|вам|родным|дому|передай|передали|пришёл|пришел|прислал[аи]?)$/i.test(nextWord)) continue;
+      if (dictionaryReadings(nextWord).some(p => p.tag.CAse === 'datv')) continue;
+      if (greeting.includes(' ') && dictionaryReadings(nextWord).some(p => p.tag.PErs === '3per')) continue;
       pushIssue(
         `msc-local-gram-cm-greet-${m.index}`,
         'punctuation',
@@ -606,6 +663,8 @@ export function runRussianGrammarCheck(
 
     INTRO_START_RE.lastIndex = 0;
     while ((m = INTRO_START_RE.exec(text)) !== null) {
+      if (/^(?:таким образом|с одной стороны|с другой стороны)$/i.test(m[1]) &&
+          !/^(?:он[аио]?|мы|вы|ты|это|они|можно|нужно|следует|получается)$/i.test(m[2])) continue;
       pushIssue(
         `msc-local-gram-cm-intro1-${m.index}`,
         'punctuation',

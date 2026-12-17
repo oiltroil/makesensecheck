@@ -1,0 +1,31 @@
+{
+  "name": "current",
+  "node": "v22.23.5",
+  "samples": {
+    "doc": {
+      "chars": 26235,
+      "issues": 1,
+      "p50": 15.55,
+      "max": 39.61
+    },
+    "links": {
+      "chars": 12000,
+      "issues": 0,
+      "p50": 5.98,
+      "max": 9.15
+    },
+    "noisy": {
+      "chars": 5300,
+      "issues": 200,
+      "p50": 4.28,
+      "max": 8.05
+    }
+  },
+  "rowsPerCycle": 2385,
+  "heapMiB": [
+    54.46,
+    54.72,
+    54.84,
+    54.86
+  ]
+}

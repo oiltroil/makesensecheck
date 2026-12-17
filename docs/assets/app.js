@@ -1,6 +1,32 @@
 (() => {
   'use strict';
 
+  // A small engraved relief for the release label.
+  const mesh = document.querySelector('.mesh');
+  if (mesh) {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const project = (x, y) => {
+      const z = 29 * Math.exp(-((x - 12) ** 2 + (y - 10) ** 2) / 38)
+              + 16 * Math.exp(-((x - 22) ** 2 + (y - 6) ** 2) / 26);
+      return (5 + x * 3.45 + y * 1.42).toFixed(1) + ' ' + (38 + y * 1.04 - x * .49 - z).toFixed(1);
+    };
+    let d = '';
+    for (let y = 0; y <= 18; y++) {
+      for (let x = 0; x <= 27; x++) d += (x ? 'L' : 'M') + project(x, y);
+    }
+    for (let x = 0; x <= 27; x++) {
+      for (let y = 0; y <= 18; y++) d += (y ? 'L' : 'M') + project(x, y);
+    }
+    line.setAttribute('d', d);
+    mesh.appendChild(line);
+  }
+
+  function revealChange(element) {
+    if (!element || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    element.animate?.([{opacity: .45, translate: '0 4px'}, {opacity: 1, translate: '0 0'}],
+      {duration: 210, easing: 'ease-out'});
+  }
+
   // --- 1. Theme Toggle (auto system preference by default, persisted in localStorage) ---
   const themeToggle = document.getElementById('theme-toggle');
   if (themeToggle) {
@@ -47,6 +73,7 @@
 
   const SCENARIOS = {
     support: [
+      { type: 'text', text: 'Здравствуйте, Анна! ' },
       {
         type: 'issue',
         id: 'demo-punct',
@@ -54,11 +81,11 @@
         source: 'ИИ',
         original: 'Мы к сожалению',
         replacements: ['Мы, к сожалению,'],
-        explanation: 'Вводное слово «к сожалению» выделяется запятыми с двух сторон (нормы Розенталя).',
+        explanation: 'Вводное сочетание «к сожалению» выделяется запятыми с двух сторон (нормы Розенталя).',
         state: 'open',
         applied: null,
       },
-      { type: 'text', text: ' не успели сразу ' },
+      { type: 'text', text: ' не успели ' },
       {
         type: 'issue',
         id: 'demo-spell',
@@ -70,7 +97,7 @@
         state: 'open',
         applied: null,
       },
-      { type: 'text', text: ' с вашим заказом. Сейчас нужно ' },
+      { type: 'text', text: ' с заказом семян. Сегодня успеем ' },
       {
         type: 'issue',
         id: 'demo-logic-1',
@@ -82,43 +109,7 @@
         state: 'open',
         applied: null,
       },
-      { type: 'text', text: ' заказа ' },
-      {
-        type: 'issue',
-        id: 'demo-logic-2',
-        category: 'logic',
-        source: 'Офлайн',
-        original: 'более подробнее',
-        replacements: ['подробнее', 'более подробно'],
-        explanation: 'Двойная сравнительная степень: выберите один грамотный вариант.',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ', чтобы по вашему ' },
-      {
-        type: 'issue',
-        id: 'demo-style',
-        category: 'style',
-        source: 'ИИ',
-        original: 'заказу',
-        replacements: ['обращению', 'покупке', 'заявке'],
-        explanation: 'Тавтология: слово «заказ» повторяется 3 раза рядом. Замените точным синонимом в дательном падеже.',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' ' },
-      {
-        type: 'issue',
-        id: 'demo-passive',
-        category: 'style',
-        source: 'Офлайн',
-        original: 'бонусы начислились',
-        replacements: ['мы начислили бонусы', 'бонусы пришли'],
-        explanation: 'Страдательный залог прячет исполнителя (частый ИИ-шаблон): лучше прямо назвать, кто начислил бонусы, или написать «бонусы пришли».',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' без задержки.' },
+      { type: 'text', text: ' доставки и написать вам до вечера.' },
     ],
     chat: [
       {
@@ -128,7 +119,7 @@
         source: 'Офлайн',
         original: 'Ghbdtn',
         replacements: ['Привет'],
-        explanation: 'Ошибочная раскладка QWERTY вместо ЙЦУКЕН: переведено в кириллицу офлайн.',
+        explanation: 'Слово «Привет» набрано в английской раскладке.',
         state: 'open',
         applied: null,
       },
@@ -151,7 +142,7 @@
         category: 'style',
         source: 'Офлайн',
         original: 'было принято решение',
-        replacements: ['мы решили', 'приняли решение'],
+        replacements: ['мы решили', 'мы приняли решение'],
         explanation: 'Страдательный залог прячет исполнителя: лучше прямо назвать, кто принял решение.',
         state: 'open',
         applied: null,
@@ -181,7 +172,6 @@
   const editorEl = document.getElementById('demo-editor');
   const counterEl = document.getElementById('demo-badge-counter');
   const statsEl = document.getElementById('demo-stats');
-  const mascotEl = document.getElementById('demo-mascot');
   const mascotNoteEl = document.getElementById('demo-mascot-note');
   const fixAllBtn = document.getElementById('demo-fix-all');
   const undoBtn = document.getElementById('demo-undo');
@@ -209,7 +199,8 @@
     return segments.filter((s) => s.type === 'issue' && s.state === 'open');
   }
 
-  function hidePopover() {
+  function hidePopover(restoreFocus = false) {
+    if (restoreFocus) editorEl?.querySelector(".demo-issue.is-active")?.focus();
     activeIssueId = null;
     if (popoverEl) popoverEl.hidden = true;
     editorEl?.querySelectorAll('.demo-issue.is-active').forEach((n) => n.classList.remove('is-active'));
@@ -228,6 +219,7 @@
     target.applied = replacement;
     hidePopover();
     renderDemo();
+    (editorEl.querySelector(".demo-issue") || undoBtn)?.focus();
   }
 
   function ignoreIssue(issueId) {
@@ -237,6 +229,7 @@
     target.state = 'ignored';
     hidePopover();
     renderDemo();
+    (editorEl.querySelector(".demo-issue") || undoBtn)?.focus();
   }
 
   function openPopover(issue, anchorEl) {
@@ -282,6 +275,8 @@
 
     popoverEl.style.left = `${Math.round(left)}px`;
     popoverEl.style.top = `${Math.round(top)}px`;
+    popChips.firstElementChild?.focus({ preventScroll: true });
+    popoverEl.scrollIntoView({ block: "nearest" });
   }
 
   function renderDemo() {
@@ -303,11 +298,6 @@
           e.stopPropagation();
           openPopover(seg, span);
         });
-        span.addEventListener('mouseenter', () => {
-          if (window.matchMedia('(hover: hover)').matches) {
-            openPopover(seg, span);
-          }
-        });
         span.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -319,6 +309,7 @@
         const span = document.createElement('span');
         span.className = 'demo-fixed';
         span.textContent = seg.applied;
+        if (historyStack.at(-1)?.some(old => old.id === seg.id && old.state === 'open')) span.classList.add('just-fixed');
         editorEl.appendChild(span);
       } else {
         editorEl.appendChild(document.createTextNode(seg.original));
@@ -350,11 +341,14 @@
 
     if (badgeBtn) {
       badgeBtn.setAttribute('data-mood', mood);
+      badgeBtn.disabled = count === 0;
+      badgeBtn.title = count ? 'Открыть первое замечание в примере' : 'Замечаний нет';
+      badgeBtn.setAttribute('aria-label', badgeBtn.title);
     }
 
     if (fixAllBtn) {
       fixAllBtn.disabled = count === 0;
-      fixAllBtn.textContent = count > 0 ? `Исправить всё (${count})` : 'Текст чист ✓';
+      fixAllBtn.textContent = count > 0 ? `Исправить всё (${count})` : 'Готово ✓';
     }
 
     if (undoBtn) {
@@ -362,36 +356,42 @@
     }
 
     if (statsEl) {
-      const score = Math.min(10, 10 - count * 0.72).toFixed(1);
-      statsEl.textContent = count === 0 ? 'Чистота: 10.0/10 · Замечаний нет' : `Чистота: ${score}/10 · Замечаний: ${count}`;
+      statsEl.textContent = count ? 'Осталось ' + count + ' из ' + segments.filter(s => s.type === 'issue').length : '';
       statsEl.classList.toggle('is-clean', count === 0);
     }
 
-    if (mascotEl) {
-      mascotEl.setAttribute('data-mood', mood);
-    }
 
     if (mascotNoteEl) {
       if (count === 0) {
-        mascotNoteEl.textContent = 'Текст чист, можно отправлять.';
+        mascotNoteEl.textContent = 'Больше подсказок нет.';
       } else {
-        const word = count === 1 ? 'замечание' : count < 5 ? 'замечания' : 'замечаний';
-        mascotNoteEl.textContent = `Нашла ${count} ${word}: нажмите на подчёркнутое слово.`;
+        mascotNoteEl.textContent = 'Нажмите на подчёркнутый текст';
       }
     }
   }
 
-  scenarioTabs.forEach((tab) => {
+  scenarioTabs.forEach((tab, index) => {
+    tab.tabIndex = tab.classList.contains('is-active') ? 0 : -1;
+    tab.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      const next = scenarioTabs[(index + step + scenarioTabs.length) % scenarioTabs.length];
+      next.focus();
+      next.click();
+    });
     tab.addEventListener('click', () => {
       const next = tab.getAttribute('data-scenario');
       if (!next || !SCENARIOS[next] || next === currentScenario) return;
       currentScenario = next;
+      revealChange(editorEl);
       segments = cloneSegments(SCENARIOS[currentScenario]);
       historyStack = [];
       hidePopover();
       scenarioTabs.forEach((t) => {
         const active = t === tab;
         t.classList.toggle('is-active', active);
+        t.tabIndex = active ? 0 : -1;
         t.setAttribute('aria-selected', String(active));
       });
       renderDemo();
@@ -445,7 +445,7 @@
   if (popClose) {
     popClose.addEventListener('click', (e) => {
       e.stopPropagation();
-      hidePopover();
+      hidePopover(true);
     });
   }
 
@@ -464,7 +464,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') hidePopover();
+    if (e.key === 'Escape') hidePopover(true);
   });
 
   renderDemo();
@@ -523,16 +523,16 @@
             <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
           </clipPath>
         </defs>
-        <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#C6652B"/>
-        <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#A64E1E"/>
+        <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+        <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
         <g class="gp-ear-right-group">
-          <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#C6652B"/>
-          <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#A64E1E"/>
+          <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+          <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
         </g>
-        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#FAF7F2"/>
+        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
         <g clip-path="url(#${uid})">
-          <ellipse cx="32" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
-          <ellipse cx="96" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+          <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+          <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
           <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
         </g>
         <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
@@ -546,7 +546,7 @@
           <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.4" stroke-linecap="round"/>
           <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.4" stroke-linecap="round"/>
         </g>
-        <g class="gp-glasses" stroke="#0F766E" stroke-width="3.6" fill="none">
+        <g class="gp-glasses" stroke="#535E32" stroke-width="3.6" fill="none">
           <circle cx="45.5" cy="61" r="11.5"/>
           <circle cx="82.5" cy="61" r="11.5"/>
           <path d="M57 61H71" stroke-linecap="round"/>
@@ -555,7 +555,7 @@
           <path d="M39 50L50 53"/>
           <path d="M89 50L78 53"/>
         </g>
-        <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#D97A73"/>
+        <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
         <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
       </svg>`;
@@ -585,6 +585,7 @@
   function selectMood(mood, focusTab = false) {
     const info = MOOD_DATA[mood];
     if (!info) return;
+    if (activeMood !== mood) revealChange(moodMascotSvg);
     activeMood = mood;
 
     if (moodStagePanel) {
@@ -682,9 +683,9 @@
           el.textContent = `v${meta.version}`;
         });
       }
-      if (meta.zipSizeKb) {
+      if (meta.sizeFormatted || meta.zipSizeKb) {
         document.querySelectorAll('[data-msc-size]').forEach((el) => {
-          el.textContent = `${meta.zipSizeKb} КБ`;
+          el.textContent = meta.sizeFormatted || `${meta.zipSizeKb} КБ`;
         });
       }
     })

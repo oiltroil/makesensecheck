@@ -1,3 +1,4 @@
+import { chooseEdits } from './issueRanges';
 import type { IssueCategory, TextIssue } from '../types';
 import { collectCleanFixedSentences, type EditedRange } from './acceptedFixes';
 
@@ -23,7 +24,9 @@ export function shiftIssuesAfterEdits(
   appliedEdits: AppliedEditMeta[]
 ): TextIssue[] {
   return issues
-    .filter((i) => !appliedIds.has(i.id))
+    .filter((i) => !appliedIds.has(i.id) && !appliedEdits.some(
+      e => e.start < i.endOffset && i.startOffset < e.end
+    ))
     .map((i) => {
       let shift = 0;
       for (const edit of appliedEdits) {
@@ -41,7 +44,7 @@ export function computeFinalEditedRanges(appliedEdits: AppliedEditMeta[]): Edite
   return appliedEdits.map((edit) => {
     let shiftBefore = 0;
     for (const other of appliedEdits) {
-      if (other.end <= edit.start) {
+      if (other !== edit && other.end <= edit.start) {
         shiftBefore += other.delta;
       }
     }
@@ -56,42 +59,7 @@ export function applySingleIssueToText(
   issue: TextIssue,
   replacement: string
 ): ApplyIssuesResult {
-  if (
-    issue.startOffset < 0 ||
-    issue.endOffset > text.length ||
-    issue.endOffset < issue.startOffset
-  ) {
-    return {
-      text,
-      remainingIssues: issues,
-      cleanSentences: [],
-      appliedCount: 0,
-      editedRanges: [],
-    };
-  }
-
-  const nextText =
-    text.slice(0, issue.startOffset) + replacement + text.slice(issue.endOffset);
-  const edit: AppliedEditMeta = {
-    id: issue.id,
-    start: issue.startOffset,
-    end: issue.endOffset,
-    delta: replacement.length - (issue.endOffset - issue.startOffset),
-    replacement,
-  };
-  const remainingIssues = shiftIssuesAfterEdits(issues, new Set([issue.id]), [edit]);
-  const editedRanges: EditedRange[] = [
-    { start: issue.startOffset, end: issue.startOffset + replacement.length },
-  ];
-  const cleanSentences = collectCleanFixedSentences(nextText, editedRanges, remainingIssues);
-
-  return {
-    text: nextText,
-    remainingIssues,
-    cleanSentences,
-    appliedCount: 1,
-    editedRanges,
-  };
+  return applyChosen(text, issues, chooseEdits(text, [issue], replacement));
 }
 
 export function applyBatchIssuesToText(
@@ -99,33 +67,19 @@ export function applyBatchIssuesToText(
   issues: TextIssue[],
   category?: IssueCategory
 ): ApplyIssuesResult {
-  const candidates = [...issues]
-    .filter((i) => (!category || i.category === category) && i.replacements.length > 0)
-    .sort((a, b) => b.startOffset - a.startOffset);
+  const candidates = category ? issues.filter(i => i.category === category) : issues;
+  return applyChosen(text, issues, chooseEdits(text, candidates));
+}
 
-  let nextText = text;
-  let lastStart = Infinity;
+function applyChosen(text: string, issues: TextIssue[], chosen: ReturnType<typeof chooseEdits>): ApplyIssuesResult {
   const appliedIds = new Set<string>();
   const appliedEdits: AppliedEditMeta[] = [];
-
-  for (const iss of candidates) {
-    if (
-      iss.endOffset <= lastStart &&
-      iss.startOffset >= 0 &&
-      iss.endOffset <= nextText.length
-    ) {
-      const rep = iss.replacements[0];
-      nextText = nextText.slice(0, iss.startOffset) + rep + nextText.slice(iss.endOffset);
-      lastStart = iss.startOffset;
-      appliedIds.add(iss.id);
-      appliedEdits.push({
-        id: iss.id,
-        start: iss.startOffset,
-        end: iss.endOffset,
-        delta: rep.length - (iss.endOffset - iss.startOffset),
-        replacement: rep,
-      });
-    }
+  let nextText = text;
+  for (const [{ start, originalFragment, replacement }, { id }] of chosen) {
+    const end = start + originalFragment.length;
+    nextText = nextText.slice(0, start) + replacement + nextText.slice(end);
+    appliedIds.add(id);
+    appliedEdits.push({ id, start, end, delta: replacement.length - originalFragment.length, replacement });
   }
 
   if (appliedEdits.length === 0) {

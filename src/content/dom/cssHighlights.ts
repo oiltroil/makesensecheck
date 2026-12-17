@@ -1,3 +1,4 @@
+import { issueMark } from '../../core/issueRanges';
 import type { IssueCategory, TextIssue } from '../../types';
 import { createContentEditableRanges, type EditableElement, isTextInputElement } from './fieldAdapter';
 import type { IssueRect } from './geometry';
@@ -117,7 +118,7 @@ export function syncCssHighlights(
     style: [],
   };
 
-  const built = createContentEditableRanges(el, issues);
+  const built = createContentEditableRanges(el, issues.map(issueMark));
   const nextCached: CachedHighlightRange[] = [];
 
   for (const { item, range } of built) {
@@ -129,8 +130,8 @@ export function syncCssHighlights(
     ) {
       continue;
     }
-    buckets[item.category].push(range);
-    nextCached.push({ issue: item, range });
+    buckets[item.issue.category].push(range);
+    nextCached.push({ issue: item.issue, range });
   }
 
   cachedField = el;

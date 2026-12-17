@@ -25,6 +25,9 @@ interface IssuesDrawerProps {
   effectiveTone: TextTone;
   detectedTone?: DetectedTone;
   canUndo: boolean;
+  offlineOnly: boolean;
+  isCheckingLocal: boolean;
+  error: string | null;
   isCheckingDeep: boolean;
   onApplyOne: (issue: TextIssue, replacement: string) => void;
   onFixAll: (category?: IssueCategory) => void;
@@ -42,6 +45,9 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   effectiveTone,
   detectedTone,
   canUndo,
+  offlineOnly,
+  isCheckingLocal,
+  error,
   isCheckingDeep,
   onApplyOne,
   onFixAll,
@@ -52,7 +58,9 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   onRecheck,
   onClose,
 }) => {
-  const [filter, setFilter] = useState<IssueCategory | 'all'>('all');
+  const [selected, setFilter] = useState<IssueCategory | 'all'>('all');
+  const checking = isCheckingDeep || isCheckingLocal;
+  const recheckLabel = offlineOnly ? 'Проверить ещё раз офлайн' : 'Перепроверить нейросетью';
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
 
   const counts = useMemo(() => {
@@ -67,6 +75,13 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
     }
     return map;
   }, [issues]);
+
+  // The last issue in a category can disappear while others remain.
+  // Keep the remaining issues reachable even after the filter bar disappears.
+  const filter = selected !== 'all' && counts[selected] ? selected : 'all';
+  React.useEffect(() => {
+    if (selected !== filter) setFilter('all');
+  }, [selected, filter]);
 
   const activeCategoryCount = useMemo(
     () => (['spelling', 'punctuation', 'logic', 'style'] as IssueCategory[]).filter((c) => counts[c] > 0).length,
@@ -89,7 +104,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   );
 
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
-  const panelWidth = Math.min(390, Math.max(260, viewportW - 20));
+  const panelWidth = Math.min(390, Math.max(1, viewportW - 20));
   const maxPanelHeight = Math.min(480, window.innerHeight - 64);
 
   // Align relative to the bottom-right FloatingBadge without obscuring active text
@@ -134,19 +149,22 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-label="Замечания MakeSenseCheck"
+      aria-busy={checking}
       style={positionStyle}
       onMouseDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[10px] border border-slate-300 bg-white text-[13.5px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="msc-animate-in msc-paper pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[5px] border border-slate-300 bg-white text-[13.5px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
     >
       {/* Slim Header */}
       <div className="flex items-center justify-between gap-[8px] border-b border-slate-200 px-[12px] py-[9px] dark:border-slate-800">
         <div className="flex min-w-0 items-center gap-[8px]">
           <BrandLogo
             size={22}
-            mood={isCheckingDeep ? 'thinking' : issues.length > 0 ? 'alert' : 'happy'}
+            mood={checking ? 'thinking' : issues.length > 0 || error ? 'alert' : 'happy'}
             className="shrink-0"
           />
           <div className="flex min-w-0 items-center gap-[7px]">
@@ -172,7 +190,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
               type="button"
               onClick={onUndo}
               title="Отменить последнюю замену MakeSenseCheck"
-              className="inline-flex cursor-pointer items-center gap-[4px] rounded-[6px] px-[7px] py-[4px] text-[12px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/60"
+              className="inline-flex cursor-pointer items-center gap-[4px] rounded-[3px] px-[7px] py-[4px] text-[12px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/60"
             >
               <Undo2 className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
               Отменить
@@ -181,13 +199,13 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
           <button
             type="button"
             onClick={onRecheck}
-            disabled={isCheckingDeep}
-            aria-label="Перепроверить нейросетью"
-            title="Перепроверить нейросетью (Ctrl+Shift+E)"
-            className="cursor-pointer rounded-[6px] p-[5px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-brand-400"
+            disabled={checking}
+            aria-label={recheckLabel}
+            title={`${recheckLabel} (Ctrl+Shift+E)`}
+            className="cursor-pointer rounded-[3px] p-[5px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-brand-400"
           >
             <RotateCw
-              className={`h-[15px] w-[15px] ${isCheckingDeep ? 'animate-spin' : ''}`}
+              className={`h-[15px] w-[15px] ${checking ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -195,7 +213,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Закрыть панель"
-            className="cursor-pointer rounded-[6px] p-[5px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="cursor-pointer rounded-[3px] p-[5px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="h-[15px] w-[15px]" aria-hidden="true" />
           </button>
@@ -208,7 +226,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className={`cursor-pointer rounded-[6px] px-[8px] py-[4px] text-[12px] font-semibold transition-colors ${
+            aria-pressed={filter === 'all'}
+            className={`cursor-pointer rounded-[3px] px-[8px] py-[4px] text-[12px] font-semibold transition-colors ${
               filter === 'all'
                 ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -225,7 +244,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setFilter(cat)}
-                className={`inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] px-[8px] py-[4px] text-[12px] font-semibold transition-colors ${
+                aria-pressed={active}
+                className={`inline-flex cursor-pointer items-center gap-[5px] rounded-[3px] px-[8px] py-[4px] text-[12px] font-semibold transition-colors ${
                   active
                     ? 'text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -249,7 +269,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
           <button
             type="button"
             onClick={() => onFixAll(filter === 'all' ? undefined : filter)}
-            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-[6px] rounded-[6px] bg-brand-600 px-[12px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
+            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-[6px] rounded-[3px] bg-brand-600 px-[12px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
           >
             <CheckCheck className="h-[15px] w-[15px]" aria-hidden="true" />
             {filter === 'all'
@@ -263,7 +283,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => onFixAll('spelling')}
-                className="inline-flex cursor-pointer items-center gap-[4px] rounded-[6px] border border-red-300 bg-red-50 px-[9px] py-[6px] text-[12px] font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
+                className="inline-flex cursor-pointer items-center gap-[4px] rounded-[3px] border border-red-300 bg-red-50 px-[9px] py-[6px] text-[12px] font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
               >
                 Орфография ({spellingFixableCount})
               </button>
@@ -272,20 +292,25 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
       )}
 
       {/* Issues List */}
-      <div className="flex-1 space-y-[8px] overflow-y-auto p-[10px]">
+      <div className="flex-1 space-y-[8px] overflow-y-auto overscroll-contain p-[10px]">
+        {error && issues.length > 0 && (
+          <div role="alert" className="break-words px-[4px] text-amber-800 dark:text-amber-200">{error}</div>
+        )}
         {filteredIssues.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-[8px] py-[18px] text-center">
-            <BrandLogo size={52} variant="mascot" mood="happy" />
+          <div role="status" className="flex flex-col items-center justify-center gap-[8px] py-[18px] text-center">
+            <BrandLogo size={52} variant="mascot" mood={checking ? 'thinking' : error ? 'alert' : 'happy'} />
             <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100">
-              Ошибок не найдено, текст можно отправлять.
+              {checking ? 'Проверяем текст…' : error || 'Замечаний нет'}
             </div>
             <button
               type="button"
+              disabled={checking}
+              hidden={checking}
               onClick={onRecheck}
-              className="mt-[2px] inline-flex cursor-pointer items-center gap-[6px] rounded-[6px] bg-slate-100 px-[12px] py-[6px] text-[12.5px] font-semibold text-slate-800 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              className="mt-[2px] inline-flex cursor-pointer items-center gap-[6px] rounded-[3px] bg-slate-100 px-[12px] py-[6px] text-[12.5px] font-semibold text-slate-800 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <RotateCw className="h-[13.5px] w-[13.5px] text-brand-700 dark:text-brand-400" aria-hidden="true" />
-              Запустить глубокую проверку
+              {recheckLabel}
             </button>
           </div>
         ) : (
@@ -297,7 +322,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
             return (
               <article
                 key={issue.id}
-                className="rounded-[8px] border border-slate-200 bg-white p-[10px] transition-colors hover:border-brand-600 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-brand-400"
+                className="rounded-[3px] border border-slate-200 bg-white p-[10px] transition-colors hover:border-brand-600 dark:border-slate-700 dark:bg-slate-800/80 dark:hover:border-brand-400"
               >
                 <div className="mb-[5px] flex items-center justify-between gap-[8px]">
                   <button
@@ -323,7 +348,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                           e.stopPropagation();
                           onAddToDictionary(issue.originalFragment.trim(), issue);
                         }}
-                        className="cursor-pointer rounded-[6px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-brand-400"
+                        className="cursor-pointer rounded-[3px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-brand-400"
                       >
                         <BookPlus className="h-[14px] w-[14px]" aria-hidden="true" />
                       </button>
@@ -336,7 +361,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                         e.stopPropagation();
                         onIgnore(issue);
                       }}
-                      className="cursor-pointer rounded-[6px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+                      className="cursor-pointer rounded-[3px] p-[4px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
                     >
                       <EyeOff className="h-[14px] w-[14px]" aria-hidden="true" />
                     </button>
@@ -347,11 +372,11 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                   <span className="rounded-[5px] bg-red-50 px-[7px] py-[1px] font-medium text-slate-800 line-through decoration-red-500 decoration-2 dark:bg-red-950/60 dark:text-slate-100">
                     {issue.originalFragment}
                   </span>
-                  {issue.replacements[0] && (
+                  {issue.replacements.length > 0 && (
                     <>
                       <ArrowRight className="h-[13px] w-[13px] shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                       <span className="rounded-[5px] bg-emerald-50 px-[7px] py-[1px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        {issue.replacements[0]}
+                        {issue.replacements[0] || 'Удалить'}
                       </span>
                     </>
                   )}
@@ -405,11 +430,11 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                         }}
                         className={
                           idx === 0
-                            ? 'cursor-pointer rounded-[6px] bg-brand-600 px-[10px] py-[4px] text-[12.5px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
-                            : 'cursor-pointer rounded-[6px] border border-slate-300 bg-slate-50 px-[10px] py-[4px] text-[12.5px] font-medium text-slate-800 hover:border-brand-600 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:hover:border-brand-400'
+                            ? 'cursor-pointer rounded-[3px] bg-brand-600 px-[10px] py-[4px] text-[12.5px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
+                            : 'cursor-pointer rounded-[3px] border border-slate-300 bg-slate-50 px-[10px] py-[4px] text-[12.5px] font-medium text-slate-800 hover:border-brand-600 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 dark:hover:border-brand-400'
                         }
                       >
-                        {rep}
+                        {rep || 'Удалить'}
                       </button>
                     ))}
                   </div>

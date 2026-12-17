@@ -26,15 +26,23 @@ function copyRussianDictionaryPlugin(): Plugin {
       const dictDestDir = resolve(__dirname, 'dist/dictionaries');
 
       if (!existsSync(dictSrcDir)) {
-        console.warn('[MakeSenseCheck] Папка node_modules/dictionary-ru не найдена.');
-        return;
+        throw new Error('Не установлен dictionary-ru.');
       }
 
       mkdirSync(dictDestDir, { recursive: true });
       const affSrc = resolve(dictSrcDir, 'index.aff');
       const dicSrc = resolve(dictSrcDir, 'index.dic');
 
-      if (existsSync(affSrc) && existsSync(dicSrc)) {
+      // Standalone archives must carry the terms of their bundled resources.
+      const noticeDir = resolve(__dirname, 'dist/licenses');
+      mkdirSync(noticeDir, { recursive: true });
+      for (const pkg of ['dictionary-ru', 'react', 'react-dom', 'scheduler', 'lucide-react']) {
+        const license = pkg === 'dictionary-ru' ? 'license' : 'LICENSE';
+        copyFileSync(resolve(__dirname, 'node_modules', pkg, license), resolve(noticeDir, pkg + '.txt'));
+      }
+      copyFileSync(resolve(__dirname, 'LICENSE'), resolve(noticeDir, 'MakeSenseCheck.txt'));
+      if (!existsSync(affSrc) || !existsSync(dicSrc)) throw new Error('Неполный словарь dictionary-ru');
+      {
         copyFileSync(affSrc, resolve(dictDestDir, 'ru.aff'));
         copyFileSync(dicSrc, resolve(dictDestDir, 'ru.dic'));
         console.log('[MakeSenseCheck] Русский словарь (ru.aff, ru.dic) скопирован в dist/dictionaries/');
@@ -55,15 +63,14 @@ function copyRussianDictionaryPlugin(): Plugin {
         'suffixes.json',
         'paradigms.array',
       ];
-      if (existsSync(morphSrcDir)) {
+      if (!existsSync(morphSrcDir)) throw new Error('Не установлен словарь Az.Morph');
+      {
         mkdirSync(morphDestDir, { recursive: true });
         let copied = 0;
         for (const f of morphFiles) {
           const src = resolve(morphSrcDir, f);
-          if (existsSync(src)) {
-            copyFileSync(src, resolve(morphDestDir, f));
-            copied++;
-          }
+          copyFileSync(src, resolve(morphDestDir, f));
+          copied++;
         }
         console.log(`[MakeSenseCheck] OpenCorpora морфословарь (${copied} файлов) скопирован в dist/morph-dicts/`);
       }

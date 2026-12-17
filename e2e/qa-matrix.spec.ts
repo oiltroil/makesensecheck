@@ -482,6 +482,13 @@ test.describe('MakeSenseCheck QA Matrix: приватность, шрифты, �
     const ck = page.locator('#ce-ckeditor-sim');
     await ck.click();
     await ck.dispatchEvent('input');
+    // Both the missing comma and the typo are actionable. Applying the first
+    // through targetRanges must preserve the second at its shifted position.
+    await expect(badge).toHaveText('2', { timeout: 10_000 });
+    await badge.click();
+    await page.getByRole('button', { name: 'Уточните, пожалуйста', exact: true }).click();
+    await expect(ck).toHaveText('Уточните, пожалуйста, сохранился ли чек за ошыбка сегодня.');
+    await page.getByRole('button', { name: 'Закрыть панель' }).click();
     await expect(badge).toContainText('1', { timeout: 10_000 });
     await badge.click();
     const fixAllBtn = page.locator('#msc-shadow-host button', { hasText: 'Исправить всё' });

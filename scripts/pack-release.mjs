@@ -19,7 +19,8 @@ const docsDir = resolve(rootDir, 'docs');
 const docsIconsDir = resolve(docsDir, 'assets/icons');
 const publicIconsDir = resolve(rootDir, 'public/icons');
 const manifestPath = resolve(rootDir, 'public/manifest.json');
-const zipOutPath = resolve(docsDir, 'makesensecheck.zip');
+const local = process.argv.includes('--local');
+const zipOutPath = resolve(local ? rootDir : docsDir, local ? 'MakeSenseCheck-local.zip' : 'makesensecheck.zip');
 const docsIndexPath = resolve(docsDir, 'index.html');
 const releaseMetaPath = resolve(docsDir, 'release-meta.json');
 
@@ -71,7 +72,7 @@ function copyIconsAndNojekyll() {
 }
 
 async function createReleaseZip() {
-  console.log('[MakeSenseCheck] 3/4 Упаковка dist/ в docs/makesensecheck.zip...');
+  console.log('[MakeSenseCheck] Упаковка dist/ в', zipOutPath);
   if (!existsSync(distDir)) {
     throw new Error('Папка dist/ не найдена после сборки.');
   }
@@ -88,8 +89,15 @@ async function createReleaseZip() {
     compressionOptions: { level: 9 },
   });
 
-  mkdirSync(docsDir, { recursive: true });
+  if (!local) mkdirSync(docsDir, { recursive: true });
   writeFileSync(zipOutPath, buffer);
+  const saved = await JSZip.loadAsync(readFileSync(zipOutPath), { checkCRC32: true });
+  for (const {relPosix, fullPath} of files) {
+    const entry = saved.file(relPosix);
+    if (!entry || !(await entry.async('nodebuffer')).equals(readFileSync(fullPath))) {
+      throw new Error('Файл в архиве не соответствует сборке: ' + relPosix);
+    }
+  }
   return {
     fileCount: files.length,
     sizeBytes: statSync(zipOutPath).size,
@@ -123,11 +131,15 @@ function updateLandingMetadata(version, sizeBytes, sizeFormatted) {
 
 async function main() {
   runBuild();
-  copyIconsAndNojekyll();
+  if (!local) copyIconsAndNojekyll();
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const version = String(manifest.version || '1.0.0');
   const { fileCount, sizeBytes } = await createReleaseZip();
   const sizeFormatted = formatSizeRu(sizeBytes);
+  if (local) {
+    console.log('[MakeSenseCheck] Локальная сборка проверена:', fileCount, 'файлов,', sizeFormatted);
+    return;
+  }
   updateLandingMetadata(version, sizeBytes, sizeFormatted);
   console.log(
     `[MakeSenseCheck] Готово! Релиз v${version} (${fileCount} файлов, ${sizeFormatted}) -> docs/makesensecheck.zip`

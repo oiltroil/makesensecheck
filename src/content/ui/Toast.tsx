@@ -55,8 +55,8 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
           <button
             type="button"
             onClick={() => {
-              toast.onAction?.();
               onDismiss();
+              toast.onAction?.();
             }}
             className="mt-[8px] inline-flex items-center gap-[5px] rounded-[6px] bg-brand-600 px-[10px] py-[4px] text-[12px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
           >

@@ -4,10 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Политика приватности · MakeSenseCheck</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=2.0.0" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=field-1" />
   <script>
     (function () {
       try {
@@ -22,8 +19,8 @@
     .policy-wrap { max-width: 780px; margin: 0 auto; padding: 48px 20px 72px; }
     .policy-wrap h1 { font-size: clamp(1.7rem, 3vw, 2.2rem); margin: 0 0 12px; font-weight: 800; }
     .policy-wrap h2 { font-size: 1.15rem; margin: 28px 0 8px; font-weight: 700; }
-    .policy-wrap p, .policy-wrap li { color: var(--ink-muted); line-height: 1.65; font-size: 0.96rem; }
-    .policy-meta { font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 24px; }
+    .policy-wrap p, .policy-wrap li { color: var(--text-muted); line-height: 1.65; font-size: 0.96rem; }
+    .policy-meta { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 24px; }
     .policy-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; margin: 20px 0; }
   </style>
 </head>
@@ -31,10 +28,11 @@
   <header class="site-header">
     <div class="container header-inner">
       <a href="./index.html" class="brand">
-        <img src="./assets/icons/icon.svg?v=2.0.0" alt="" width="30" height="30" class="brand-icon" />
-        <span class="brand-name">MakeSenseCheck</span>
+        <span class="brand-name">MakeSense<span>/</span>Check</span>
       </a>
-      <a href="./index.html" class="github-btn"><span>На главную</span></a>
+      <a href="./index.html" class="github-btn" aria-label="На главную">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12H3m8-8-8 8 8 8"/></svg>
+          <span>На главную</span></a>
     </div>
   </header>
 
@@ -56,7 +54,7 @@
     <p>Когда включён автоматический ИИ-режим или вы запускаете глубокую проверку / перефразирование / подбор синонимов вручную, текст активного поля отправляется напрямую из браузера в API выбранного вами провайдера (Pollinations с флагом <code>private: true</code>, Z.ai, Yandex AI Studio, Gemini, Groq, OpenRouter, GitHub Models, ваш кастомный URL или локальная Ollama). При использовании Ollama или LM Studio текст не покидает ваш компьютер.</p>
 
     <h2>4. Проверка обновлений</h2>
-    <p>Раз в сутки расширение запрашивает статический файл <code>release-meta.json</code> на GitHub Pages, чтобы сообщить о новой версии. Никакие персональные данные или тексты при этом не передаются.</p>
+    <p>Когда вы нажимаете «Проверить обновления» в настройках, расширение запрашивает файл <code>release-meta.json</code> на GitHub Pages. Этот запрос не содержит проверяемого текста. Как при обычном посещении сайта, сервер получает технические данные соединения, включая IP-адрес.</p>
 
     <h2>5. Контакты (Privacy Policy Summary in English)</h2>
     <p>MakeSenseCheck does not operate any backend server, does not collect, sell, or share user data, and runs offline Russian proofreading locally inside the browser. AI proofreading requests are sent directly from the browser only to the AI provider explicitly selected by the user. All settings, API keys, custom dictionaries, and local history stay in <code>chrome.storage.local</code>. Contact via GitHub Issues: <a class="inline-link" href="https://github.com/oiltroil/makesensecheck/issues" target="_blank" rel="noopener noreferrer">oiltroil/makesensecheck</a>.</p>

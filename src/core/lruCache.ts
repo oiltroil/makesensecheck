@@ -64,6 +64,7 @@ export class SessionLruCache<V> extends LruCache<V> {
   private readonly storageKey: string;
   private readonly maxPersisted: number;
   private hydrated = false;
+  private revision = 0;
   private hydratePromise: Promise<void> | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -88,7 +89,9 @@ export class SessionLruCache<V> extends LruCache<V> {
           this.hydrated = true;
           return;
         }
+        const revision = this.revision;
         const data = await chrome.storage.session.get(this.storageKey);
+        if (revision !== this.revision) return;
         const raw = data[this.storageKey];
         if (Array.isArray(raw)) {
           const now = Date.now();
@@ -128,6 +131,8 @@ export class SessionLruCache<V> extends LruCache<V> {
   }
 
   override clear(): void {
+    this.revision++;
+    this.hydrated = true;
     super.clear();
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);

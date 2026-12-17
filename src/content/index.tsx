@@ -10,11 +10,11 @@ let mounted = false;
  * Dynamically mounted by `content-loader.js` on first editable field focus,
  * Ctrl+Shift+Y selection check, or Service Worker command.
  */
-export function mountMakeSenseCheckUi(initialContextText?: string): void {
+export function mountMakeSenseCheckUi(initialContextText: string | undefined, commandTarget: EventTarget): void {
   if (mounted || document.getElementById(MSC_SHADOW_HOST_ID)) {
     mounted = true;
     if (initialContextText) {
-      window.dispatchEvent(
+      commandTarget.dispatchEvent(
         new CustomEvent('msc:open-context-check', { detail: { text: initialContextText } })
       );
     }
@@ -48,7 +48,7 @@ export function mountMakeSenseCheckUi(initialContextText?: string): void {
   const root = createRoot(mountNode);
   root.render(
     <React.StrictMode>
-      <ContentApp initialContextText={initialContextText} />
+      <ContentApp initialContextText={initialContextText} commandTarget={commandTarget} />
     </React.StrictMode>
   );
 }

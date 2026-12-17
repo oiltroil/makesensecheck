@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   CheckCheck,
@@ -44,14 +44,20 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const triggerCheck = (sourceText: string, activeRef?: { current: boolean }) => {
+  const request = useRef(0);
+  const triggerCheck = (sourceText: string) => {
+    const id = ++request.current;
     setLoading(true);
+    setIssues([]);
+    setDetectedTone(undefined);
     setError(null);
     setErrorCode(null);
     onRunDeepCheck(sourceText)
       .then((res) => {
-        if (activeRef && !activeRef.current) return;
-        setIssues(res.issues ?? []);
+        if (id !== request.current) return;
+        setIssues((res.issues ?? []).filter(i =>
+          sourceText.slice(i.startOffset, i.endOffset) === i.originalFragment
+        ));
         setDetectedTone(res.detectedTone);
         if (res.error) {
           setError(res.error);
@@ -59,23 +65,20 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
         }
       })
       .catch((err) => {
-        if (activeRef && !activeRef.current) return;
+        if (id !== request.current) return;
         setError(err instanceof Error ? err.message : 'Ошибка проверки текста.');
       })
       .finally(() => {
-        if (!activeRef || activeRef.current) setLoading(false);
+        if (id === request.current) setLoading(false);
       });
   };
 
   useEffect(() => {
-    const activeRef = { current: true };
     setText(initialText);
     setHistory([]);
-    setIssues([]);
-    setDetectedTone(undefined);
-    triggerCheck(initialText, activeRef);
+    triggerCheck(initialText);
     return () => {
-      activeRef.current = false;
+      request.current++;
     };
   }, [initialText, onRunDeepCheck]);
 
@@ -235,8 +238,9 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
+                      const id = request.current;
                       await onGrantCloudConsent();
-                      triggerCheck(text);
+                      if (id === request.current) triggerCheck(text);
                     }}
                     className="inline-flex items-center gap-[5px] rounded-[6px] bg-brand-600 px-[9px] py-[4px] text-[12px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715]"
                   >

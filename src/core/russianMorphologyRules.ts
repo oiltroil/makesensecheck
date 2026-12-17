@@ -1,5 +1,6 @@
 import type { IssueCategory, TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
+import { dictionaryReadings, isDemonstrativeTo, nextWordReadings } from './russianMorphAnalyzer';
 
 function matchInitialCase(source: string, target: string): string {
   if (!source || !target) return target;
@@ -88,10 +89,6 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'по детски', replacements: ['по-детски'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-детски».' },
   { pattern: 'по мужски', replacements: ['по-мужски'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-мужски».' },
   { pattern: 'по женски', replacements: ['по-женски'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-женски».' },
-  { pattern: 'по прежнему', replacements: ['по-прежнему'], category: 'spelling', explanation: 'Наречие «по-прежнему» пишется через дефис.' },
-  { pattern: 'по своему', replacements: ['по-своему'], category: 'spelling', explanation: 'Наречие «по-своему» пишется через дефис.' },
-  { pattern: 'по настоящему', replacements: ['по-настоящему'], category: 'spelling', explanation: 'Наречие «по-настоящему» пишется через дефис.' },
-  { pattern: 'по видимому', replacements: ['по-видимому'], category: 'spelling', explanation: 'Вводное слово «по-видимому» пишется через дефис.' },
   { pattern: 'по немногу', replacements: ['понемногу'], category: 'spelling', explanation: 'Наречие «понемногу» пишется слитно.' },
   { pattern: 'во первых', replacements: ['во-первых'], category: 'spelling', explanation: 'Вводное слово «во-первых» пишется через дефис.' },
   { pattern: 'во вторых', replacements: ['во-вторых'], category: 'spelling', explanation: 'Вводное слово «во-вторых» пишется через дефис.' },
@@ -108,17 +105,7 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'кое где', replacements: ['кое-где'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-где».' },
   { pattern: 'кое как', replacements: ['кое-как'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-как».' },
   { pattern: 'кое куда', replacements: ['кое-куда'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-куда».' },
-  { pattern: 'кто нибудь', replacements: ['кто-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «кто-нибудь».' },
-  { pattern: 'что нибудь', replacements: ['что-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «что-нибудь».' },
-  { pattern: 'где нибудь', replacements: ['где-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «где-нибудь».' },
-  { pattern: 'как нибудь', replacements: ['как-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «как-нибудь».' },
-  { pattern: 'когда нибудь', replacements: ['когда-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «когда-нибудь».' },
   { pattern: 'куда нибудь', replacements: ['куда-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «куда-нибудь».' },
-  { pattern: 'кто либо', replacements: ['кто-либо'], category: 'spelling', explanation: 'Суффикс «-либо» пишется через дефис: «кто-либо».' },
-  { pattern: 'что либо', replacements: ['что-либо'], category: 'spelling', explanation: 'Суффикс «-либо» пишется через дефис: «что-либо».' },
-  { pattern: 'где либо', replacements: ['где-либо'], category: 'spelling', explanation: 'Суффикс «-либо» пишется через дефис: «где-либо».' },
-  { pattern: 'как либо', replacements: ['как-либо'], category: 'spelling', explanation: 'Суффикс «-либо» пишется через дефис: «как-либо».' },
-  { pattern: 'когда либо', replacements: ['когда-либо'], category: 'spelling', explanation: 'Суффикс «-либо» пишется через дефис: «когда-либо».' },
   { pattern: 'поллитра', replacements: ['пол-литра'], category: 'spelling', explanation: 'Перед «л» часть «пол-» пишется через дефис: «пол-литра».' },
   { pattern: 'поллимона', replacements: ['пол-лимона'], category: 'spelling', explanation: 'Перед «л» часть «пол-» пишется через дефис: «пол-лимона».' },
   { pattern: 'поларбуза', replacements: ['пол-арбуза'], category: 'spelling', explanation: 'Перед гласной часть «пол-» пишется через дефис: «пол-арбуза».' },
@@ -177,13 +164,11 @@ const ZA_TO_LITERAL_NEXT_RE =
 const PO_ETOMU_RE = /(?<![А-Яа-яЁё])по\s+этому(?![А-Яа-яЁё])/gi;
 const PO_ETOMU_NEUTER_DATIVE_RE =
   /^\s+(?:времени|имени|племени|знамени|пламени|семени|стремени|темени)(?![А-Яа-яЁё])/i;
-const PO_NOVOMU_RE = /(?<![А-Яа-яЁё])по\s+(новому|старому|моему|твоему|нашему|вашему)(?![А-Яа-яЁё])/gi;
+const PO_NOVOMU_RE = /(?<![А-Яа-яЁё])по\s+(новому|старому|моему|твоему|нашему|вашему|своему|прежнему|настоящему|видимому)(?![А-Яа-яЁё])/gi;
 const POL_HYPHEN_RE =
   /(?<![А-Яа-яЁё])пол\s+([аеёиоуыэюял][а-яё]{2,}|[А-ЯЁ][а-яё]{2,})(?![А-Яа-яЁё])/g;
-const INDEF_TO_RE =
-  /(?<![А-Яа-яЁё])(кто|что|где|куда|откуда|почему|зачем|когда|какой|какая|какое|какие)\s+то(?![А-Яа-яЁё])/gi;
-const INDEF_NIBUD_RE =
-  /(?<![А-Яа-яЁё])(кто|что|где|куда|откуда|когда|как|какой|какая|какое|какие|какого|какому|какую|каким|каком|каких|какими|чей|чья|чь[ёе]|чьи|сколько)\s+(нибудь|либо)(?![А-Яа-яЁё])/gi;
+const INDEFINITE_RE =
+  /(?<![\p{L}\d_-])(кто|кого|кому|кем|ком|что|чего|чему|чем|чём|где|куда|откуда|когда|почему|зачем|как|как(?:ой|ая|ое|ие|ого|ому|ую|им|ом|их|ими|ою)|чей|чь(?:я|[ёе]|и|его|ему|ей|ю|им|[её]м|их|ими)|скольк(?:о|их|им|ими))[^\S\r\n]+(то|нибудь|либо)(?![\p{L}\d_-])/giu;
 
 // "далеко не(сложный)", "вовсе не(нужно)" -> separate "не"
 const NE_INTENSIFIER_RE =
@@ -208,16 +193,118 @@ const PRE_PRI_RULES: Array<{ regex: RegExp; replacement: string; explanation: st
     explanation: 'В значении «находиться где-либо / в каком-либо состоянии» пишется «пребывать».',
   },
   {
-    regex: /(?<![А-Яа-яЁё])предать(?=\s+(?:значение|значения|форму|вид|уверенности|сил|огласке|смысл))/gi,
-    replacement: 'придать',
-    explanation: 'В значении «добавить качество или значение» пишется «придать» («придать значение»).',
-  },
-  {
     regex: /(?<![А-Яа-яЁё])приёмник(?=\s+(?:директора|руководителя|должности|бизнеса|традиций|трона))/gi,
     replacement: 'преемник',
     explanation: 'Продолжатель дела или должности пишется через «е»: «преемник».',
   },
 ];
+
+// Preserve the verb's aspect, mood and inflection. Arguments are bounded by
+// punctuation and checked against dictionary readings; no fuzzy substitutions.
+interface ParonymFrame {
+  from: string;
+  to: string;
+  explanation: string;
+  objects: Set<string>;
+  preposition?: string;
+  recipient?: boolean;
+  audience?: boolean;
+}
+const PARONYM_VERBS = new Map<string, ParonymFrame>();
+function registerParonym(lemmas: string[], frame: ParonymFrame) {
+  for (const lemma of lemmas) PARONYM_VERBS.set(lemma, frame);
+}
+registerParonym(['предать', 'предавать'], {
+  objects: new Set(['значение', 'значения', 'форму', 'вид', 'уверенности', 'уверенность', 'сил', 'смысл', 'силы', 'важность']),
+  from: 'пре', to: 'при',
+  explanation: 'В значении «добавить качество или значение» пишется «придать».',
+});
+registerParonym(['придать', 'придавать'], {
+  objects: new Set(['огласке', 'забвению', 'суду', 'анафеме']),
+  from: 'при', to: 'пре',
+  explanation: 'В значении «подвергнуть чему-либо» употребляется глагол «предать».',
+});
+registerParonym(['представить', 'представлять'], {
+  objects: new Set(['доступ', 'отсрочку', 'скидку', 'отпуск', 'льготу', 'возможность']),
+  from: 'предст', to: 'предост', recipient: true,
+  explanation: 'В значении «дать возможность воспользоваться» употребляется «предоставить».',
+});
+registerParonym(['предоставить', 'предоставлять'], {
+  objects: new Set(['докладчика', 'докладчицу', 'спикера', 'ведущего', 'ведущую', 'гостя', 'гостью', 'выступающего']),
+  from: 'предост', to: 'предст', audience: true,
+  explanation: 'В значении «познакомить кого-либо с аудиторией» употребляется «представить».',
+});
+registerParonym(['преступить', 'преступать'], {
+  objects: new Set(['работе', 'делу', 'занятиям', 'исполнению', 'проверке', 'выполнению', 'обсуждению', 'решению', 'разработке']),
+  from: 'пре', to: 'при', preposition: 'к',
+  explanation: 'В значении «начать» пишется «приступить к делу».',
+});
+registerParonym(['приступить', 'приступать'], {
+  objects: new Set(['закон', 'заповедь', 'черту']),
+  from: 'при', to: 'пре',
+  explanation: 'В значении «нарушить, перейти границу» пишется «преступить».',
+});
+registerParonym(['прибывать'], {
+  objects: new Set(['уверенности', 'неведении', 'растерянности', 'удивлении', 'заблуждении', 'здравии', 'унынии', 'бездействии']),
+  from: 'при', to: 'пре', preposition: 'в',
+  explanation: 'В значении «находиться в состоянии» пишется «пребывать».',
+});
+
+const PARONYM_CANDIDATE = /(?<![\p{L}\d_-])пр[еи](?:д|ступ|быв)[а-яё]+(?![\p{L}\d_-])/giu;
+const AUDIENCE = new Set(['публике', 'зрителям', 'аудитории', 'слушателям']);
+const dativeRecipient = (word: string) => word !== 'себе' && dictionaryReadings(word).some(p =>
+  p.tag.CAse === 'datv' && (p.tag.POS === 'NPRO' || (p.tag.POS === 'NOUN' && p.tag.anim))
+);
+
+function paronymFix(text: string, start: number, verb: string, mask: MaskMatcher) {
+  const lower = verb.toLowerCase();
+  const source = dictionaryReadings(lower).find(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN');
+  if (!source) return;
+  const frame = PARONYM_VERBS.get(source.normalize().word);
+  if (!frame) return;
+  let end = start + verb.length;
+  const args: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const next = /^[^\S\r\n]+([а-яё]+)(?![\p{L}\d_-])/iu.exec(text.slice(end, end + 64));
+    if (!next || mask.isMasked(end, end + next[0].length)) break;
+    end += next[0].length;
+    args.push(next[1].toLowerCase());
+  }
+  let j = 0;
+  if (frame.preposition && args[j++] !== frame.preposition) return;
+  const recipient = frame.audience ? (s: string) => AUDIENCE.has(s) : dativeRecipient;
+  let hasRecipient = false;
+  if (frame.recipient || frame.audience) {
+    const prev = /([а-яё]+)[^\S\r\n]+$/i.exec(text.slice(Math.max(0, start - 60), start))?.[1];
+    if (args[j] && recipient(args[j])) {
+      hasRecipient = true;
+      j++;
+    } else if (prev) hasRecipient = recipient(prev.toLowerCase());
+  }
+  const modifier = args[j];
+  if (!modifier) return;
+  if (!frame.objects.has(modifier)) {
+    const object = args[j + 1];
+    if (!object || !frame.objects.has(object)) return;
+    if (!dictionaryReadings(modifier).some(a => a.tag.POS === 'ADJF' && dictionaryReadings(object).some(n =>
+      a.tag.CAse === n.tag.CAse && a.tag.NMbr === n.tag.NMbr &&
+      (a.tag.NMbr === 'plur' || a.tag.GNdr === n.tag.GNdr)
+    ))) return;
+    j++;
+  }
+  if (frame.recipient || frame.audience) {
+    // «Представьте отпуск на море» and «представляю возможность как ...»
+    // can mean imagining or depicting. Require a beneficiary or audience.
+    const next = args[j + 1];
+    if (next === 'как' || (next === 'в' && args[j + 2] === 'виде')) return;
+    if (!hasRecipient && !(next && recipient(next)) &&
+        !(frame.recipient && args[j] === 'доступ' && next === 'к')) return;
+  }
+  const fixed = lower.replace(frame.from, frame.to);
+  if (!dictionaryReadings(fixed).some(p => p.tag.POS === source.tag.POS && p.tag.flex.join() === source.tag.flex.join())) return;
+  return { fixed: matchInitialCase(verb, fixed), reason: frame.explanation };
+}
+const FUSED_NE = /(?<![\p{L}\d_-])не([а-яё]{3,48})(?![\p{L}\d_-])/giu;
 
 export interface MorphologyOptions {
   enableSpelling: boolean;
@@ -250,7 +337,7 @@ export function runRussianMorphologyCheck(
     replacements: string[],
     explanation: string
   ) => {
-    if (mask.isMasked(start, end) || overlapsExisting(start, end)) return;
+    if (/[\r\n]/.test(original) || mask.isMasked(start, end) || overlapsExisting(start, end)) return;
     issues.push({
       id,
       category,
@@ -271,6 +358,12 @@ export function runRussianMorphologyCheck(
     item.regex.lastIndex = 0;
     while ((m = item.regex.exec(text)) !== null) {
       const orig = m[0];
+      const after = text.slice(m.index + orig.length, m.index + orig.length + 80);
+      if (item.rule.pattern === 'а так же' && /^(?:,?\s+)(?:как|и|точно)(?![а-яё])/i.test(after)) continue;
+      if (item.rule.pattern === 'от того что' && /завис[а-яё]*\s+$/i.test(text.slice(Math.max(0, m.index - 25), m.index))) continue;
+      if (item.rule.pattern === 'в виду того, что' && /име[а-яё]*\s+$/i.test(text.slice(Math.max(0, m.index - 25), m.index))) continue;
+      if (['во первых', 'во вторых', 'в третьих'].includes(item.rule.pattern) &&
+          nextWordReadings(after).some(p => p.tag.CAse === 'loct' && p.tag.NMbr === 'plur')) continue;
       // Guard "в последствии по делу"
       if (
         item.rule.pattern === 'в последствии' &&
@@ -293,6 +386,9 @@ export function runRussianMorphologyCheck(
   // 2. "также как" -> "так же"
   TAKZHE_KAK_RE.lastIndex = 0;
   while ((m = TAKZHE_KAK_RE.exec(text)) !== null) {
+    // "Сообщите также как..." may introduce a second indirect question.
+    const tail = text.slice(m.index + m[0].length);
+    if (!tail.startsWith(',') && !/^\s+как\s+и(?![а-яё])/i.test(tail)) continue;
     pushIssue(
       `msc-local-morph-takzhe-${m.index}`,
       'spelling',
@@ -309,9 +405,9 @@ export function runRussianMorphologyCheck(
   while ((m = CHTO_BY_RE.exec(text)) !== null) {
     const before = text.slice(Math.max(0, m.index - 28), m.index);
     const after = text.slice(m.index + m[0].length);
-    if (/^\s+ни(?![А-Яа-яЁё])/i.test(after)) continue;
+    if (/^(?:\s+[а-яё]+){0,3}\s+ни(?![А-Яа-яЁё])/i.test(after)) continue;
     if (CHTO_BY_QUESTION_PREV_RE.test(before)) continue;
-    const restOfSentence = text.slice(m.index, text.indexOf('\n', m.index) === -1 ? text.length : text.indexOf('\n', m.index));
+    const restOfSentence = text.slice(m.index, m.index + 200).split('\n', 1)[0];
     const endPunct = restOfSentence.match(/[.!?]/)?.[0];
     if (endPunct === '?') continue;
     const hasInfinitive = CHTO_BY_INF_NEXT_RE.test(after);
@@ -334,6 +430,7 @@ export function runRussianMorphologyCheck(
   while ((m = ZA_TO_AFTER_COMMA_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
     if (ZA_TO_LITERAL_NEXT_RE.test(after)) continue;
+    if (nextWordReadings(after).some(p => p.tag.GNdr === 'neut' && p.tag.CAse === 'accs')) continue;
     pushIssue(
       `msc-local-morph-zato-${m.index}`,
       'spelling',
@@ -350,10 +447,13 @@ export function runRussianMorphologyCheck(
   while ((m = PO_ETOMU_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
     if (INDECLINABLE_NEUTER_RE.test(after) || PO_ETOMU_NEUTER_DATIVE_RE.test(after)) continue;
-    const nextWord = after.match(/^\s+([а-яё]+)/i)?.[1]?.toLowerCase() ?? '';
-    if (!nextWord) continue;
-    // Dative singular nouns/adjectives agreeing with "этому" end in -у/-ю/-ому/-ему
-    if (/(?:у|ю|ому|ему)$/.test(nextWord) && !POETOMU_CLAUSE_NEXT_RE.test(after)) continue;
+    // Intervening particles and adverbs do not settle the reading. Compare
+    // «по этому уже известному пути» with «поэтому уже выезжаем».
+    const tail = after.replace(/^(?:[ \t]+(?:пока|уже|ещ[ёе]|не|так|весьма|очень|давно)(?=[ \t])){1,3}/i, '');
+    if (!/^[ \t]+[а-яё]/i.test(tail) || INDECLINABLE_NEUTER_RE.test(tail)) continue;
+    const readings = nextWordReadings(tail);
+    if (readings.some(p => p.tag.CAse === 'datv')) continue;
+    if (!POETOMU_CLAUSE_NEXT_RE.test(tail) && !readings.some(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN')) continue;
     pushIssue(
       `msc-local-morph-poetomu-${m.index}`,
       'spelling',
@@ -371,6 +471,8 @@ export function runRussianMorphologyCheck(
     const after = text.slice(m.index + m[0].length);
     if (INDECLINABLE_NEUTER_RE.test(after)) continue;
     const secondLower = m[1].toLowerCase();
+    const next = nextWordReadings(after);
+    if (next.some(p => p.tag.CAse === 'datv')) continue;
     const isEndOrPunct = /^\s*(?:[,.;:!?]|$|\n)/.test(after);
     if (
       (secondLower === 'моему' || secondLower === 'твоему' || secondLower === 'нашему' || secondLower === 'вашему') &&
@@ -385,7 +487,9 @@ export function runRussianMorphologyCheck(
         continue;
       }
       // Require a clear verb/adverb/conjunction continuation rather than an unknown noun
-      if (!PO_NOVOMU_VERB_NEXT_RE.test(after) && !/^(?:и|а|но|или|в|на|с|к|по|для|что|как|уже|ещё|еще|теперь|сейчас|здесь|тут)$/.test(nextWord)) {
+      const adverbial = next.some(p => ['VERB', 'INFN', 'ADVB', 'ADJS', 'PRTS'].includes(p.tag.POS ?? '')) ||
+        (secondLower === 'настоящему' && next.some(p => p.tag.POS === 'ADJF'));
+      if (!adverbial && !PO_NOVOMU_VERB_NEXT_RE.test(after) && !/^(?:и|а|но|или|в|на|с|к|по|для|что|как|уже|ещё|еще|теперь|сейчас|здесь|тут)$/.test(nextWord)) {
         continue;
       }
     }
@@ -426,32 +530,18 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 8. "кто то / что то / где то / какая то" -> "кто-то / что-то / где-то / какая-то"
-  INDEF_TO_RE.lastIndex = 0;
-  while ((m = INDEF_TO_RE.exec(text)) !== null) {
+  // 8. A single inflected pronoun inventory for all three indefinite postfixes.
+  INDEFINITE_RE.lastIndex = 0;
+  while ((m = INDEFINITE_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
-    // Avoid demonstrative "что то письмо" / "что то же самое"
-    if (/^\s+(?:самое|же|дело|письмо|здание|место|время|слово|решение|сообщение|утро|лето|фото|видео|окно|поле|море|дерево)/i.test(after)) {
-      continue;
-    }
-    const fixed = matchInitialCase(m[0], `${m[1].toLowerCase()}-то`);
-    pushIssue(
-      `msc-local-morph-to-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [fixed],
-      `Неопределённая частица «-то» пишется через дефис: «${fixed}».`
-    );
-  }
-
-  // 8b. Universal indefinite pronouns with "-нибудь / -либо" ("какой нибудь" -> "какой-нибудь")
-  INDEF_NIBUD_RE.lastIndex = 0;
-  while ((m = INDEF_NIBUD_RE.exec(text)) !== null) {
+    const suffix = m[2].toLowerCase();
+    if (suffix === 'то' && (isDemonstrativeTo(after) || /^\s*:/.test(after))) continue;
+    if (suffix === 'либо' && /^[^.!?\n]{1,90},\s*либо(?![а-яё])/i.test(after)) continue;
+    // "Как то ... то ..." can also introduce alternating actions.
+    if (suffix === 'то' && /^[^.!?\n]{1,90},\s*то(?![а-яё])/i.test(after)) continue;
     const fixed = matchInitialCase(m[0], `${m[1].toLowerCase()}-${m[2].toLowerCase()}`);
     pushIssue(
-      `msc-local-morph-nibud-${m.index}`,
+      'msc-local-morph-' + (suffix === 'то' ? 'to-' : 'nibud-') + m.index,
       'spelling',
       m.index,
       m.index + m[0].length,
@@ -466,6 +556,9 @@ export function runRussianMorphologyCheck(
   while ((m = NE_INTENSIFIER_RE.exec(text)) !== null) {
     const fullNeWord = `не${m[2].toLowerCase()}`;
     if (isInseparableNeWord(fullNeWord)) continue;
+    const positive = dictionaryReadings(m[2]);
+    if (positive.length && !positive.some(p => ['ADJF', 'ADJS', 'ADVB', 'PRTF'].includes(p.tag.POS ?? ''))) continue;
+    if (!positive.length && options.isValidWord && !options.isValidWord(m[2].toLowerCase())) continue;
     const fixed = `${m[1]} не ${m[2]}`;
     pushIssue(
       `msc-local-morph-ne-int-${m.index}`,
@@ -508,8 +601,8 @@ export function runRussianMorphologyCheck(
     const stem = m[3].toLowerCase();
     if (/[аяуеиоы]е$/.test(stem)) continue;
     const verbStart = m.index + m[1].length + m[2].length;
-    const origVerb = `${m[3]}тся`;
-    const fixedVerb = `${m[3]}ться`;
+    const origVerb = text.slice(verbStart, m.index + m[0].length);
+    const fixedVerb = matchInitialCase(origVerb, stem + 'ться');
     if (options.isValidWord && !options.isValidWord(fixedVerb.toLowerCase())) continue;
     pushIssue(
       `msc-local-gram-tsya-ext-${verbStart}`,
@@ -524,9 +617,14 @@ export function runRussianMorphologyCheck(
 
   EXT_FINITE_TSYA_RE.lastIndex = 0;
   while ((m = EXT_FINITE_TSYA_RE.exec(text)) !== null) {
-    const origVerb = `${m[2]}ться`;
+    const origVerb = m[0].slice(-m[2].length - 4);
     const verbStart = m.index + m[0].length - origVerb.length;
-    const fixedVerb = `${m[2]}тся`;
+    const fixedVerb = matchInitialCase(origVerb, m[2].toLowerCase() + 'тся');
+    if (dictionaryReadings(origVerb).some(p => p.tag.POS === 'INFN')) {
+      // "Это может мне нравиться", "должно всё получиться".
+      const preceding = text.slice(Math.max(0, m.index - 50), m.index);
+      if (/(?:мож[а-яё]*|мог[а-яё]*|долж[а-яё]+|хоч[а-яё]+|буд[а-яё]+|как|чтобы|нужно|зачем)(?:\s+[а-яё]+){0,2}\s+$/i.test(preceding)) continue;
+    }
     pushIssue(
       `msc-local-gram-itsya-ext-${verbStart}`,
       'spelling',
@@ -553,6 +651,32 @@ export function runRussianMorphologyCheck(
         pr.explanation
       );
     }
+  }
+
+  for (const match of text.matchAll(PARONYM_CANDIDATE)) {
+    const verb = match[0];
+    const start = match.index!;
+    const result = paronymFix(text, start, verb, mask);
+    if (result) pushIssue(
+      'msc-local-morph-context-' + start, 'spelling',
+      start, start + verb.length, verb, [result.fixed], result.reason
+    );
+  }
+
+  // Only split an unknown whole token if *all* dictionary readings of the
+  // remainder are verbs. A predicted parse alone is not sufficient.
+  for (const match of text.matchAll(FUSED_NE)) {
+    const [word, remainder] = match;
+    const lower = word.toLowerCase();
+    const start = match.index!;
+    if (lower.startsWith('недо') || isInseparableNeWord(lower) || mask.isMasked(start, start + word.length)) continue;
+    if (dictionaryReadings(lower).length || options.isValidWord?.(lower)) continue;
+    const readings = dictionaryReadings(remainder);
+    if (!readings.length || !readings.every(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN')) continue;
+    pushIssue(
+      'msc-local-morph-ne-verb-' + start, 'spelling', start, start + word.length, word,
+      [matchInitialCase(word, 'не ' + remainder.toLowerCase())], 'Частица «не» с этим глаголом пишется раздельно.'
+    );
   }
 
   return issues;

@@ -143,6 +143,9 @@ export function isValidProductiveRussianWord(
     const prefix = SHORT_PRODUCTIVE_PREFIXES[i];
     if (wordLower.length >= prefix.length + 5 && wordLower.startsWith(prefix)) {
       const rest = wordLower.slice(prefix.length);
+      // «вне-» forms adjectives and nouns. A coincidental past-tense verb
+      // («вне» + «доили») must not suppress checking the entire token.
+      if (prefix === 'вне' && /[аяеиуы]л[аои]?(?:сь|ся)?$/.test(rest)) continue;
       if (hasExact(rest)) {
         return true;
       }

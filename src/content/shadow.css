@@ -35,13 +35,13 @@
 
 .msc-root button:focus-visible,
 .msc-root a:focus-visible {
-  outline: 2px solid #0f766e !important;
+  outline: 2px solid #535E32 !important;
   outline-offset: 2px;
 }
 
 .msc-root.dark button:focus-visible,
 .msc-root.dark a:focus-visible {
-  outline-color: #2dd4bf !important;
+  outline-color: #BBC982 !important;
 }
 
 .msc-underline {
@@ -111,19 +111,33 @@
 @keyframes mscFadeUp {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    translate: 0 4px;
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    translate: 0 0;
   }
 }
 
 .msc-animate-in {
-  animation: mscFadeUp 120ms ease-out;
+  animation: mscFadeUp 160ms cubic-bezier(.16,.84,.35,1);
+}
+
+.msc-paper { background: #fcfbf3; }
+.msc-paper > div:first-child { border-top: 3px solid #535e32; }
+.dark .msc-paper > div:first-child { border-top-color: #bbc982; }
+.msc-paper button { transition: background-color 140ms, color 140ms; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .msc-mood { animation: mscNotice 220ms ease-out; }
+  @keyframes mscNotice {
+    from { opacity: .7; translate: 0 2px; }
+    55% { translate: 0 -1px; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .msc-root *, .msc-root *::after, .msc-root *::before { animation: none !important; transition: none !important; }
   .msc-animate-in,
   .msc-underline {
     animation: none !important;

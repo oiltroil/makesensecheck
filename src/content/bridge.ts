@@ -36,7 +36,9 @@ interface CkEditor5Instance {
 
 interface QuillInstance {
   getSelection?: (focus?: boolean) => { index: number; length: number } | null;
-  getText?: () => string;
+  getText?: (index: number, length: number) => string;
+  getFormat?: (index: number, length: number) => Record<string, unknown>;
+  updateContents?: (delta: { ops: unknown[] }, source: string) => unknown;
   deleteText?: (index: number, length: number, source?: string) => void;
   insertText?: (index: number, text: string, source?: string) => void;
   setSelection?: (index: number, length?: number, source?: string) => void;
@@ -113,7 +115,7 @@ function findTinyMce(el: HTMLElement): TinyMceEditor | null {
   if (!tm) return null;
   if (tm.activeEditor) {
     const body = tm.activeEditor.getBody?.();
-    if (!body || body === el || body.contains(el) || el.contains(body)) {
+    if (body && (body === el || body.contains(el) || el.contains(body))) {
       return tm.activeEditor;
     }
   }
@@ -159,10 +161,15 @@ function findFroala(el: HTMLElement): FroalaEditor | null {
 }
 
 function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { ok: boolean; method: string } {
-  const { replacement, originalText, startOffset } = detail;
+  const { replacement, originalText } = detail;
   const mode = detail.mode ?? 'all';
   const sel = window.getSelection();
   const domRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+
+  const matches = () => domRange && el.isConnected && el.isContentEditable &&
+    el.contains(domRange.commonAncestorContainer) &&
+    domRange.toString().replace(/[\u200B-\u200D\uFEFF]/g, '') === originalText;
+  if (!matches()) return { ok: false, method: 'stale-selection' };
 
   if (mode === 'api' || mode === 'all') {
     // 1. CKEditor 5 (direct DOM Range -> View Range -> Model Range conversion, immune to stale selection!)
@@ -184,10 +191,7 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
             return { ok: true, method: 'ckeditor5-domToModel' };
           }
         }
-        ck5.model.change((writer) => {
-          ck5.model!.insertContent(writer.createText(replacement), ck5.model!.document?.selection);
-        });
-        return { ok: true, method: 'ckeditor5-model' };
+        // A missing DOM-to-model mapping must not fall back to a possibly stale selection.
       } catch {
         // Fall through to next adapter
       }
@@ -195,28 +199,21 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
 
     // 2. Quill (Delta API)
     const quill = findQuill(el);
-    if (quill?.deleteText && quill.insertText) {
+    if (quill?.updateContents && quill.getText && quill.getSelection) {
       try {
-        const qSel = quill.getSelection?.(true);
-        if (qSel && qSel.length > 0) {
-          quill.deleteText(qSel.index, qSel.length, 'user');
-          quill.insertText(qSel.index, replacement, 'user');
-          quill.setSelection?.(qSel.index + replacement.length, 0, 'silent');
+        const qSel = quill.getSelection(true);
+        if (qSel && qSel.length === originalText.length && matches() &&
+            quill.getText(qSel.index, qSel.length) === originalText) {
+          const attributes = quill.getFormat?.(qSel.index, qSel.length);
+          const ops: unknown[] = [];
+          if (qSel.index) ops.push({ retain: qSel.index });
+          if (replacement) ops.push({ insert: replacement, attributes });
+          if (qSel.length) ops.push({ delete: qSel.length });
+          quill.updateContents({ ops }, 'user');
           return { ok: true, method: 'quill-selection' };
         }
-        const fullText = quill.getText?.() ?? '';
-        if (originalText) {
-          let idx = fullText.indexOf(originalText, Math.max(0, startOffset - 24));
-          if (idx === -1) idx = fullText.indexOf(originalText);
-          if (idx !== -1) {
-            quill.deleteText(idx, originalText.length, 'user');
-            quill.insertText(idx, replacement, 'user');
-            quill.setSelection?.(idx + replacement.length, 0, 'silent');
-            return { ok: true, method: 'quill-offset' };
-          }
-        }
       } catch {
-        // Fall through
+        // Fall through to the validated DOM range. Never search for the first duplicate.
       }
     }
 
@@ -224,8 +221,8 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
     const pmView = findProseMirrorView(el);
     if (pmView?.dispatch && pmView.state?.tr) {
       try {
-        let from = pmView.state.selection?.from ?? -1;
-        let to = pmView.state.selection?.to ?? -1;
+        let from = -1;
+        let to = -1;
         if (domRange && typeof pmView.posAtDOM === 'function') {
           const domFrom = pmView.posAtDOM(domRange.startContainer, domRange.startOffset);
           const domTo = pmView.posAtDOM(domRange.endContainer, domRange.endOffset);
@@ -249,6 +246,7 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
     if (tiny) {
       try {
         tiny.focus?.();
+        if (!matches()) return { ok: false, method: 'stale-selection' };
         if (tiny.selection?.setContent) {
           tiny.selection.setContent(escapeHtml(replacement));
           return { ok: true, method: 'tinymce-selection' };
@@ -267,6 +265,7 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
     if (ck4?.insertText) {
       try {
         ck4.focus?.();
+        if (!matches()) return { ok: false, method: 'stale-selection' };
         ck4.insertText(replacement);
         return { ok: true, method: 'ckeditor4-insertText' };
       } catch {

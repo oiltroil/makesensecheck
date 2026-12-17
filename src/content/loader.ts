@@ -58,17 +58,19 @@ let uiLoaded = false;
 let uiLoading: Promise<void> | null = null;
 let pendingContextText: string | undefined;
 let pendingDeepTrigger = false;
+// Private target shared only with the imported extension UI, never the page window.
+const commandTarget = new EventTarget();
 
 function dispatchDeferredCommands(): void {
   if (pendingContextText) {
     const text = pendingContextText;
     pendingContextText = undefined;
-    window.dispatchEvent(new CustomEvent('msc:open-context-check', { detail: { text } }));
+    commandTarget.dispatchEvent(new CustomEvent('msc:open-context-check', { detail: { text } }));
   }
   if (pendingDeepTrigger) {
     pendingDeepTrigger = false;
     window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('msc:trigger-deep-check'));
+      commandTarget.dispatchEvent(new CustomEvent('msc:trigger-deep-check'));
     }, 60);
   }
 }
@@ -87,11 +89,11 @@ function loadUi(initialContextText?: string, triggerDeepAfterMount = false): voi
     try {
       const uiUrl = chrome.runtime.getURL('content-ui.js');
       const mod = (await import(uiUrl)) as {
-        mountMakeSenseCheckUi?: (ctxText?: string) => void;
+        mountMakeSenseCheckUi?: (ctxText: string | undefined, target: EventTarget) => void;
       };
       const firstCtx = pendingContextText;
       pendingContextText = undefined;
-      mod.mountMakeSenseCheckUi?.(firstCtx);
+      mod.mountMakeSenseCheckUi?.(firstCtx, commandTarget);
       uiLoaded = true;
       document.removeEventListener('focusin', onBootstrapFocus, true);
       document.removeEventListener('keydown', onBootstrapKeyDown, true);
@@ -112,6 +114,7 @@ function onBootstrapFocus(e: FocusEvent): void {
 
 // Ctrl+Shift+Y (Cmd+Shift+Y): check selected text; Ctrl+Shift+E: deep check even before focus
 function onBootstrapKeyDown(e: KeyboardEvent): void {
+  if (!e.isTrusted || e.isComposing) return;
   if (
     (e.ctrlKey || e.metaKey) &&
     e.shiftKey &&

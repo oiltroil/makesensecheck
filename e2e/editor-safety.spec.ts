@@ -1,0 +1,173 @@
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import path from 'node:path';
+
+const extension = process.env.MSC_TEST_EXTENSION || path.resolve('dist');
+let context: BrowserContext;
+let page: Page;
+
+test.beforeAll(async () => {
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: true,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+  if (!context.serviceWorkers().length) await context.waitForEvent('serviceworker');
+  await context.route('http://127.0.0.1/editor', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><html lang="ru"><meta charset="utf-8">
+      <style>textarea, input, div[contenteditable] {display:block;width:500px;min-height:60px;margin:60px}</style>
+      <textarea></textarea><input type="text"><div id="rich" contenteditable="true">Текст.</div></html>`,
+  }));
+});
+test.beforeEach(async () => {
+  page = await context.newPage();
+  await page.goto('http://127.0.0.1/editor');
+});
+test.afterEach(async () => { await page?.close(); });
+test.afterAll(async () => { await context?.close(); });
+
+const badge = () => page.locator('#msc-shadow-host [data-msc-badge="true"]');
+const fix = () => page.locator('#msc-shadow-host button', { hasText: 'Исправить всё' });
+const undo = () => page.locator('#msc-shadow-host [role="status"] button', { hasText: 'Отменить' });
+
+async function openIssues() {
+  await expect(badge()).toContainText(/[1-9]/, { timeout: 10_000 });
+  await badge().click();
+  await expect(fix()).toBeVisible();
+}
+
+test('Одна транзакция на пакет, сохраняет обратное выделение и восстанавливает его при отмене', async () => {
+  const ta = page.locator('textarea');
+  const before = 'Наш програмист уверен. Это ошыбка в письме.';
+  await ta.fill(before);
+  await openIssues();
+  await ta.evaluate((el: HTMLTextAreaElement) => {
+    el.setSelectionRange(el.value.indexOf('в письме'), el.value.length, 'backward');
+    el.dataset.inputs = '0';
+    el.addEventListener('input', () => { el.dataset.inputs = String(Number(el.dataset.inputs) + 1); });
+  });
+  const selection = () => ta.evaluate((el: HTMLTextAreaElement) =>
+    [el.value.slice(el.selectionStart, el.selectionEnd), el.selectionDirection]);
+  await fix().click();
+  await expect(ta).toHaveValue('Наш программист уверен. Это ошибка в письме.');
+  await expect(ta).toHaveAttribute('data-inputs', '1');
+  expect(await selection()).toEqual(['в письме.', 'backward']);
+  await undo().click();
+  await expect(ta).toHaveValue(before);
+  expect(await selection()).toEqual(['в письме.', 'backward']);
+});
+
+test('Отмена никогда не затирает текст, введённый вслед за исправлением', async () => {
+  const ta = page.locator('textarea');
+  await ta.fill('Ошыбка.');
+  await openIssues();
+  await fix().click();
+  await expect(ta).toHaveValue('Ошибка.');
+  await ta.press('End');
+  await page.keyboard.insertText(' Мой ответ.');
+  await undo().click();
+  await expect(ta).toHaveValue('Ошибка. Мой ответ.');
+  await expect(page.locator('#msc-shadow-host')).toContainText('Не удалось отменить');
+});
+
+test('Старая диагностика не применяется, если скрипт страницы подменил контекст без input', async () => {
+  const ta = page.locator('textarea');
+  await ta.fill('Это ошыбка.');
+  await openIssues();
+  await ta.evaluate((el: HTMLTextAreaElement) => { el.value = 'Это ошыбка в другом тексте.'; });
+  await fix().click();
+  await expect(ta).toHaveValue('Это ошыбка в другом тексте.');
+});
+
+test('Динамический rich text перепроверяется без input и сохраняет разметку и курсор', async () => {
+  const rich = page.locator('#rich');
+  await rich.click();
+  await expect(badge()).toBeVisible();
+  await rich.evaluate(el => {
+    el.innerHTML = '<p>Здесь <strong>ошы</strong>бка и <a href="#x">ссылка</a>.</p>';
+    window.getSelection()!.collapse(el.querySelector('a')!.firstChild!, 2);
+  });
+  await openIssues();
+  await fix().click();
+  await expect(rich.locator('strong')).toHaveText('оши');
+  await expect(rich.locator('a')).toHaveAttribute('href', '#x');
+  const caret = () => page.evaluate(() => {
+    const sel = getSelection()!;
+    return [sel.anchorNode?.textContent, sel.anchorOffset];
+  });
+  expect(await caret()).toEqual(['ссылка', 2]);
+  await undo().click();
+  await expect(rich.locator('strong')).toHaveText('ошы');
+  expect(await caret()).toEqual(['ссылка', 2]);
+});
+
+test('Поле, ставшее паролем, отсоединяется вместе с ожидающими проверками', async () => {
+  const input = page.locator('input');
+  await input.fill('Ошыбка.');
+  await expect(badge()).toContainText('1', { timeout: 10_000 });
+  await input.evaluate((el: HTMLInputElement) => { el.type = 'password'; });
+  await expect(badge()).toHaveCount(0);
+  await expect(input).not.toHaveAttribute('spellcheck', 'false');
+});
+
+test('Отказ beforeinput останавливает замену и не вызывает принудительный обход', async () => {
+  for (const field of [page.locator('textarea'), page.locator('#rich')]) {
+    await field.fill('Ошыбка.');
+    await openIssues();
+    await field.evaluate(el => el.addEventListener('beforeinput', ev => ev.preventDefault()));
+    await fix().click();
+    await expect(page.locator('#msc-shadow-host')).toContainText('Редактор отклонил правку');
+    expect(await field.evaluate(el => el instanceof HTMLTextAreaElement ? el.value : el.textContent))
+      .toBe('Ошыбка.');
+  }
+});
+
+test('Синтетические клики страницы и события клавиатуры не подтверждают изменения', async () => {
+  const ta = page.locator('textarea');
+  await ta.fill('ghbdtn');
+  await openIssues();
+  await fix().evaluate((el: HTMLButtonElement) => el.click());
+  await ta.dispatchEvent('keydown', { key: 'l', code: 'KeyL', altKey: true });
+  await expect(ta).toHaveValue('ghbdtn');
+  await fix().click();
+  await expect(ta).toHaveValue(/привет/i);
+});
+
+test('При смене поля уведомление отмены закрывается и не затрагивает другой черновик', async () => {
+  const a = page.locator('textarea');
+  const b = page.locator('input');
+  await a.fill('Ошыбка.');
+  await openIssues();
+  await fix().click();
+  await expect(undo()).toBeVisible();
+  await b.fill('Другой текст.');
+  await expect(undo()).toHaveCount(0);
+  await expect(a).toHaveValue('Ошибка.');
+  await expect(b).toHaveValue('Другой текст.');
+});
+
+test('Боковая панель сбрасывает старые предложения и защищает новый ввод при отмене', async () => {
+  const worker = context.serviceWorkers()[0];
+  await page.goto(new URL('/popup.html?panel=1', worker.url()).href);
+  const input = page.locator('#msc-quick-check-input');
+  const offline = page.getByRole('button', { name: 'Офлайн', exact: true });
+  const accept = page.getByRole('button', { name: 'Принять все' });
+  const back = page.getByRole('button', { name: 'Назад', exact: true });
+  await input.fill('Ошыбка в письме.');
+  await offline.click();
+  await expect(accept).toBeVisible();
+  await expect(input).toHaveValue('Ошыбка в письме.');
+  await input.fill('Другой текст.');
+  await expect(accept).toHaveCount(0);
+  await input.fill('Ошыбка в ответе.');
+  await offline.click();
+  await accept.click();
+  await expect(input).toHaveValue('Ошибка в ответе.');
+  await back.click();
+  await expect(input).toHaveValue('Ошыбка в ответе.');
+  await offline.click();
+  await accept.click();
+  await input.fill('Новый черновик.');
+  await expect(back).toHaveCount(0);
+  await expect(input).toHaveValue('Новый черновик.');
+});

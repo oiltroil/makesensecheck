@@ -1,5 +1,6 @@
 import type { TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
+import { dictionaryReadings, nextWordReadings } from './russianMorphAnalyzer';
 
 function ctx(text: string, start: number, end: number): string {
   return text.slice(Math.max(0, start - 20), Math.min(text.length, end + 20)).trim();
@@ -131,7 +132,7 @@ export function runRussianPunctuationCheck(
     replacements: string[],
     explanation: string
   ) => {
-    if (mask.isMasked(start, end) || overlapsExisting(start, end)) return;
+    if (/[\r\n]/.test(original) || mask.isMasked(start, end) || overlapsExisting(start, end)) return;
     issues.push({
       id,
       category: 'punctuation',
@@ -152,6 +153,10 @@ export function runRussianPunctuationCheck(
     rule.regex.lastIndex = 0;
     while ((m = rule.regex.exec(text)) !== null) {
       if (m[1].includes(',')) continue;
+      if (rule.id === 'esli-ne-to') {
+        const after = text.slice(m.index + m[0].length);
+        if (DEMO_TO_NEXT_RE.test(after) || nextWordReadings(after).some(p => p.tag.GNdr === 'neut' && p.tag.CAse === 'accs')) continue;
+      }
       pushIssue(
         `msc-local-p2-pair-${rule.id}-${m.index}`,
         m.index,
@@ -180,7 +185,7 @@ export function runRussianPunctuationCheck(
   ESLI_TO_COMMA_RE.lastIndex = 0;
   while ((m = ESLI_TO_COMMA_RE.exec(text)) !== null) {
     const afterTo = text.slice(m.index + m[0].length);
-    if (DEMO_TO_NEXT_RE.test(afterTo)) continue;
+    if (DEMO_TO_NEXT_RE.test(afterTo) || nextWordReadings(afterTo).some(p => p.tag.GNdr === 'neut' && p.tag.CAse === 'accs')) continue;
     const prevWord = m[2].trim().split(/\s+/).pop()?.toLowerCase() ?? '';
     if (DEMO_TO_PREV_STOP.has(prevWord)) continue;
     const fixed = `${m[1]}${m[2].trimEnd()}, то`;
@@ -199,7 +204,12 @@ export function runRussianPunctuationCheck(
   while ((m = COMP_CHEM_RE.exec(text)) !== null) {
     const before = text.slice(Math.max(0, m.index - 8), m.index).toLowerCase();
     // Skip "не более чем", "не менее чем", "не раньше чем", "не позже чем"
-    if (/\bне\s+$/.test(before)) continue;
+    if (/(?:^|[^а-яё])не\s+$/.test(before)) continue;
+    const after = text.slice(m.index + m[0].length);
+    if (/^(?:больше|меньше|раньше|позже|дороже|дешевле|выше|ниже)$/i.test(m[1])) {
+      if (/^\s+(?:\d|через|в|за|на|к|до|завтра|сегодня|вчера|час|день|месяц|год|недел[юи]|сутки|полчаса|минут[уы]|полгода)(?![а-яё])/i.test(after)) continue;
+      if (nextWordReadings(after).some(p => p.tag.POS === 'NUMR' || p.tag.Anum)) continue;
+    }
     pushIssue(
       `msc-local-p2-chem-${m.index}`,
       m.index,
@@ -215,6 +225,13 @@ export function runRussianPunctuationCheck(
   while ((m = SLOVNO_COMMA_RE.exec(text)) !== null) {
     const prevLower = m[1].toLowerCase();
     if (SLOVNO_PREDICATE_PREV.has(prevLower)) continue;
+    // Require two predicates. "Бежал словно ветер" can describe a manner
+    // of action and "его голос словно музыка" is a nominal predicate.
+    const beforeReadings = dictionaryReadings(prevLower);
+    if (!beforeReadings.some(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc')) continue;
+    const tail = text.slice(m.index + m[0].length, m.index + m[0].length + 80);
+    const clause = tail.match(/^(?:[^\S\r\n]+[а-яё]+){1,4}/i)?.[0].trim().split(/\s+/) ?? [];
+    if (!clause.some(word => dictionaryReadings(word).some(p => p.tag.MOod === 'indc' && p.score >= 0.1))) continue;
     // Skip sentence-initial subject + predicate ("Небо словно зеркало", "День будто сказка")
     const before = text.slice(Math.max(0, m.index - 3), m.index);
     if (m.index === 0 || /[.!?\n]\s*$/.test(before)) continue;
@@ -306,10 +323,10 @@ export function runRussianPunctuationCheck(
       m.index,
       m.index + m[0].length,
       m[0],
-      hasColon ? [`${m[1]}, а именно:`] : [`${m[1]}, а именно:`, `${m[1]}, а именно`],
+      hasColon ? [`${m[1]}, а именно:`] : [`${m[1]}, а именно`],
       hasColon
         ? 'Перед уточняющим союзом «а именно» ставится запятая.'
-        : 'Перед уточняющим союзом «а именно» ставится запятая, а после него перед перечислением ставится двоеточие.'
+        : 'Перед уточняющим союзом «а именно» ставится запятая.'
     );
   }
 

@@ -1,0 +1,9 @@
+Russian morphology data in morph-dicts/
+OpenCorpora contributors, https://opencorpora.org/dict.php
+Creative Commons Attribution-ShareAlike 3.0 Unported
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Source version 0.92, revision 394551, compiled 2016-04-14 with pymorphy2 0.8.
+Distributed in compiled form by Az.js 0.2.3, https://github.com/deNULL/Az.js
+The included dictionary files are copied unchanged from az/dicts.
+The project license does not restrict your rights in these data.

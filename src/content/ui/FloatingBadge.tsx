@@ -19,6 +19,7 @@ interface FloatingBadgeProps {
   isCheckingDeep: boolean;
   isCheckingLocal: boolean;
   mode: CheckMode;
+  offlineOnly: boolean;
   hasDeepCheckedCurrent: boolean;
   lastError: string | null;
   needsCloudConsent?: boolean;
@@ -42,6 +43,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   isCheckingDeep,
   isCheckingLocal,
   mode,
+  offlineOnly,
   hasDeepCheckedCurrent,
   lastError,
   needsCloudConsent = false,
@@ -88,6 +90,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
 
   const issueCount = issues.length;
   const isBusy = isCheckingDeep || isCheckingLocal;
+  const canOfferDeepCheck = !offlineOnly && mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0;
   const badgeMood: MascotMood = isBusy
     ? 'thinking'
     : lastError
@@ -107,7 +110,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   const badgeHeight = 28;
   const estimatedBadgeWidth = lastError
     ? 112
-    : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0
+    : canOfferDeepCheck
       ? 112
       : 56;
 
@@ -151,19 +154,16 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isDrawerOpen || issueCount > 0) {
+      onToggleDrawer();
+      return;
+    }
+    if (isBusy) return;
     if (lastError) {
       setErrorPinned((prev) => !prev);
       return;
     }
-    if (mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0) {
-      onTriggerDeepCheck();
-      return;
-    }
-    if (issueCount > 0 || isDrawerOpen) {
-      onToggleDrawer();
-    } else {
-      onTriggerDeepCheck();
-    }
+    onTriggerDeepCheck();
   };
 
   const surfaceClass = isSurfaceDark
@@ -176,11 +176,12 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
       ? 'Проверка орфографии...'
       : lastError
         ? lastError
-        : mode === 'manual' && !hasDeepCheckedCurrent && issueCount === 0
+        : canOfferDeepCheck
           ? 'Нажмите для глубокой проверки (Ctrl+Shift+E)'
           : issueCount > 0
             ? `Замечаний: ${issueCount}. Нажмите, чтобы открыть список`
-            : 'Ошибок нет. Нажмите, чтобы перепроверить';
+            : offlineOnly ? 'Офлайн-проверка завершена. Замечаний нет. Нажмите, чтобы перепроверить'
+              : 'Замечаний нет. Нажмите, чтобы перепроверить';
 
   const handleEnter = () => {
     if (closeTimerRef.current !== null) {
@@ -382,13 +383,16 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         type="button"
         data-msc-badge="true"
         aria-label={statusText}
+        aria-busy={isBusy}
+        aria-expanded={isDrawerOpen || issueCount > 0 ? isDrawerOpen : undefined}
+        aria-haspopup={issueCount > 0 ? 'dialog' : undefined}
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleClick}
         className={`group flex h-[28px] items-center gap-[6px] rounded-full border pl-[4px] pr-[6px] text-[12px] font-semibold shadow-msc-badge transition-colors duration-150 ${surfaceClass} ${
           isDrawerOpen ? 'ring-2 ring-brand-600 dark:ring-brand-400' : ''
         }`}
       >
-        <BrandLogo size={20} variant="face" mood={badgeMood} className="shrink-0" />
+        <BrandLogo key={badgeMood} size={20} variant="face" mood={badgeMood} className="msc-mood shrink-0" />
 
         {isBusy ? (
           <span className="inline-flex h-[20px] w-[20px] items-center justify-center rounded-full text-brand-600 dark:text-brand-400">
@@ -414,7 +418,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           >
             {issueCount}
           </span>
-        ) : mode === 'manual' && !hasDeepCheckedCurrent ? (
+        ) : canOfferDeepCheck ? (
           <span className="inline-flex h-[20px] items-center rounded-full bg-brand-600 px-[8px] text-[11.5px] font-semibold text-white dark:bg-brand-400 dark:text-[#081715]">
             Проверить
           </span>

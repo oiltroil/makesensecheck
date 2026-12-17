@@ -406,9 +406,9 @@ export const OptionsApp: React.FC = () => {
 
   if (!loaded) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F4F3EE] text-[#404F4A] dark:bg-[#0C1110] dark:text-[#B3C2BC]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F4EB] text-[#414530] dark:bg-[#14170E] dark:text-[#D3D4BE]">
         <div className="flex items-center gap-2 text-sm">
-          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-[#0F766E] dark:text-[#2DD4BF]" />
+          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-[#535E32] dark:text-[#BBC982]" />
           <span>Загрузка настроек...</span>
         </div>
       </div>
@@ -416,17 +416,17 @@ export const OptionsApp: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F3EE] text-[#121715] dark:bg-[#0C1110] dark:text-[#EDF2F0]">
-      <header className="sticky top-0 z-20 border-b border-[#D6D9D3] bg-white dark:border-[#24322E] dark:bg-[#141C1A]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
+    <div className="min-h-screen bg-[#F5F4EB] text-[#202216] dark:bg-[#14170E] dark:text-[#F4F3E2]">
+      <header className="sticky top-0 z-20 border-b border-[#BCBDAC] bg-white dark:border-[#484E38] dark:bg-[#22261A]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-3">
             <BrandLogo size={36} />
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="text-lg font-bold uppercase tracking-tighter text-slate-900 dark:text-slate-100">
                 MakeSenseCheck
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Проверка орфографии, пунктуации, логики и стиля на русском языке
+                Настройки расширения
               </p>
             </div>
           </div>
@@ -435,7 +435,7 @@ export const OptionsApp: React.FC = () => {
             {savedBanner && (
               <span
                 role="status"
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+                className="inline-flex items-center gap-1 rounded-[3px] bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
               >
                 <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
                 Сохранено
@@ -444,7 +444,7 @@ export const OptionsApp: React.FC = () => {
             <div
               role="group"
               aria-label="Выбор темы интерфейса"
-              className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+              className="inline-flex rounded-[3px] border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
             >
               {(
                 [
@@ -474,8 +474,8 @@ export const OptionsApp: React.FC = () => {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-6 py-6 md:grid-cols-[220px_1fr]">
-        <nav aria-label="Разделы настроек" className="space-y-1">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-8 sm:px-6 md:grid-cols-[226px_minmax(0,1fr)]">
+        <nav aria-label="Разделы настроек" className="settings-nav self-start md:sticky md:top-24">
           {(
             [
               { id: 'providers', label: 'Режим и ИИ', icon: Cpu },
@@ -488,10 +488,13 @@ export const OptionsApp: React.FC = () => {
               key={id}
               type="button"
               aria-current={activeTab === id ? 'page' : undefined}
-              onClick={() => setActiveTab(id)}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
+              onClick={() => {
+                setActiveTab(id);
+                window.scrollTo(0, 0);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-[3px] px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
                 activeTab === id
-                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#081715]'
+                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#171A0D]'
                   : 'text-slate-700 hover:bg-white hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-900'
               }`}
             >
@@ -500,9 +503,9 @@ export const OptionsApp: React.FC = () => {
             </button>
           ))}
 
-          <div className="mt-5 rounded-xl border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <div className="mt-5 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
-              <Shield aria-hidden="true" className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
+              <Shield aria-hidden="true" className="h-3.5 w-3.5 text-brand-700 dark:text-brand-400" />
               Приватность по умолчанию
             </div>
             <p className="leading-relaxed">
@@ -511,7 +514,7 @@ export const OptionsApp: React.FC = () => {
             </p>
           </div>
 
-          <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <div className="mt-3 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             <div className="mb-2 flex items-center justify-between">
               <span className="font-bold text-slate-900 dark:text-slate-100">
                 Версия v{currentVersion}
@@ -526,7 +529,7 @@ export const OptionsApp: React.FC = () => {
               type="button"
               disabled={checkingUpdate}
               onClick={() => void handleManualUpdateCheck()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-teal-600 hover:text-teal-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:text-teal-300"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-brand-600 hover:text-brand-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:text-brand-300"
             >
               <RefreshCw aria-hidden="true" className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
               {checkingUpdate ? 'Проверяем...' : 'Проверить обновления'}
@@ -541,7 +544,7 @@ export const OptionsApp: React.FC = () => {
 
         <main className="space-y-5">
           {updateInfo?.hasUpdate && (
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
               <div className="flex items-center gap-2.5">
                 <Download aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                 <div>
@@ -559,7 +562,7 @@ export const OptionsApp: React.FC = () => {
                   href={updateInfo.downloadUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                  className="inline-flex items-center gap-1 rounded-[3px] bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
                 >
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />
                   Скачать ZIP
@@ -568,7 +571,7 @@ export const OptionsApp: React.FC = () => {
                   href={updateInfo.releaseUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+                  className="inline-flex items-center gap-1 rounded-[3px] border border-emerald-400 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
                 >
                   Что нового
                   <ExternalLink aria-hidden="true" className="h-3 w-3" />
@@ -578,24 +581,23 @@ export const OptionsApp: React.FC = () => {
           )}
 
           {showWelcome && activeTab === 'providers' && (
-            <section className="rounded-xl border border-brand-200 bg-brand-50/70 p-5 text-slate-900 dark:border-brand-800 dark:bg-brand-950/30 dark:text-slate-100">
+            <section className="welcome p-6">
               <div className="mb-2 flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <BrandLogo size={40} variant="mascot" mood="happy" className="shrink-0" />
-                  <h2 className="text-base font-bold">Добро пожаловать в MakeSenseCheck</h2>
+                  <img src="/editor.webp" width="130" height="130" alt="" />
+                  <h2 className="text-base font-bold">Первая правка</h2>
                 </div>
                 <button
                   type="button"
                   aria-label="Скрыть приветствие"
                   onClick={() => void completeOnboarding()}
-                  className="rounded-lg p-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                  className="rounded-[3px] p-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
               <p className="mb-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                Офлайн-проверка уже работает локально и не отправляет текст в сеть. Вы можете
-                остаться полностью офлайн, подключить локальную Ollama или разрешить облачный ИИ.
+                Нажмите на подчёркнутое слово в письме или чате, чтобы выбрать замену. Проверка работает офлайн. Если разрешите Pollinations, текст для ИИ-проверки отправится в облако.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -607,9 +609,9 @@ export const OptionsApp: React.FC = () => {
                       mode: 'manual',
                     })
                   }
-                  className="rounded-lg bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
+                  className="rounded-[3px] bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300"
                 >
-                  Остаться только офлайн
+                  Остаться офлайн
                 </button>
                 <button
                   type="button"
@@ -620,9 +622,9 @@ export const OptionsApp: React.FC = () => {
                       primaryProvider: 'ollama',
                     });
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-[3px] border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
                 >
-                  Настроить локальную Ollama
+                  Настроить Ollama
                 </button>
                 <button
                   type="button"
@@ -634,7 +636,7 @@ export const OptionsApp: React.FC = () => {
                       cloudConsentGranted: true,
                     });
                   }}
-                  className="rounded-lg border border-brand-300 bg-white px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-50 dark:border-brand-700 dark:bg-slate-900 dark:text-brand-300 dark:hover:bg-slate-800"
+                  className="rounded-[3px] border border-brand-300 bg-white px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-50 dark:border-brand-700 dark:bg-slate-900 dark:text-brand-300 dark:hover:bg-slate-800"
                 >
                   Разрешить Pollinations
                 </button>

@@ -24,11 +24,11 @@ const COMMON_RU_PHONETIC_TYPOS: Record<string, string[]> = {
   кагда: ['когда'],
   тагда: ['тогда'],
   превет: ['привет'],
-  привит: ['привет'],
   спасиба: ['спасибо'],
   спосибо: ['спасибо'],
   пажалуйста: ['пожалуйста'],
   пожалуста: ['пожалуйста'],
+  пожалуйта: ['пожалуйста'],
   пожалуйсто: ['пожалуйста'],
   здраствуйте: ['здравствуйте'],
   здраствуй: ['здравствуй'],
@@ -138,7 +138,7 @@ const COMMON_RU_PHONETIC_TYPOS: Record<string, string[]> = {
   панимать: ['понимать'],
   панимаю: ['понимаю'],
   панимает: ['понимает'],
-  панят: ['понять'],
+  панят: ['понят'],
   панятно: ['понятно'],
   панятна: ['понятно'],
   каторый: ['который'],
@@ -238,11 +238,12 @@ export function russianPhoneticDistance(a: string, b: string): number {
   const m = s.length;
   const n = t.length;
 
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i * 1.15;
-  for (let j = 0; j <= n; j++) dp[0][j] = j * 1.15;
+  // Only the two preceding rows are needed for Damerau transpositions.
+  let older = new Float64Array(n + 1), prev = new Float64Array(n + 1), row = new Float64Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j * 1.15;
 
   for (let i = 1; i <= m; i++) {
+    row[0] = i * 1.15;
     for (let j = 1; j <= n; j++) {
       const ca = s[i - 1];
       const cb = t[j - 1];
@@ -259,24 +260,31 @@ export function russianPhoneticDistance(a: string, b: string): number {
 
       // Doubled-letter insertion/deletion discount ("суботу" -> "субботу", "бизнесс" -> "бизнес")
       const delCost = i > 1 && s[i - 1] === s[i - 2] ? 0.20 : 1.15;
-      const insCost = j > 1 && t[j - 1] === t[j - 2] ? 0.20 : 1.15;
+      // An omitted letter inside a word is likelier than a changed ending.
+      const insCost = j > 1 && cb === t[j - 2] ? 0.12 :
+        m >= 5 && j > 1 && (cb === 'ь' || cb === 'ъ') ? 0.39 :
+        j > 1 && j < n && m >= 5 ? 0.72 : 1.15;
 
       let best = Math.min(
-        dp[i - 1][j] + delCost,
-        dp[i][j - 1] + insCost,
-        dp[i - 1][j - 1] + subCost
+        prev[j] + delCost,
+        row[j - 1] + insCost,
+        prev[j - 1] + subCost
       );
 
       // Adjacent transposition (e.g. "проврека" -> "проверка")
       if (i > 1 && j > 1 && ca === t[j - 2] && s[i - 2] === cb) {
-        best = Math.min(best, dp[i - 2][j - 2] + 0.45);
+        best = Math.min(best, older[j - 2] + 0.45);
       }
 
-      dp[i][j] = best;
+      row[j] = best;
     }
+    const spare = older;
+    older = prev;
+    prev = row;
+    row = spare;
   }
 
-  let score = dp[m][n];
+  let score = prev[n];
   // Prefer same first letter and same length when phonetic distances tie
   if (m > 0 && n > 0 && s[0] !== t[0]) score += 0.25;
   if (m !== n) score += Math.abs(m - n) * 0.08;
@@ -296,6 +304,8 @@ export function suggestRussianWord(
   isValidWord: (candidate: string) => boolean,
   rawHunspellSuggestions: string[]
 ): string[] {
+  // Avoid quadratic work on pasted IDs or runaway key repeats.
+  if (lower.length > 40) return [];
   const direct = COMMON_RU_PHONETIC_TYPOS[lower];
   if (direct && direct.length > 0) {
     const rest = rawHunspellSuggestions.filter(
@@ -306,7 +316,7 @@ export function suggestRussianWord(
 
   // Deterministic -тся <-> -ться rescue for non-dictionary words (e.g. "разобратся" -> "разобраться"
   // instead of Hunspell's past-tense "разобрался", and "получаеться" -> "получается")
-  if (lower.length >= 6 && lower.endsWith('тся')) {
+  if (lower.length >= 5 && lower.endsWith('тся')) {
     const infCand = `${lower.slice(0, -3)}ться`;
     if (isValidWord(infCand)) {
       const rest = rawHunspellSuggestions.filter((s) => s.toLowerCase() !== infCand);
@@ -417,7 +427,7 @@ export function suggestRussianWord(
       tryAdd(lower.slice(0, i) + lower.slice(i + 1));
     }
     // 5c. Single character substitutions & insertions when phonetic/transposition/deletion found < 2 hits
-    if (candidates.size < 2 && rawHunspellSuggestions.length === 0) {
+    if ((candidates.size < 2 || lower.length >= 5) && rawHunspellSuggestions.length === 0) {
       const RU_ALPHABET = 'оеаинтсрвлкмдпуяыьгзбчйхжшюцщэфъё';
       for (let i = 0; i < lower.length; i++) {
         const before = lower.slice(0, i);
@@ -429,7 +439,7 @@ export function suggestRussianWord(
           }
         }
       }
-      if (candidates.size < 3 && lower.length <= 16) {
+      if (lower.length >= 5 || candidates.size < 3) {
         for (let i = 0; i <= lower.length; i++) {
           const before = lower.slice(0, i);
           const after = lower.slice(i);
@@ -484,7 +494,10 @@ export function suggestRussianWord(
   const ranked = Array.from(candidates)
     .map((cand) => ({
       cand,
-      score: russianPhoneticDistance(lower, cand),
+      // A preserved polite ending in «проверте» → «проверьте» is stronger
+      // evidence than a phonetic vowel swap that changes person or number.
+      score: russianPhoneticDistance(lower, cand) -
+        (lower.endsWith('те') && cand === lower.slice(0, -2) + 'ьте' ? 0.39 : 0),
     }))
     .filter(({ cand, score }) => {
       // Confidence gate: prevent destructive random-neighbor replacements on unknown words

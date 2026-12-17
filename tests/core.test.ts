@@ -543,8 +543,8 @@ describe('11. Максимальный офлайн-движок v1.8.0', () => 
       issues.find((i) => i.originalFragment.toLowerCase() === 'согласно договора')?.replacements[0]
     ).toBe('согласно договору');
     expect(
-      issues.find((i) => i.originalFragment.toLowerCase() === 'одеть куртку')?.replacements[0]
-    ).toBe('надеть куртку');
+      issues.find((i) => i.originalFragment.toLowerCase() === 'одеть' && i.category === 'logic')?.replacements[0]
+    ).toBe('надеть');
     expect(issues.find((i) => i.originalFragment.toLowerCase() === 'вообщем')?.replacements[0]).toBe(
       'В общем'
     );

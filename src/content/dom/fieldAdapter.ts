@@ -254,7 +254,8 @@ export function walkContentEditableSegments(root: HTMLElement): {
         // Represent non-editable inline mentions / pills / chips (Telegram, Slack, Notion, VK)
         // with U+FFFC (Object Replacement Character) as a non-text sentinel so adjacent spaces
         // never collapse into false double-space issues and mentions are never accidentally deleted.
-        if (htmlEl.getAttribute('contenteditable') === 'false') {
+        if (htmlEl.getAttribute('contenteditable')?.toLowerCase() === 'false' ||
+            tag === 'IMG' || tag === 'IFRAME' || tag === 'VIDEO' || tag === 'AUDIO') {
           pushText(child, '\uFFFC', false);
           continue;
         }
@@ -303,14 +304,18 @@ function buildRangeFromSegments(
   endOffset: number,
   doc: Document = document
 ): Range | null {
-  if (endOffset < startOffset || segments.length === 0) return null;
+  if (startOffset < 0 || !Number.isInteger(startOffset) || !Number.isInteger(endOffset) ||
+      endOffset < startOffset || !segments.length || endOffset > segments[segments.length - 1].end) {
+    return null;
+  }
 
-  // Never create a DOM Range spanning a non-editable inline mention / chip sentinel (U+FFFC)
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (!seg.isText && seg.text === '\uFFFC' && seg.start < endOffset && seg.end > startOffset) {
-      return null;
-    }
+  // Seek the first candidate in the sorted runs. Include a preceding node for a collapsed caret.
+  let low = 0;
+  let high = segments.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (segments[mid].end < startOffset) low = mid + 1;
+    else high = mid;
   }
 
   let startNode: Node | null = null;
@@ -319,9 +324,13 @@ function buildRangeFromSegments(
   let endLocal = 0;
   const isCollapsed = startOffset === endOffset;
 
-  for (let i = 0; i < segments.length; i++) {
+  for (let i = low; i < segments.length; i++) {
     const seg = segments[i];
-    if (!seg.isText) continue;
+    if (seg.start > endOffset) break;
+    if (!seg.isText) {
+      if (seg.text === '\uFFFC' && seg.start < endOffset && seg.end > startOffset) return null;
+      continue;
+    }
 
     // Strict startOffset < seg.end for non-empty ranges so a boundary between two text nodes
     // anchors at the start of the NEXT text node instead of the trailing end of the previous one.
@@ -391,13 +400,12 @@ export function createContentEditableRange(
   startOffset: number,
   endOffset: number
 ): Range | null {
-  if (endOffset < startOffset) return null;
   const { segments } = walkContentEditableSegments(root);
   return buildRangeFromSegments(segments, startOffset, endOffset, root.ownerDocument || document);
 }
 
 /**
- * Single-pass O(N+M) Range builder for multiple spans inside a contenteditable element.
+ * Shared traversal plus binary search per span for multiple spans inside a contenteditable element.
  * Avoids walking the DOM repeatedly for each issue on scroll/resize.
  */
 export function createContentEditableRanges<T extends { startOffset: number; endOffset: number }>(
@@ -513,7 +521,7 @@ export function getFieldSelection(el: EditableElement): FieldSelectionInfo | nul
 
 /**
  * Verifies that [startOffset, endOffset] still points to expectedOriginal in currentText.
- * If the user typed a few characters while the popover was open, safely relocates the nearest
+ * If the user typed a few characters while the popover was open, only relocates an unambiguous
  * exact match within ±48 characters; returns null rather than corrupting an unrelated word.
  */
 export function resolveSafeRange(
@@ -523,7 +531,10 @@ export function resolveSafeRange(
   expectedOriginal?: string
 ): [number, number] | null {
   if (startOffset < 0 || endOffset < startOffset) return null;
-  if (!expectedOriginal) {
+  if (!Number.isInteger(startOffset) || !Number.isInteger(endOffset)) return null;
+  if (expectedOriginal === '') return startOffset === endOffset && startOffset <= currentText.length
+    ? [startOffset, endOffset] : null;
+  if (expectedOriginal === undefined) {
     return endOffset <= currentText.length ? [startOffset, endOffset] : null;
   }
   if (
@@ -537,25 +548,10 @@ export function resolveSafeRange(
   const windowEnd = Math.min(currentText.length, endOffset + 48);
   const slice = currentText.slice(windowStart, windowEnd);
 
-  let bestIdx = -1;
-  let bestDist = Infinity;
-  let pos = 0;
-  while (pos <= slice.length) {
-    const found = slice.indexOf(expectedOriginal, pos);
-    if (found === -1) break;
-    const absIdx = windowStart + found;
-    const dist = Math.abs(absIdx - startOffset);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestIdx = absIdx;
-    }
-    pos = found + 1;
-  }
-
-  if (bestIdx !== -1) {
-    return [bestIdx, bestIdx + expectedOriginal.length];
-  }
-  return null;
+  const found = slice.indexOf(expectedOriginal);
+  if (found < 0 || slice.indexOf(expectedOriginal, found + 1) !== -1) return null;
+  const start = windowStart + found;
+  return [start, start + expectedOriginal.length];
 }
 
 export interface ReplaceTextOptions {
@@ -604,42 +600,6 @@ function dispatchMainWorldBridge(
 }
 
 /**
- * Selects [startOffset, endOffset] inside a contenteditable element and focuses it,
- * allowing strict rich-text editors to sync their internal model selection asynchronously.
- */
-export function selectFieldTextRange(
-  el: EditableElement,
-  startOffset: number,
-  endOffset: number
-): boolean {
-  if (isTextInputElement(el)) {
-    try {
-      el.focus();
-      el.setSelectionRange(startOffset, endOffset);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  const range = createContentEditableRange(el, startOffset, endOffset);
-  if (!range) return false;
-  const doc = el.ownerDocument || document;
-  const win = doc.defaultView || window;
-  el.focus();
-  const sel = win.getSelection();
-  if (sel) {
-    sel.removeAllRanges();
-    sel.addRange(range);
-  }
-  try {
-    doc.dispatchEvent(new Event('selectionchange'));
-  } catch {
-    // Ignore
-  }
-  return true;
-}
-
-/**
  * Safely replaces text in <textarea>, <input>, or [contenteditable="true"]
  * while triggering native React/Vue/Angular events and preserving cursor position.
  */
@@ -650,6 +610,29 @@ export function replaceTextRange(
   replacement: string,
   options: ReplaceTextOptions = {}
 ): boolean {
+  if (!el.isConnected || resolveEditableTarget(el) !== el ||
+      !Number.isInteger(startOffset) || !Number.isInteger(endOffset)) return false;
+  const saved = captureEditorSelection(el);
+  const x = el.scrollLeft;
+  const y = el.scrollTop;
+  const replaced = performReplacement(el, startOffset, endOffset, replacement, options);
+  if (el.isConnected) {
+    restoreEditorSelection(el, saved && replaced
+      ? mapEditorSelection(saved, startOffset, endOffset, replacement.length)
+      : saved);
+    el.scrollLeft = x;
+    el.scrollTop = y;
+  }
+  return replaced;
+}
+
+function performReplacement(
+  el: EditableElement,
+  startOffset: number,
+  endOffset: number,
+  replacement: string,
+  options: ReplaceTextOptions
+): boolean {
   const allowDirectDomFallback = options.allowDirectDomFallback ?? true;
   if (isTextInputElement(el)) {
     const prevValue = el.value;
@@ -657,42 +640,37 @@ export function replaceTextRange(
       return false;
     }
 
-    const prevSelStart = el.selectionStart ?? endOffset;
-    const prevSelEnd = el.selectionEnd ?? endOffset;
-    const delta = replacement.length - (endOffset - startOffset);
-
-    el.focus();
+    el.focus({ preventScroll: true });
+    if (!el.isConnected || el.value !== prevValue || !isTextInputElement(el)) return false;
 
     const nextValue =
       prevValue.slice(0, startOffset) + replacement + prevValue.slice(endOffset);
     if (nextValue === prevValue) return true;
+    if ((el.maxLength >= 0 && nextValue.length > el.maxLength) ||
+        (el instanceof HTMLInputElement && /[\r\n]/.test(replacement))) return false;
 
-    // Stage 1: Prefer native execCommand('insertText') on selected range to preserve browser Ctrl+Z Undo stack
-    // without emitting duplicate synthetic beforeinput events.
+    // Respect application validators even when Chromium execCommand omits beforeinput.
     const doc = el.ownerDocument || document;
-    let appliedNatively = false;
-    try {
-      el.setSelectionRange(startOffset, endOffset);
-      doc.execCommand('insertText', false, replacement);
-      appliedNatively = el.value === nextValue;
-    } catch {
-      appliedNatively = false;
+    el.setSelectionRange(startOffset, endOffset);
+    const accepted = el.dispatchEvent(new InputEvent('beforeinput', {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      inputType: 'insertReplacementText',
+      data: replacement,
+    }));
+    if (!accepted || el.value !== prevValue || !el.isConnected || !isTextInputElement(el) ||
+        !el.matches(':focus') || el.selectionStart !== startOffset || el.selectionEnd !== endOffset) {
+      return el.isConnected && el.value === nextValue;
     }
 
-    if (!appliedNatively) {
-      // Stage 2: Dispatch beforeinput + native prototype setter fallback so React's value tracker detects the change
-      try {
-        el.dispatchEvent(
-          new InputEvent('beforeinput', {
-            bubbles: true,
-            cancelable: true,
-            inputType: 'insertReplacementText',
-            data: replacement,
-          })
-        );
-      } catch {
-        // Fallback if InputEvent constructor options are restricted
-      }
+    try {
+      doc.execCommand('insertText', false, replacement);
+    } catch {
+      // The application accepted the change; the native setter is available as fallback.
+    }
+    if (el.value !== nextValue) {
+      if (el.value !== prevValue || !el.isConnected || !isTextInputElement(el)) return false;
       const proto =
         el instanceof HTMLTextAreaElement
           ? HTMLTextAreaElement.prototype
@@ -703,23 +681,7 @@ export function replaceTextRange(
       } else {
         el.value = nextValue;
       }
-    }
 
-    // Restore / adjust cursor position intelligently
-    let nextCursor = startOffset + replacement.length;
-    if (prevSelStart > endOffset) {
-      nextCursor = prevSelStart + delta;
-    } else if (prevSelStart < startOffset && prevSelEnd <= startOffset) {
-      nextCursor = prevSelStart;
-    }
-    const clampedCursor = Math.max(0, Math.min(nextValue.length, nextCursor));
-    try {
-      el.setSelectionRange(clampedCursor, clampedCursor);
-    } catch {
-      // Some input types may reject setSelectionRange
-    }
-
-    if (!appliedNatively) {
       try {
         el.dispatchEvent(
           new InputEvent('input', {
@@ -734,7 +696,7 @@ export function replaceTextRange(
       }
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
+    return el.isConnected && el.value === nextValue;
   }
 
   // ContentEditable replacement (hardened for Lexical, Slate, ProseMirror, TipTap, Draft.js, Gmail, Telegram Web, UseDesk)
@@ -744,16 +706,37 @@ export function replaceTextRange(
   if (startOffset < 0 || endOffset > beforeText.length || endOffset < startOffset) {
     return false;
   }
-  const targetSlice = beforeText.slice(startOffset, endOffset);
+  let targetSlice = beforeText.slice(startOffset, endOffset);
   // Never wipe out non-editable inline mention chips / attachments (\uFFFC)
   if (targetSlice.includes('\uFFFC')) {
     return false;
   }
-  const range = createContentEditableRange(el, startOffset, endOffset);
+  let range = createContentEditableRange(el, startOffset, endOffset);
   if (!range) return false;
+  // Limit changes spanning markup to the actual difference. Never flatten mixed styles.
+  if (range.startContainer !== range.endContainer || range.toString() !== targetSlice) {
+    let prefix = 0;
+    for (const cp of targetSlice) {
+      if (!replacement.startsWith(cp, prefix)) break;
+      prefix += cp.length;
+    }
+    let suffix = 0;
+    for (const cp of [...targetSlice.slice(prefix)].reverse()) {
+      if (replacement.length - prefix - suffix < cp.length ||
+          !replacement.endsWith(cp, replacement.length - suffix)) break;
+      suffix += cp.length;
+    }
+    replacement = replacement.slice(prefix, replacement.length - suffix);
+    startOffset += prefix;
+    endOffset -= suffix;
+    targetSlice = beforeText.slice(startOffset, endOffset);
+    range = createContentEditableRange(el, startOffset, endOffset);
+    if (!range || range.startContainer !== range.endContainer || range.toString() !== targetSlice) return false;
+  }
 
   const rangeMatchesTarget = (candidate: Range | null): boolean => {
-    if (!candidate) return false;
+    if (!candidate || !el.isConnected || !el.isContentEditable ||
+        getFieldText(el) !== beforeText || !el.contains(candidate.commonAncestorContainer)) return false;
     const plain = stripZeroWidth(candidate.toString());
     return plain === targetSlice || plain.replace(/\r?\n/g, '\n') === targetSlice;
   };
@@ -768,23 +751,10 @@ export function replaceTextRange(
     beforeText.slice(0, startOffset) + replacement + beforeText.slice(endOffset);
   if (beforeText === expectedText) return true;
 
-  const verifyApplied = (): boolean => {
-    const afterText = getFieldText(el);
-    if (afterText === expectedText) return true;
-    if (afterText === beforeText) return false;
-    // Allow minor trailing newline normalization by ProseMirror / Quill / Slate
-    if (afterText.replace(/\n+$/, '') === expectedText.replace(/\n+$/, '')) return true;
-    if (replacement.length === 0) {
-      return (
-        afterText.length < beforeText.length &&
-        afterText.slice(0, startOffset) === beforeText.slice(0, startOffset)
-      );
-    }
-    return afterText.slice(startOffset, startOffset + replacement.length) === replacement;
-  };
+  const verifyApplied = () => el.isConnected && getFieldText(el) === expectedText;
 
   const selectRangeAndNotify = (r: Range) => {
-    el.focus();
+    el.focus({ preventScroll: true });
     if (sel) {
       sel.removeAllRanges();
       sel.addRange(r);
@@ -794,6 +764,7 @@ export function replaceTextRange(
     } catch {
       // Ignore
     }
+    return sel?.rangeCount === 1 && sel.getRangeAt(0) === r && rangeMatchesTarget(r);
   };
 
   const getDispatchTarget = (r: Range): Element =>
@@ -820,49 +791,15 @@ export function replaceTextRange(
   };
 
   const sel = win.getSelection();
-  selectRangeAndNotify(range);
+  if (!selectRangeAndNotify(range)) return false;
 
   // Stage 0: MAIN-world native editor API bridge (CKEditor 5, Quill, ProseMirror/TipTap, TinyMCE, CKEditor 4, Froala).
   // Uses the editor's official model/transaction API directly so strict WYSIWYG editors never revert DOM changes.
   let replaced = false;
-  if (dispatchMainWorldBridge(el, 'api', replacement, targetSlice, startOffset, endOffset)) {
-    replaced = verifyApplied();
-  }
+  if (dispatchMainWorldBridge(el, 'api', replacement, targetSlice, startOffset, endOffset) ||
+      getFieldText(el) !== beforeText) return verifyApplied();
 
-  // Stage 1: Native execCommand('insertText') triggers browser-authentic beforeinput/input events
-  // and integrates cleanly with ProseMirror, Draft.js, TipTap, Gmail, Telegram Web, TinyMCE, and Undo stack.
-  if (!replaced) {
-    const r1 = createContentEditableRange(el, startOffset, endOffset);
-    if (r1 && rangeMatchesTarget(r1)) {
-      selectRangeAndNotify(r1);
-      try {
-        doc.execCommand('insertText', false, replacement);
-        replaced = verifyApplied();
-      } catch {
-        replaced = false;
-      }
-    }
-  }
-
-  // Stage 1b: Two-step execCommand('delete') + execCommand('insertText') for editors that reject
-  // insertText over a non-collapsed selection unless deleted first.
-  if (!replaced) {
-    const r1b = createContentEditableRange(el, startOffset, endOffset);
-    if (r1b && rangeMatchesTarget(r1b)) {
-      selectRangeAndNotify(r1b);
-      try {
-        doc.execCommand('delete', false);
-        if (replacement.length > 0) {
-          doc.execCommand('insertText', false, replacement);
-        }
-        replaced = verifyApplied();
-      } catch {
-        replaced = false;
-      }
-    }
-  }
-
-  // Stage 2: For strict CKEditor 5 (HelpDeskEddy), Lexical, Slate, Notion, and Quill editors that ignore execCommand,
+  // Stage 1: For strict CKEditor 5 (HelpDeskEddy), Lexical, Slate, Notion, and Quill editors that ignore execCommand,
   // dispatch cancelable beforeinput with targetRanges (StaticRange) on the deepest range container.
   if (!replaced) {
     for (const inputType of ['insertText', 'insertReplacementText'] as const) {
@@ -870,7 +807,7 @@ export function replaceTextRange(
       if (!rangeMatchesTarget(retryRange)) {
         return false;
       }
-      selectRangeAndNotify(retryRange!);
+      if (!selectRangeAndNotify(retryRange!)) return false;
       const targetEl = getDispatchTarget(retryRange!);
       try {
         const dt = typeof DataTransfer === 'function' ? new DataTransfer() : undefined;
@@ -886,12 +823,24 @@ export function replaceTextRange(
           dataTransfer: inputType === 'insertReplacementText' ? dt : undefined,
           targetRanges: buildTargetRanges(retryRange!),
         });
-        targetEl.dispatchEvent(beforeInputEv);
+        if (!targetEl.dispatchEvent(beforeInputEv)) return verifyApplied();
         replaced = verifyApplied();
         if (replaced) break;
       } catch {
         replaced = false;
       }
+    }
+  }
+
+  // Stage 2: Let Chromium maintain the native undo transaction after validators accepted the edit.
+  if (!replaced) {
+    const nativeRange = createContentEditableRange(el, startOffset, endOffset);
+    if (!nativeRange || !selectRangeAndNotify(nativeRange)) return false;
+    try {
+      doc.execCommand('insertText', false, replacement);
+      replaced = verifyApplied();
+    } catch {
+      replaced = false;
     }
   }
 
@@ -901,7 +850,7 @@ export function replaceTextRange(
     if (!rangeMatchesTarget(retryRange)) {
       return false;
     }
-    selectRangeAndNotify(retryRange!);
+    if (!selectRangeAndNotify(retryRange!)) return false;
     const targetEl = getDispatchTarget(retryRange!);
     try {
       const dt = new DataTransfer();
@@ -912,7 +861,7 @@ export function replaceTextRange(
         composed: true,
         clipboardData: dt,
       });
-      targetEl.dispatchEvent(pasteEv);
+      if (!targetEl.dispatchEvent(pasteEv)) return verifyApplied();
       replaced = verifyApplied();
     } catch {
       replaced = false;
@@ -924,9 +873,9 @@ export function replaceTextRange(
   if (!replaced) {
     const retryRange = createContentEditableRange(el, startOffset, endOffset);
     if (retryRange && rangeMatchesTarget(retryRange)) {
-      selectRangeAndNotify(retryRange);
+      if (!selectRangeAndNotify(retryRange)) return false;
       if (dispatchMainWorldBridge(el, 'events', replacement, targetSlice, startOffset, endOffset)) {
-        replaced = verifyApplied();
+        return verifyApplied();
       }
     }
   }
@@ -965,116 +914,62 @@ export function replaceTextRange(
   return replaced;
 }
 
-/**
- * Restores a full text snapshot in <textarea>, <input>, or [contenteditable="true"]
- * for reliable 1-click Undo after single or batch ("Fix All") replacements.
- */
-export function restoreFieldTextSnapshot(
-  el: EditableElement,
-  previousText: string,
-  cursorPos?: number
-): boolean {
-  if (!el.isConnected) return false;
-  const current = getFieldText(el);
-  if (current === previousText) return true;
+export interface EditorSelection {
+  start: number;
+  end: number;
+  direction: 'forward' | 'backward' | 'none';
+}
 
+export function mapEditorSelection(
+  selection: EditorSelection, start: number, end: number, replacementLength: number
+): EditorSelection {
+  const map = (pos: number) => {
+    if (pos < start || (pos === start && start < end)) return pos;
+    if (pos >= end) return pos + replacementLength - (end - start);
+    return start + replacementLength;
+  };
+  return { start: map(selection.start), end: map(selection.end), direction: selection.direction };
+}
+
+export function captureEditorSelection(el: EditableElement): EditorSelection | undefined {
   if (isTextInputElement(el)) {
-    const ok = replaceTextRange(el, 0, el.value.length, previousText);
-    if (ok && typeof cursorPos === 'number') {
-      const clamped = Math.max(0, Math.min(previousText.length, cursorPos));
-      try {
-        el.setSelectionRange(clamped, clamped);
-      } catch {
-        // Ignore
-      }
-    }
-    return ok;
+    return {
+      start: el.selectionStart ?? 0,
+      end: el.selectionEnd ?? 0,
+      direction: el.selectionDirection ?? 'none',
+    };
   }
-
-  // ContentEditable: prefer native browser Undo first so rich HTML formatting and inline chips survive intact
-  const doc = el.ownerDocument || document;
-  const win = doc.defaultView || window;
-  el.focus();
-
-  if (previousText.includes('\uFFFC')) {
-    // Never select-all & overwrite non-editable inline mention chips (\uFFFC) with plain text
-    try {
-      doc.execCommand('undo');
-      if (getFieldText(el) === previousText) {
-        return true;
-      }
-    } catch {
-      // Ignore
-    }
-    return false;
+  const sel = el.ownerDocument.getSelection();
+  if (!sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return;
+  const range = sel.getRangeAt(0);
+  const { segments } = walkContentEditableSegments(el);
+  function offset(node: Node, pos: number) {
+    const segment = segments.find(s => s.node === node && s.isText && s.domStart <= pos && s.domEnd >= pos);
+    if (segment) return segment.start + pos - segment.domStart;
   }
+  const start = offset(range.startContainer, range.startOffset);
+  const end = offset(range.endContainer, range.endOffset);
+  if (start === undefined || end === undefined) return;
+  const backward = sel.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset;
+  return { start, end, direction: backward ? 'backward' : 'forward' };
+}
 
-  // Try native browser Undo first when restoring a recent single edit (preserves <b>, <a>, paragraph structure)
+export function restoreEditorSelection(el: EditableElement, saved?: EditorSelection) {
+  if (!saved || !el.isConnected) return;
   try {
-    doc.execCommand('undo');
-    if (getFieldText(el) === previousText) {
-      return true;
+    if (isTextInputElement(el)) {
+      el.setSelectionRange(saved.start, saved.end, saved.direction);
+      return;
+    }
+    const range = createContentEditableRange(el, saved.start, saved.end);
+    if (!range) return;
+    const sel = el.ownerDocument.getSelection();
+    if (saved.direction === 'backward') {
+      sel?.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset);
+    } else {
+      sel?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
     }
   } catch {
-    // Fall through to atomic snapshot replacement
+    // Reactive editor replaced a node. Never attempt to repair selection by rewriting its DOM.
   }
-
-  const sel = win.getSelection();
-  const fullRange = doc.createRange();
-  fullRange.selectNodeContents(el);
-  if (sel) {
-    sel.removeAllRanges();
-    sel.addRange(fullRange);
-  }
-
-  let done = false;
-  try {
-    done = doc.execCommand('insertText', false, previousText);
-  } catch {
-    done = false;
-  }
-
-  // Intermediate ClipboardEvent('paste') fallback for Slate / Lexical / Notion / Discord
-  if (!done || getFieldText(el) !== previousText) {
-    if (sel) {
-      const retryFull = doc.createRange();
-      retryFull.selectNodeContents(el);
-      sel.removeAllRanges();
-      sel.addRange(retryFull);
-    }
-    try {
-      const dt = new DataTransfer();
-      dt.setData('text/plain', previousText);
-      const pasteEv = new ClipboardEvent('paste', {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dt,
-      });
-      el.dispatchEvent(pasteEv);
-      done = getFieldText(el) === previousText;
-    } catch {
-      done = false;
-    }
-  }
-
-  if (!done || getFieldText(el) !== previousText) {
-    const fallbackFull = doc.createRange();
-    fallbackFull.selectNodeContents(el);
-    fallbackFull.deleteContents();
-    fallbackFull.insertNode(doc.createTextNode(previousText));
-    try {
-      el.dispatchEvent(
-        new InputEvent('input', {
-          bubbles: true,
-          cancelable: false,
-          inputType: 'historyUndo',
-          data: previousText,
-        })
-      );
-    } catch {
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-  }
-
-  return true;
 }

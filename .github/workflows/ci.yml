@@ -31,6 +31,12 @@ jobs:
       - name: Offline quality eval gate
         run: npm run eval
 
+      - name: Verify Russian benchmark integrity and scoring
+        run: |
+          python3 benchmark/data/verify.py
+          node --test benchmark/score.test.mjs
+          node benchmark/replay.mjs
+
       - name: Production build
         run: npm run build
 

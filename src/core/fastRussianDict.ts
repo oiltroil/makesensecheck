@@ -5,6 +5,17 @@ export interface FastSuffixRule {
   flag: string;
   strip: string;
   condRe: RegExp | null;
+  multiplier: number;
+  tailHash: number;
+}
+
+// 128 KiB negative filter for reconstructed stems. Hash collisions only cause
+// an extra Map lookup. A hit never validates a candidate without exact flags.
+const FILTER_MASK = (1 << 20) - 1;
+function stemHash(word: string, length = word.length): number {
+  let hash = 0;
+  for (let i = 0; i < length; i++) hash = (Math.imul(hash, 131) + word.charCodeAt(i)) | 0;
+  return hash & FILTER_MASK;
 }
 
 export interface DictionaryLike {
@@ -20,6 +31,7 @@ export interface DictionaryLike {
  */
 export class FastRussianDictionary implements DictionaryLike {
   private readonly stems: Map<string, string>;
+  private readonly stemBits = new Uint32Array((FILTER_MASK + 1) / 32);
   private readonly rulesByAdd: Map<string, FastSuffixRule[]>;
   private readonly maxSuffixLen: number;
   private readonly productiveCache = new Map<string, boolean>();
@@ -30,6 +42,7 @@ export class FastRussianDictionary implements DictionaryLike {
     maxSuffixLen: number
   ) {
     this.stems = stems;
+    for (const word of stems.keys()) this.indexStem(word);
     this.rulesByAdd = rulesByAdd;
     this.maxSuffixLen = maxSuffixLen;
   }
@@ -104,16 +117,26 @@ export class FastRussianDictionary implements DictionaryLike {
         bucket = [];
         rulesByAdd.set(add, bucket);
       }
-      bucket.push({ flag, strip, condRe });
+      let multiplier = 1;
+      for (let j = 0; j < strip.length; j++) multiplier = Math.imul(multiplier, 131);
+      bucket.push({ flag, strip, condRe, multiplier, tailHash: stemHash(strip) });
     }
 
     return new FastRussianDictionary(stems, rulesByAdd, maxSuffixLen);
   }
 
+  private indexStem(word: string): void {
+    const h = stemHash(word);
+    this.stemBits[h >>> 5] |= 1 << (h & 31);
+  }
+
   add(word: string, model?: string): void {
+    // A new base word can validate a previously rejected compound.
+    if (this.productiveCache.size) this.productiveCache.clear();
     const modelFlags = model ? (this.stems.get(model) ?? '') : '';
     const existing = this.stems.get(word);
     if (existing === undefined) {
+      this.indexStem(word);
       this.stems.set(word, modelFlags);
       return;
     }
@@ -136,9 +159,12 @@ export class FastRussianDictionary implements DictionaryLike {
       const rules = this.rulesByAdd.get(suffix);
       if (!rules) continue;
 
-      const base = sLen === 0 ? word : word.slice(0, word.length - sLen);
+      const baseHash = stemHash(word, word.length - sLen);
       for (let i = 0; i < rules.length; i++) {
         const rule = rules[i];
+        const h = (Math.imul(baseHash, rule.multiplier) + rule.tailHash) & FILTER_MASK;
+        if (!(this.stemBits[h >>> 5] & (1 << (h & 31)))) continue;
+        const base = sLen === 0 ? word : word.slice(0, word.length - sLen);
         const candidateStem = rule.strip ? base + rule.strip : base;
         const flags = this.stems.get(candidateStem);
         if (flags !== undefined && flags.includes(rule.flag)) {
@@ -186,9 +212,8 @@ export class FastRussianDictionary implements DictionaryLike {
       const cached = this.productiveCache.get(lower);
       if (cached !== undefined) return cached;
       const valid = isValidProductiveRussianWord(lower, (cand) => this.checkExact(cand));
-      if (this.productiveCache.size < 8192) {
-        this.productiveCache.set(lower, valid);
-      }
+      if (this.productiveCache.size >= 8192) this.productiveCache.delete(this.productiveCache.keys().next().value!);
+      this.productiveCache.set(lower, valid);
       if (valid) return true;
     }
 

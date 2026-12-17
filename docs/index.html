@@ -6,15 +6,12 @@
   <title>MakeSenseCheck: проверка русского текста в браузере</title>
   <meta name="description" content="Расширение для Chrome, Edge и Яндекс.Браузера: быстрая офлайн-орфография без сети, запятые по Розенталю, Pre-Send Guard, командные пакеты правил и локальная Ollama прямо в полях ввода." />
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <!-- Favicon (relative paths with version param so Chrome drops cached icons) -->
-  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=2.0.0" />
-  <link rel="icon" type="image/png" sizes="48x48" href="./assets/icons/icon-48.png?v=2.0.0" />
-  <link rel="icon" type="image/png" sizes="16x16" href="./assets/icons/icon-16.png?v=2.0.0" />
-  <link rel="apple-touch-icon" sizes="128x128" href="./assets/icons/icon-128.png?v=2.0.0" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg?v=field-1" />
+  <link rel="icon" type="image/png" sizes="48x48" href="./assets/icons/icon-48.png?v=field-1" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./assets/icons/icon-16.png?v=field-1" />
+  <link rel="apple-touch-icon" sizes="128x128" href="./assets/icons/icon-128.png?v=field-1" />
 
   <!-- Open Graph / Telegram preview -->
   <meta property="og:type" content="website" />
@@ -22,11 +19,11 @@
   <meta property="og:site_name" content="MakeSenseCheck" />
   <meta property="og:locale" content="ru_RU" />
   <meta property="og:title" content="MakeSenseCheck: проверка русского текста в браузере" />
-  <meta property="og:description" content="Офлайн-орфография за миллисекунды (0 запросов в сеть по умолчанию), пунктуация, Pre-Send Guard, командные пакеты правил и опциональный ИИ (Ollama, Pollinations, Gemini, OpenAI API)." />
+  <meta property="og:description" content="Проверяйте орфографию и пунктуацию в браузере без отправки текста в сеть. Принимайте исправления по одному или вместе. ИИ подключается по желанию." />
   <meta property="og:image" content="https://oiltroil.github.io/makesensecheck/assets/og-preview.png" />
   <meta property="og:image:width" content="1280" />
   <meta property="og:image:height" content="640" />
-  <meta property="og:image:alt" content="MakeSenseCheck: проверка русского текста прямо в полях ввода с морской свинкой и подсветкой 4 типов ошибок" />
+  <meta property="og:image:alt" content="Поле правок — морская свинка на стопке рукописей с красным карандашом" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="MakeSenseCheck: проверка русского текста в браузере" />
   <meta name="twitter:description" content="Офлайн-орфография, пунктуация, Pre-Send Guard и стиль прямо в браузере. Без своего сервера и подписок." />
@@ -53,8 +50,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a href="#top" class="brand" aria-label="MakeSenseCheck, к началу страницы">
-        <img src="./assets/icons/icon.svg?v=2.0.0" alt="" width="30" height="30" class="brand-icon" fetchpriority="high" />
-        <span class="brand-name">MakeSenseCheck</span>
+        <span class="brand-name">MakeSense<span>/</span>Check</span>
       </a>
 
       <nav class="nav" aria-label="Основная навигация">
@@ -113,16 +109,11 @@
     <section class="hero" id="top">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <h1 class="hero-title">
-            Проверка русского текста прямо в полях ввода
-          </h1>
-
-          <p class="hero-subtitle">
-            Расширение для браузера находит опечатки, запятые, ошибки раскладки, канцелярит и
-            резкий тон прямо в почте, мессенджерах и веб-редакторах. По умолчанию работает строго
-            офлайн без единого сетевого запроса.
-          </p>
-
+          <p class="browser-line">Проверка русского текста</p>
+          <h1 class="hero-title">Поле<svg class="bloom" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M32 0v64M0 32h64M9 9l46 46M9 55 55 9" stroke="currentColor" stroke-width="9"/>
+          </svg><br />правок</h1>
+          <p class="hero-subtitle">MakeSenseCheck находит опечатки, пропущенные запятые и ошибки раскладки прямо в поле ввода. Работает офлайн.</p>
           <div class="hero-cta">
             <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary" id="download-btn">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -130,74 +121,49 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span>Скачать архив (.zip)</span>
+              <span>Скачать .zip</span>
             </a>
 
             <a href="#install" class="btn btn-secondary">
-              Как установить
+              Как установить ↓
             </a>
           </div>
 
-          <dl class="hero-meta" aria-label="Сведения о релизе">
-            <div class="meta-item">
-              <dt>Версия</dt>
-              <dd data-msc-version>v2.5.4</dd>
-            </div>
-            <div class="meta-item">
-              <dt>Архив</dt>
-              <dd data-msc-size>7,07 МБ</dd>
-            </div>
-            <div class="meta-item">
-              <dt>Браузеры</dt>
-              <dd>Chrome, Edge, Яндекс.Браузер</dd>
-            </div>
-          </dl>
+          <div class="hero-meta">
+            <svg class="mesh" aria-hidden="true" viewBox="0 0 130 62"></svg>
+            <dl>
+              <div><dt>Сборка</dt><dd><span data-msc-version>v2.6.0</span> / <span data-msc-size>7,70 МБ</span></dd></div>
+              <div><dt>Браузеры</dt><dd>Chrome, Edge, Яндекс</dd></div>
+            </dl>
+          </div>
         </div>
 
-        <!-- Live Interactive Demo Workbench -->
-        <div class="hero-workbench" id="demo">
+        <figure class="specimen">
+          <img src="./assets/editor.webp" alt="Морская свинка с травинкой на стопке рукописей, поросших мхом" width="1280" height="1280" fetchpriority="high" />
+          <svg viewBox="0 0 600 560" class="pointers" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M7 0v14M0 7h14M586 553h14m-7-7v14M7 546v14m-7-7h14M586 7h14m-7-7v14"/>
+            <g class="trace">
+              <path d="M321 141 411 51H563"/>
+              <path d="M213 376 105 484H4"/>
+            </g>
+            <g fill="#f3f1e7">
+              <rect x="314" y="134" width="14" height="14"/><rect x="206" y="369" width="14" height="14"/>
+            </g>
+            <path stroke="#313820" stroke-width="6" d="M318 141h6M210 376h6"/>
+          </svg>
+          <a class="callout fauna" href="#mascot">01 / Свинка ↘</a>
+          <a class="callout pencil" href="#demo">02 / Правка ↘</a>
+        </figure>
+      </div>
+    </section>
+
+    <section class="proof" id="demo">
+      <div class="container">
+        <div class="hero-workbench">
           <div class="workbench-head">
             <div class="mascot-bar">
-              <div class="mascot-peek" id="demo-mascot" data-mood="alert" aria-hidden="true">
-                <svg viewBox="0 0 128 114" width="56" height="50" fill="none">
-                  <defs>
-                    <clipPath id="site-gp-head">
-                      <path d="M64 17C84 17 99 34 102 57C105 80 89 96 64 96C39 96 23 80 26 57C29 34 44 17 64 17Z"/>
-                    </clipPath>
-                  </defs>
-                  <ellipse cx="26" cy="51" rx="11.5" ry="17" transform="rotate(24 26 51)" fill="#C6652B"/>
-                  <ellipse cx="27" cy="53" rx="6.5" ry="10.5" transform="rotate(24 27 53)" fill="#A64E1E"/>
-                  <g class="gp-ear-right-group">
-                    <ellipse cx="102" cy="51" rx="11.5" ry="17" transform="rotate(-24 102 51)" fill="#C6652B"/>
-                    <ellipse cx="101" cy="53" rx="6.5" ry="10.5" transform="rotate(-24 101 53)" fill="#A64E1E"/>
-                  </g>
-                  <path d="M64 17C84 17 99 34 102 57C105 80 89 96 64 96C39 96 23 80 26 57C29 34 44 17 64 17Z" fill="#FAF7F2"/>
-                  <g clip-path="url(#site-gp-head)">
-                    <ellipse cx="32" cy="40" rx="26" ry="30" fill="#DE7E3C"/>
-                    <ellipse cx="96" cy="40" rx="26" ry="30" fill="#DE7E3C"/>
-                    <ellipse cx="64" cy="98" rx="34" ry="10" fill="#EAE3D7"/>
-                  </g>
-                  <path d="M64 17C84 17 99 34 102 57C105 80 89 96 64 96C39 96 23 80 26 57C29 34 44 17 64 17Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-                  <ellipse cx="37" cy="66" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
-                  <ellipse cx="91" cy="66" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
-                  <g class="gp-eyes-open">
-                    <circle cx="45.5" cy="53" r="6.2" fill="#111816"/>
-                    <circle cx="43.6" cy="50.8" r="2.1" fill="#FFFFFF"/>
-                    <circle cx="82.5" cy="53" r="6.2" fill="#111816"/>
-                    <circle cx="80.6" cy="50.8" r="2.1" fill="#FFFFFF"/>
-                  </g>
-                  <g class="gp-eyes-happy">
-                    <path d="M39 54C41.2 49.5 49.8 49.5 52 54" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                    <path d="M76 54C78.2 49.5 86.8 49.5 89 54" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                  </g>
-                  <ellipse cx="64" cy="64.5" rx="6.2" ry="4.4" fill="#D97A73"/>
-                  <path d="M64 68.5V74.5M64 74.5C61.5 77 57.5 77 55.5 75M64 74.5C66.5 77 70.5 77 72.5 75" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                  <ellipse cx="40" cy="99" rx="11" ry="7.5" fill="#FAF7F2" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                  <ellipse cx="88" cy="99" rx="11" ry="7.5" fill="#FAF7F2" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                  <path d="M36.5 97V103M43.5 97V103M84.5 97V103M91.5 97V103" stroke="#C8B9A6" stroke-width="2" stroke-linecap="round"/>
-                </svg>
-              </div>
-              <p class="workbench-caption" id="demo-mascot-note">Нашла 6 замечаний: нажмите на подчёркнутое слово.</p>
+              <h2>Проба пера</h2>
+              <p class="workbench-caption" id="demo-mascot-note" aria-live="polite">Нажмите на подчёркнутый текст</p>
             </div>
             <div class="legend" aria-label="Цвета категорий проверок">
               <span class="legend-item"><i class="dot dot-spelling" aria-hidden="true"></i>Орфография</span>
@@ -219,7 +185,7 @@
                     data-scenario="support"
                     aria-selected="true"
                   >
-                    Письмо клиенту
+                    Письмо
                   </button>
                   <button
                     type="button"
@@ -229,7 +195,7 @@
                     data-scenario="chat"
                     aria-selected="false"
                   >
-                    Рабочий чат
+                    Чат
                   </button>
                 </div>
 
@@ -248,16 +214,16 @@
                           <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
                         </clipPath>
                       </defs>
-                      <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#C6652B"/>
-                      <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#A64E1E"/>
+                      <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+                      <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
                       <g class="gp-ear-right-group">
-                        <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#C6652B"/>
-                        <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#A64E1E"/>
+                        <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+                        <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
                       </g>
-                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#FAF7F2"/>
+                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
                       <g clip-path="url(#demo-badge-gp)">
-                        <ellipse cx="32" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
-                        <ellipse cx="96" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+                        <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                        <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
                         <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
                       </g>
                       <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
@@ -271,10 +237,10 @@
                         <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
                         <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
                       </g>
-                      <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#D97A73"/>
+                      <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
                       <path d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
-                    <span class="demo-badge-counter" id="demo-badge-counter">6</span>
+                    <span class="demo-badge-counter" id="demo-badge-counter">3</span>
                   </button>
                 </div>
               </div>
@@ -293,7 +259,7 @@
                     Сбросить
                   </button>
                 </div>
-                <div class="demo-stats" id="demo-stats">Чистота: 5.7/10</div>
+                <div class="demo-stats" role="status" id="demo-stats"></div>
               </div>
             </div>
 
@@ -337,18 +303,14 @@
       <div class="container">
         <div class="section-head-split">
           <div class="section-head-left">
-            <h2 class="section-title">Пять настроений морской свинки</h2>
-            <p class="mascot-slogan">
-              «Морской свинке нужна компания, а тексту — второй взгляд.»
-            </p>
+            <h2 class="section-title">Язык свинки</h2>
             <p class="section-desc">
-              Маскот сидит в углу поля ввода и без лишнего шума показывает, что происходит с текстом.
-              Нажмите на любое состояние, чтобы посмотреть выражение мордочки и вид плашки.
+              Свинка живёт в углу поля ввода. Выберите настроение и посмотрите, как она сообщает о ходе проверки.
             </p>
           </div>
           <div class="mascot-head-action">
             <button type="button" class="btn btn-secondary" id="mood-next-btn">
-              Следующая эмоция
+              Следующее состояние →
             </button>
           </div>
         </div>
@@ -365,19 +327,19 @@
                     </clipPath>
                   </defs>
                   <!-- Left ear -->
-                  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#C6652B"/>
-                  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#A64E1E"/>
+                  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+                  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
                   <!-- Right ear (lifts on alert) -->
                   <g class="gp-ear-right-group">
-                    <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#C6652B"/>
-                    <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#A64E1E"/>
+                    <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+                    <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
                   </g>
                   <!-- Plump cream head -->
-                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#FAF7F2"/>
+                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
                   <!-- Ginger-and-white coat patches -->
                   <g clip-path="url(#stage-gp-head)">
-                    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
-                    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+                    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
                     <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
                   </g>
                   <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
@@ -397,7 +359,7 @@
                     <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
                   </g>
                   <!-- Editorial glasses (thinking) -->
-                  <g class="gp-glasses" stroke="#0F766E" stroke-width="3.2" fill="none">
+                  <g class="gp-glasses" stroke="#535E32" stroke-width="3.2" fill="none">
                     <circle cx="45.5" cy="61" r="11.5"/>
                     <circle cx="82.5" cy="61" r="11.5"/>
                     <path d="M57 61H71" stroke-linecap="round"/>
@@ -408,14 +370,14 @@
                     <path d="M89 50L78 53"/>
                   </g>
                   <!-- Nose -->
-                  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#D97A73"/>
+                  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
                   <!-- Mouth: smile vs frown -->
                   <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                   <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
                   <!-- Tiny cream paws -->
                   <g>
-                    <ellipse cx="42" cy="105" rx="11" ry="7.5" fill="#FAF7F2" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                    <ellipse cx="86" cy="105" rx="11" ry="7.5" fill="#FAF7F2" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
+                    <ellipse cx="42" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
+                    <ellipse cx="86" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
                     <path d="M38.5 103V109M45.5 103V109M82.5 103V109M89.5 103V109" stroke="#C8B9A6" stroke-width="2" stroke-linecap="round"/>
                   </g>
                 </svg>
@@ -443,16 +405,16 @@
                         <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
                       </clipPath>
                     </defs>
-                    <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#C6652B"/>
-                    <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#A64E1E"/>
+                    <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+                    <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
                     <g class="gp-ear-right-group">
-                      <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#C6652B"/>
-                      <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#A64E1E"/>
+                      <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+                      <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
                     </g>
-                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#FAF7F2"/>
+                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
                     <g clip-path="url(#preview-pill-gp)">
-                      <ellipse cx="32" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
-                      <ellipse cx="96" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+                      <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                      <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
                       <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
                     </g>
                     <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
@@ -466,7 +428,7 @@
                       <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
                       <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
                     </g>
-                    <g class="gp-glasses" stroke="#0F766E" stroke-width="3.6" fill="none">
+                    <g class="gp-glasses" stroke="#535E32" stroke-width="3.6" fill="none">
                       <circle cx="45.5" cy="61" r="11.5"/>
                       <circle cx="82.5" cy="61" r="11.5"/>
                       <path d="M57 61H71" stroke-linecap="round"/>
@@ -475,7 +437,7 @@
                       <path d="M39 50L50 53"/>
                       <path d="M89 50L78 53"/>
                     </g>
-                    <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#D97A73"/>
+                    <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
                     <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                     <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
                   </svg>
@@ -576,27 +538,17 @@
     <section class="section section-ruled reveal-section" id="features">
       <div class="container capabilities-grid">
         <div class="capabilities-lead">
-          <h2 class="section-title">Два уровня проверки: офлайн и ИИ по выбору</h2>
-          <p class="section-desc">
-            Офлайн-уровень работает без интернета за миллисекунды: быстрый русский словарь на 146 000 основ,
-            -тся/-ться, предлоги и ловушки («в течение рабочего дня», «по приезду», «одеть куртку»),
-            частые запятые, случайный CAPS LOCK, раскладка QWERTY в ЙЦУКЕН целыми фразами (Alt+L) и
-            защита перед отправкой (Pre-Send Guard).
-          </p>
-          <p class="section-desc">
-            Когда нужна сложная пунктуация по Розенталю, подбор синонимов или перефразирование в
-            режиме «Очеловечить», можно подключить локальную Ollama или облачную модель с вашим
-            личным стиль-гайдом.
-          </p>
+          <h2 class="section-title">Что умеет расширение</h2>
+          <p class="section-desc">Начните с офлайн-проверки. Если понадобится помощь со смыслом или стилем, подключите локальную Ollama или облачную модель.</p>
 
           <div class="tier-spec">
             <div class="tier-spec-col">
-              <span class="tier-label">Уровень 1 · Офлайн</span>
-              <p>Быстрый словарь <code>FastRussianDictionary</code>, -тся/-ться, морфология, базовые запятые, раскладка фраз, Pre-Send Guard и фильтры редактуры прямо в браузере.</p>
+              <span class="tier-label">Офлайн</span>
+              <p>Опечатки, пропущенные запятые, окончания «-тся» и «-ться». Чтобы сменить раскладку целой фразы, нажмите Alt+L.</p>
             </div>
             <div class="tier-spec-col">
-              <span class="tier-label">Уровень 2 · ИИ-модель</span>
-              <p>Запятые по Розенталю, логика, синонимы в нужном падеже и перефразирование через Ollama или облачный API с кэшированием.</p>
+              <span class="tier-label">С ИИ</span>
+              <p>Проверка логики и сложной пунктуации. Модель предложит синонимы или переформулирует фразу.</p>
             </div>
           </div>
         </div>
@@ -605,12 +557,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">01</span>
             <div class="row-body">
-              <h3>Защита перед отправкой и нативные подчёркивания</h3>
+              <h3>Проверка перед отправкой</h3>
               <p>
-                Опциональный <strong>Pre-Send Guard</strong> мягко предупреждает при первом нажатии
-                <code>Enter</code>, если в сообщении осталась опечатка или резкий тон. Для
-                <code>contenteditable</code> используется нативный <code>CSS.highlights</code> API
-                без дрейфа при прокрутке.
+                Включите предупреждения в настройках. Если в сообщении осталась опечатка, при первом нажатии Enter вы увидите подсказку.
               </p>
             </div>
           </li>
@@ -618,11 +567,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">02</span>
             <div class="row-body">
-              <h3>Командный пакет правил в один клик</h3>
+              <h3>Общие правила для команды</h3>
               <p>
-                Личный словарь, командные стоп-слова, тона по сайтам и стиль-гайд упаковываются в
-                одну компактную строку <code>msc-pack:v1:...</code> для обмена с коллегами в чате.
-                API-ключи никогда не попадают в пакет.
+                Поделитесь словарём, списком стоп-слов и правилами стиля с коллегами. Ключи API останутся у вас.
               </p>
             </div>
           </li>
@@ -630,11 +577,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">03</span>
             <div class="row-body">
-              <h3>Личный стиль-гайд и редактура без шума</h3>
+              <h3>Подсказки по стилю</h3>
               <p>
-                Базовая проверка не мешает лишними подсказками в чатах, а строгие редакционные
-                фильтры (Главред, Хуманайзер, тавтологии, ёлочки и тире) включаются отдельно.
-                Любая замена откатывается в один клик с сохранением <code>Ctrl+Z</code>.
+                Включите редактуру в настройках, чтобы находить повторы, упрощать обороты и следить за кавычками и тире.
               </p>
             </div>
           </li>
@@ -642,11 +587,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">04</span>
             <div class="row-body">
-              <h3>Честная приватность: 0 запросов по умолчанию</h3>
+              <h3>Вы решаете, куда отправлять текст</h3>
               <p>
-                После установки расширение работает строго офлайн. Облачный ИИ (Pollinations,
-                Gemini, DeepSeek, OpenRouter, Groq, Z.AI) включается только после вашего явного
-                согласия, а локальная Ollama вообще не отправляет текст в интернет.
+                По умолчанию текст проверяется в браузере. Вы можете подключить Ollama на своём компьютере или разрешить отправку текста облачному сервису.
               </p>
             </div>
           </li>
@@ -660,7 +603,7 @@
         <div class="section-head-left">
           <h2 class="section-title">Установка из архива</h2>
           <p class="section-desc">
-            Сборка уже готова: терминал и Node.js не понадобятся.
+            Три шага для запуска в Chrome. ИИ можно подключить позже.
           </p>
         </div>
 
@@ -692,7 +635,7 @@
             <h3>Загрузите папку</h3>
             <p>
               Нажмите «Загрузить распакованное расширение» и укажите распакованную папку.
-              Офлайн-проверка заработает сразу без единого сетевого запроса.
+              Проверка текста заработает сразу, даже без интернета.
             </p>
           </li>
 
@@ -714,28 +657,25 @@
         <div class="faq-lead">
           <h2 class="section-title">Частые вопросы</h2>
           <p class="section-desc">
-            Ответы на практические вопросы про VPN, приватность и обновления.
+            О стоимости, приватности и обновлениях.
           </p>
         </div>
 
         <div class="faq-list">
           <details class="faq-item" open>
-            <summary>Нужно ли за что-то платить и нужен ли VPN?</summary>
+            <summary>Сколько стоит проверка?</summary>
             <div class="faq-body">
-              Платить не нужно. Офлайн-проверка (орфография, опечатки, раскладка, базовая пунктуация,
-              морфология и фильтры редактуры) работает локально в браузере без интернета. Для
-              глубокой ИИ-проверки можно подключить локальную Ollama, бесплатный Pollinations,
-              Google Gemini или свой OpenAI-совместимый API.
+              Расширение и офлайн-проверка бесплатны. Если подключите облачный ИИ, стоимость запросов зависит от выбранного сервиса.
             </div>
           </details>
 
           <details class="faq-item">
             <summary>Куда уходят мои тексты?</summary>
             <div class="faq-body">
-              Своего сервера у расширения нет. По умолчанию включён режим «Только офлайн» (0
-              сетевых запросов). При включении ИИ-проверки текст отправляется напрямую выбранному
-              провайдеру только после вашего согласия (а секреты и номера карт отфильтровываются),
-              либо остаётся локально на компьютере при работе с Ollama.
+              По умолчанию текст проверяется в браузере. Для проверки обновлений расширение
+              может запросить на GitHub Pages сведения о версии без вашего текста.
+              Облачная проверка отправляет текст выбранному провайдеру с вашего согласия.
+              Для локальной проверки с ИИ можно подключить Ollama на своём компьютере.
             </div>
           </details>
 
@@ -759,16 +699,24 @@
         </div>
       </div>
     </section>
+
+    <section class="endplate" aria-label="Скачать MakeSenseCheck">
+      <div class="container">
+        <h2>Пора писать<span>.</span></h2>
+        <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary">Скачать расширение ↓</a>
+      </div>
+      <img src="./assets/hills.webp" width="2172" height="724" alt="" loading="lazy" decoding="async" />
+    </section>
   </main>
 
   <!-- Footer -->
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="./assets/icons/icon.svg?v=2.0.0" alt="" width="24" height="24" />
+        <img src="./assets/icons/icon.svg?v=field-1" alt="" width="24" height="24" />
         <span class="footer-title">MakeSenseCheck</span>
-        <span class="footer-ver" data-msc-version>v2.5.4</span>
-        <span class="footer-slogan">Морской свинке нужна компания, а тексту — второй взгляд.</span>
+        <span class="footer-ver" data-msc-version>v2.6.0</span>
+
       </div>
 
       <div class="footer-links">

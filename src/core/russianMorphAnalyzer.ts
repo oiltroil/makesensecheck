@@ -56,16 +56,25 @@ let loadPromise: Promise<RussianMorphAnalyzer | null> | null = null;
 
 function createCachedAnalyzer(rawMorph: RawAzModule['Morph']): RussianMorphAnalyzer {
   const cache = new Map<string, MorphParse[]>();
+  const capacity = 8192;
 
   return {
     parse(word: string): MorphParse[] {
+      // Avoid running Az's suffix prediction on pasted IDs / unbroken input.
+      if (!word || word.length > 64) return [];
       const key = word.toLowerCase();
       const hit = cache.get(key);
-      if (hit !== undefined) return hit;
+      if (hit !== undefined) {
+        cache.delete(key);
+        cache.set(key, hit);
+        return hit;
+      }
 
       const parsed = rawMorph(key) ?? [];
-      if (cache.size >= 16384) {
-        cache.clear();
+      if (cache.size >= capacity) {
+        // Evict incrementally so a long document cannot flush the whole dictionary.
+        const oldest = cache.keys().next();
+        if (!oldest.done) cache.delete(oldest.value);
       }
       cache.set(key, parsed);
       return parsed;
@@ -133,4 +142,28 @@ export async function ensureRussianMorphLoaded(): Promise<RussianMorphAnalyzer |
 
 export function getLoadedRussianMorph(): RussianMorphAnalyzer | null {
   return analyzerInstance;
+}
+
+/** Evidence for contextual rules. Unknown words and guesses never prove a case or part of speech. */
+export function dictionaryReadings(word: string): MorphParse[] {
+  return analyzerInstance?.parse(word).filter((p) => p.parser === 'Dictionary') ?? [];
+}
+
+/** Inspect one following token without crossing a line or interpreting part of an identifier. */
+export function nextWordReadings(after: string): MorphParse[] {
+  const word = /^[^\S\r\n]+([а-яё]+(?:-[а-яё]+)*)(?![\p{L}\p{N}_-])/iu.exec(after)?.[1];
+  return word ? dictionaryReadings(word) : [];
+}
+
+/** Separate "что-то новое" from "что то новое письмо" and "чем то, что..." */
+export function isDemonstrativeTo(after: string): boolean {
+  if (/^(?:,\s*(?:что|о|в|на|к|с|где)|\s+(?:же|самое|есть|и\s+дело))(?![а-яё])/i.test(after)) return true;
+  const first = after.match(/^[^\S\r\n]+([а-яё-]+)/i);
+  if (!first) return false;
+  const readings = dictionaryReadings(first[1]);
+  const neuter = (p: MorphParse) => p.tag.GNdr === 'neut' && (p.tag.CAse === 'nomn' || p.tag.CAse === 'accs');
+  if (readings.some(p => (p.tag.POS === 'ADJF' || p.tag.POS === 'PRTF') && neuter(p))) {
+    return nextWordReadings(after.slice(first[0].length)).some(p => p.tag.POS === 'NOUN' && neuter(p));
+  }
+  return readings.some(p => p.tag.POS === 'NOUN' && neuter(p));
 }

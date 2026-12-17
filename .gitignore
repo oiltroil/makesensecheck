@@ -1,6 +1,7 @@
 # Dependencies & build output
 node_modules/
 dist/
+/MakeSenseCheck-local.zip
 
 # Environment & secrets
 .env
@@ -23,3 +24,6 @@ tmp/
 promo/
 test-results/
 playwright-report/
+
+/.codex-attachments/
+/MakeSenseCheck-UI.zip

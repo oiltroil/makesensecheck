@@ -1,0 +1,31 @@
+{
+  "name": "next",
+  "node": "v22.23.5",
+  "samples": {
+    "doc": {
+      "chars": 26235,
+      "issues": 1,
+      "p50": 17.69,
+      "max": 46.85
+    },
+    "links": {
+      "chars": 12000,
+      "issues": 0,
+      "p50": 6.38,
+      "max": 8.56
+    },
+    "noisy": {
+      "chars": 5300,
+      "issues": 200,
+      "p50": 6.3,
+      "max": 13.57
+    }
+  },
+  "rowsPerCycle": 2385,
+  "heapMiB": [
+    54.78,
+    55.36,
+    55.46,
+    55.47
+  ]
+}

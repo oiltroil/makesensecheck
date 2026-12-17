@@ -1,0 +1,31 @@
+{
+  "name": "baseline",
+  "node": "v22.23.5",
+  "samples": {
+    "doc": {
+      "chars": 26235,
+      "issues": 1,
+      "p50": 18.28,
+      "max": 38.98
+    },
+    "links": {
+      "chars": 12000,
+      "issues": 0,
+      "p50": 6.87,
+      "max": 9.7
+    },
+    "noisy": {
+      "chars": 5300,
+      "issues": 200,
+      "p50": 4.19,
+      "max": 12.27
+    }
+  },
+  "rowsPerCycle": 2385,
+  "heapMiB": [
+    53.66,
+    54.16,
+    54.17,
+    54.17
+  ]
+}

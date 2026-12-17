@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  FilePenLine,
   Settings,
-  Power,
   Globe,
   ChevronDown,
   Loader2,
@@ -29,6 +29,8 @@ import type {
   UpdateCheckResult,
 } from '../types';
 import { applyBatchIssuesToText, applySingleIssueToText } from '../core/issueApplier';
+import { chooseEdits } from '../core/issueRanges';
+import { captureEditorSelection, mapEditorSelection, restoreEditorSelection, type EditorSelection } from '../content/dom/fieldAdapter';
 import type { MscMessage } from '../types/messages';
 import {
   CATEGORY_META,
@@ -70,6 +72,13 @@ function isRestrictedTabUrl(urlStr?: string): boolean {
   );
 }
 
+interface DraftSnapshot {
+  text: string;
+  issues: TextIssue[];
+  selection?: EditorSelection;
+  scrollTop: number;
+}
+
 export const PopupApp: React.FC = () => {
   const [settings, setSettings] = useState<MscSettings>(DEFAULT_SETTINGS);
   const [disabledDomains, setDisabledDomains] = useState<string[]>([]);
@@ -83,9 +92,15 @@ export const PopupApp: React.FC = () => {
 
   // Compact quick-check state (no persistent text history stored on disk)
   const [sandboxText, setSandboxText] = useState('');
-  const [sandboxPrevText, setSandboxPrevText] = useState<string | null>(null);
+  const [history, setHistory] = useState<DraftSnapshot[]>([]);
+  const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  const pendingView = React.useRef<Pick<DraftSnapshot, 'selection' | 'scrollTop'> | null>(null);
+  const [selectedIssue, setSelectedIssue] = useState<TextIssue | null>(null);
+  const copyTimer = React.useRef<number | null>(null);
   const [sandboxIssues, setSandboxIssues] = useState<TextIssue[]>([]);
-  const [sandboxLoading, setSandboxLoading] = useState(false);
+  const [sandboxLoading, setSandboxLoading] = useState<'local' | 'deep' | null>(null);
+  const revision = React.useRef(0);
+  const [sandboxId] = useState(() => `popup-sandbox-${crypto.randomUUID()}`);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [sandboxErrorCode, setSandboxErrorCode] = useState<string | null>(null);
   const [sandboxNotice, setSandboxNotice] = useState<string | null>(null);
@@ -94,6 +109,20 @@ export const PopupApp: React.FC = () => {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useDocumentThemeSync(settings.theme);
+
+  React.useLayoutEffect(() => {
+    const view = pendingView.current;
+    pendingView.current = null;
+    const input = inputRef.current;
+    if (!input || !view) return;
+    input.focus({ preventScroll: true });
+    restoreEditorSelection(input, view.selection);
+    input.scrollTop = view.scrollTop;
+  }, [sandboxText, history]);
+
+  useEffect(() => () => {
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('msc-panel', isSidePanel);
@@ -203,9 +232,72 @@ export const PopupApp: React.FC = () => {
     }
   };
 
+  const previousPrivacy = React.useRef(settings);
+  useEffect(() => {
+    const before = previousPrivacy.current;
+    previousPrivacy.current = settings;
+    if ((!before.offlineOnly && settings.offlineOnly) ||
+        (before.cloudConsentGranted && !settings.cloudConsentGranted)) {
+      revision.current++;
+      void sendMsg({ type: 'msc:cancel-check', fieldId: sandboxId }).catch(() => {});
+      setSandboxLoading(null);
+      setSandboxIssues([]);
+      setSelectedIssue(null);
+      setSandboxNotice(null);
+      setSandboxMeta(null);
+      setSandboxError(null);
+      setSandboxErrorCode(null);
+      setHistory(prev => prev.map(item => ({ ...item, issues: [] })));
+    }
+  }, [settings, sandboxId]);
+
+  function editSandbox(text: string, remaining: TextIssue[] = []) {
+    revision.current++;
+    if (sandboxLoading === 'deep') {
+      void sendMsg({ type: 'msc:cancel-check', fieldId: sandboxId }).catch(() => {});
+    }
+    setCopied(false);
+    setSelectedIssue(null);
+    setSandboxText(text);
+    setSandboxIssues(remaining);
+    setSandboxLoading(null);
+    setSandboxMeta(null);
+    setSandboxError(null);
+    setSandboxErrorCode(null);
+    setSandboxNotice(null);
+  }
+
+  function snapshot(): DraftSnapshot {
+    const input = inputRef.current;
+    return {
+      text: sandboxText, issues: sandboxIssues,
+      selection: input ? captureEditorSelection(input) : undefined,
+      scrollTop: input?.scrollTop ?? 0,
+    };
+  }
+
+  function replaceDraft(text: string) {
+    if (text === sandboxText) return;
+    const before = snapshot();
+    setHistory(prev => [...prev.slice(-4), before]);
+    pendingView.current = { scrollTop: 0, selection: { start: 0, end: 0, direction: 'none' } };
+    editSandbox(text);
+  }
+
+  function undoDraft() {
+    const item = history[history.length - 1];
+    if (!item) return;
+    setHistory(history.slice(0, -1));
+    pendingView.current = item;
+    editSandbox(item.text, item.issues);
+  }
+
   const runQuickCheck = async (mode: 'local' | 'deep') => {
-    if (!sandboxText.trim()) return;
-    setSandboxLoading(true);
+    if (!sandboxText.trim() || sandboxLoading || mode === 'deep' && settings.offlineOnly) return;
+    const request = ++revision.current;
+    setSelectedIssue(null);
+    setSandboxLoading(mode);
+    setSandboxIssues([]);
     setSandboxError(null);
     setSandboxErrorCode(null);
     setSandboxNotice(null);
@@ -222,12 +314,13 @@ export const PopupApp: React.FC = () => {
           : {
               type: 'msc:deep-check',
               requestId: String(Date.now()),
-              fieldId: 'popup-sandbox',
+              fieldId: sandboxId,
               text: sandboxText,
               tone: settings.tone,
             }
       );
 
+      if (request !== revision.current) return;
       setSandboxIssues(res.issues ?? []);
 
       if (res.fallbackNotice) {
@@ -252,20 +345,31 @@ export const PopupApp: React.FC = () => {
         setSandboxMeta(parts.join(' · '));
       }
     } catch (err) {
+      if (request !== revision.current) return;
       setSandboxError(
         err instanceof Error ? err.message : 'Ошибка связи с сервисом MakeSenseCheck.'
       );
     } finally {
-      setSandboxLoading(false);
+      if (request === revision.current) setSandboxLoading(null);
     }
   };
 
-  const applySandboxFix = (issue: TextIssue, replacement: string) => {
-    const res = applySingleIssueToText(sandboxText, sandboxIssues, issue, replacement);
+  const applySandboxFix = (issue?: TextIssue, replacement?: string) => {
+    if (inputRef.current?.value !== sandboxText || sandboxLoading) return;
+    if (issue && (!sandboxIssues.includes(issue) || replacement === undefined)) return;
+    const res = issue && replacement !== undefined
+      ? applySingleIssueToText(sandboxText, sandboxIssues, issue, replacement)
+      : applyBatchIssuesToText(sandboxText, sandboxIssues);
     if (res.appliedCount === 0) return;
-    setSandboxPrevText(sandboxText);
-    setSandboxText(res.text);
-    setSandboxIssues(res.remainingIssues);
+    const before = snapshot();
+    let selection = before.selection;
+    for (const edit of chooseEdits(sandboxText, issue ? [issue] : sandboxIssues, replacement).keys()) {
+      if (selection) selection = mapEditorSelection(selection, edit.start,
+        edit.start + edit.originalFragment.length, edit.replacement.length);
+    }
+    pendingView.current = { scrollTop: before.scrollTop, selection };
+    setHistory(prev => [...prev.slice(-4), before]);
+    editSandbox(res.text, res.remainingIssues);
     if (res.cleanSentences.length > 0) {
       chrome.runtime
         .sendMessage({ type: 'msc:mark-sentences-clean', sentences: res.cleanSentences })
@@ -273,39 +377,58 @@ export const PopupApp: React.FC = () => {
     }
   };
 
-  const applyAllSandboxFixes = () => {
-    const res = applyBatchIssuesToText(sandboxText, sandboxIssues);
-    if (res.appliedCount === 0) return;
-    setSandboxPrevText(sandboxText);
-    setSandboxText(res.text);
-    setSandboxIssues(res.remainingIssues);
-    if (res.cleanSentences.length > 0) {
-      chrome.runtime
-        .sendMessage({ type: 'msc:mark-sentences-clean', sentences: res.cleanSentences })
-        .catch(() => {});
+  function locateIssue(issue: TextIssue) {
+    const input = inputRef.current;
+    if (!input || input.value !== sandboxText) return;
+    input.focus();
+    input.setSelectionRange(issue.startOffset, issue.endOffset);
+    setSelectedIssue(issue);
+  }
+
+  function handleDraftKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing || e.shiftKey || !e.isTrusted) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Enter') {
+      e.preventDefault();
+      if (!e.repeat) void runQuickCheck('local');
+      return;
     }
-  };
+    if (!e.altKey || e.ctrlKey || e.metaKey || !sandboxIssues.length) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const step = e.key === 'ArrowLeft' ? -1 : 1;
+      const i = selectedIssue ? sandboxIssues.indexOf(selectedIssue) : step < 0 ? 0 : -1;
+      locateIssue(sandboxIssues[(i + step + sandboxIssues.length) % sandboxIssues.length]);
+    } else if (e.key === 'Enter' && selectedIssue) {
+      e.preventDefault();
+      if (!e.repeat && e.currentTarget.selectionStart === selectedIssue.startOffset &&
+          e.currentTarget.selectionEnd === selectedIssue.endOffset) {
+        applySandboxFix(selectedIssue, selectedIssue.replacements[0]);
+      }
+    }
+  }
 
   const handlePasteSandbox = async () => {
+    const request = revision.current;
     try {
       const clip = await navigator.clipboard.readText();
-      if (clip) {
-        setSandboxText(clip);
-        setSandboxIssues([]);
-        setSandboxError(null);
-        setSandboxErrorCode(null);
-        setSandboxNotice(null);
-      }
+      if (clip && request === revision.current) replaceDraft(clip.replace(/\r\n?/g, '\n'));
     } catch {
-      setSandboxNotice('Вставьте текст сочетанием Ctrl+V в поле ниже.');
+      if (request === revision.current) setSandboxNotice('Вставьте текст сочетанием Ctrl+V в поле ниже.');
     }
   };
 
   const handleCopySandbox = async () => {
     if (!sandboxText) return;
-    await navigator.clipboard.writeText(sandboxText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    const request = revision.current;
+    try {
+      await navigator.clipboard.writeText(sandboxText);
+      if (request !== revision.current) return;
+      setCopied(true);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      if (request === revision.current) setSandboxNotice('Выделите текст и нажмите Ctrl+C для копирования.');
+    }
   };
 
   const handleOpenSidePanel = () => {
@@ -338,12 +461,12 @@ export const PopupApp: React.FC = () => {
             : `${activeProviderMeta.shortName}: нужен ключ`;
 
   return (
-    <div className="flex min-h-[280px] flex-col bg-[#F4F3EE] text-[#121715] dark:bg-[#0C1110] dark:text-[#EDF2F0]">
+    <div className="flex min-h-[280px] flex-col bg-[#F5F4EB] text-[#202216] dark:bg-[#14170E] dark:text-[#F4F3E2]">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-[#D6D9D3] bg-white px-4 py-3 dark:border-[#24322E] dark:bg-[#141C1A]">
+      <header className="flex items-center justify-between border-b border-[#BCBDAC] bg-white px-4 py-3 dark:border-[#484E38] dark:bg-[#22261A]">
         <div className="flex items-center gap-2.5">
           <BrandLogo
-            size={32}
+            size={38}
             mood={
               sandboxLoading
                 ? 'thinking'
@@ -357,7 +480,7 @@ export const PopupApp: React.FC = () => {
             }
           />
           <div>
-            <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-sm font-bold uppercase tracking-tighter text-slate-900 dark:text-white">
               MakeSenseCheck
             </h1>
             <div className="flex items-center gap-1.5 text-[11px]">
@@ -380,15 +503,11 @@ export const PopupApp: React.FC = () => {
             type="button"
             onClick={handleToggleGlobal}
             aria-label={settings.enabled ? 'Выключить MakeSenseCheck' : 'Включить MakeSenseCheck'}
-            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors ${
-              settings.enabled
-                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300'
-                : 'bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-300'
-            }`}
-          >
-            <Power className="h-3.5 w-3.5" aria-hidden="true" />
-            {settings.enabled ? 'Вкл' : 'Выкл'}
-          </button>
+            role="switch"
+            aria-checked={settings.enabled}
+            title={settings.enabled ? 'Приостановить проверку' : 'Включить проверку'}
+            className="power-switch"
+          />
 
           {!isSidePanel && (
             <button
@@ -396,7 +515,7 @@ export const PopupApp: React.FC = () => {
               onClick={handleOpenSidePanel}
               aria-label="Открыть в боковой панели"
               title="Открыть в боковой панели (удобно для Google Docs и Яндекс Документов)"
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-600 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-[3px] border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-600 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
             >
               <PanelRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -407,18 +526,18 @@ export const PopupApp: React.FC = () => {
             onClick={() => chrome.runtime.openOptionsPage()}
             aria-label="Открыть полные настройки"
             title="Открыть полные настройки"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-600 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-[3px] border border-slate-200 bg-white text-slate-600 transition-colors hover:border-brand-600 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
           >
             <Settings className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <main className="flex-1 space-y-3 p-3.5">
+      <main className="flex-1 space-y-3.5 p-3.5">
         {/* Silent ZIP update banner */}
         {updateInfo?.hasUpdate &&
           updateInfo.dismissedVersion !== updateInfo.latestVersion && (
-            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <div className="flex items-center justify-between gap-2 rounded-[3px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
               <div className="flex min-w-0 items-center gap-1.5">
                 <Download className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                 <span className="truncate font-semibold">
@@ -430,7 +549,7 @@ export const PopupApp: React.FC = () => {
                   href={updateInfo.downloadUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="cursor-pointer rounded-[6px] bg-emerald-700 px-2 py-0.5 font-semibold text-white hover:bg-emerald-800"
+                  className="cursor-pointer rounded-[3px] bg-emerald-700 px-2 py-0.5 font-semibold text-white hover:bg-emerald-800"
                 >
                   Скачать ZIP
                 </a>
@@ -452,19 +571,283 @@ export const PopupApp: React.FC = () => {
             </div>
           )}
 
+        {/* Collapsible quick-check field (collapsed by default in Popup, always open in Side Panel) */}
+        <section className="quick-check rounded-[3px] border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+            {isSidePanel ? (
+              <label
+                htmlFor="msc-quick-check-input"
+                className="text-xs font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Быстрая проверка текста
+              </label>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={quickCheckOpen}
+                aria-controls={quickCheckOpen ? "msc-quick-check-input" : undefined}
+                onClick={() => setQuickCheckOpen((v) => !v)}
+                className="quick-trigger flex flex-1 items-center gap-2 text-left font-semibold"
+                aria-label="Быстрая проверка текста"
+              >
+                <FilePenLine aria-hidden="true" className="h-5 w-5 shrink-0" />
+                <span className="flex-1">
+                  {quickCheckOpen ? 'Быстрая проверка текста' : <>Быстрая<br />проверка</>}
+                  {!quickCheckOpen && <span aria-hidden="true" className="quick-link">Открыть редактор <ArrowRight size={15} /></span>}
+                </span>
+                {!quickCheckOpen && <img src="/editor.webp" alt="" width="90" height="90" />}
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`h-4 w-4 text-slate-600 transition-transform dark:text-slate-300 ${
+                    quickCheckOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            )}
+
+            {quickCheckOpen && (
+              <div className="flex items-center gap-1.5">
+                {history.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={undoDraft}
+                    title="Отменить последнее изменение"
+                    className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] font-medium text-brand-800 hover:underline dark:text-brand-300"
+                  >
+                    <Undo2 className="h-3 w-3" aria-hidden="true" />
+                    Назад
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handlePasteSandbox}
+                  aria-label="Вставить из буфера обмена"
+                  title="Вставить из буфера обмена"
+                  className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                {sandboxText && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopySandbox}
+                      aria-label="Копировать текст"
+                      title="Копировать текст"
+                      className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {copied ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => replaceDraft('')}
+                      aria-label="Очистить поле"
+                      title="Очистить поле"
+                      className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-red-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {quickCheckOpen && (
+            <div className="draft-editor border-t border-slate-200/80 p-3 dark:border-slate-800">
+              <textarea
+                ref={inputRef}
+                id="msc-quick-check-input"
+                aria-label="Текст для быстрой проверки"
+                aria-describedby="msc-key-help"
+                aria-keyshortcuts="Control+Enter Meta+Enter Alt+ArrowLeft Alt+ArrowRight Alt+Enter"
+                value={sandboxText}
+                onKeyDown={handleDraftKey}
+                onSelect={(e) => {
+                  if (selectedIssue && (e.currentTarget.selectionStart !== selectedIssue.startOffset ||
+                      e.currentTarget.selectionEnd !== selectedIssue.endOffset)) setSelectedIssue(null);
+                }}
+                onChange={(e) => {
+                  // A manual edit starts a new draft and invalidates every prior snapshot.
+                  setHistory([]);
+                  pendingView.current = null;
+                  editSandbox(e.target.value);
+                }}
+                autoFocus={!isSidePanel}
+                rows={isSidePanel ? 6 : 3}
+                placeholder="Введите или вставьте текст на русском языке"
+                className="w-full resize-none rounded-[3px] border border-slate-300 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-900 transition-colors focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
+              />
+
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(sandboxLoading) || !sandboxText.trim()}
+                  onClick={() => runQuickCheck('local')}
+                  className="min-h-9 flex-1 rounded-lg bg-brand-600 px-2 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50 dark:bg-brand-400 dark:text-slate-950 dark:hover:bg-brand-300"
+                >
+                  {sandboxLoading === 'local' ? 'Проверяем…' : 'Офлайн'}
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(sandboxLoading) || !sandboxText.trim() || Boolean(settings.offlineOnly)}
+                  onClick={() => runQuickCheck('deep')}
+                  title={settings.offlineOnly ? "Выберите ИИ в настройках режима" : undefined}
+                  className="inline-flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-300 px-2 py-2 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {sandboxLoading === 'deep' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      Проверка...
+                    </>
+                  ) : (
+                    'Глубокая (ИИ)'
+                  )}
+                </button>
+              </div>
+
+          <div id="msc-key-help" className="mt-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+            {sandboxIssues.length ? 'Alt+←/→ перейти к замечанию · Alt+Enter принять' : 'Ctrl+Enter для проверки офлайн'}
+          </div>
+          <div className="sr-only" role="status" aria-atomic="true">
+            {sandboxLoading ? 'Проверяем текст' : selectedIssue
+              ? `${selectedIssue.originalFragment}. ${selectedIssue.explanation}. ${selectedIssue.replacements[0] ?? ''}`
+              : sandboxIssues.length ? `Замечаний: ${sandboxIssues.length}` : sandboxMeta && 'Замечаний нет'}
+          </div>
+          {sandboxNotice && (
+            <div role="status" className="mt-2 rounded-[3px] border border-brand-200 bg-brand-50 px-2.5 py-2 text-[11px] text-brand-900 dark:border-brand-800 dark:bg-brand-950/50 dark:text-brand-200">
+              {sandboxNotice}
+            </div>
+          )}
+
+          {sandboxError && (
+            <div className="mt-2 space-y-2 rounded-[3px] border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span role="alert">{sandboxError}</span>
+              </div>
+              {sandboxErrorCode === 'CONSENT_REQUIRED' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const request = revision.current;
+                    void handleSetCloudConsent(true).then(() => {
+                      if (revision.current === request) void runQuickCheck('deep');
+                    });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-[3px] bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300"
+                >
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  Разрешить и проверить
+                </button>
+              )}
+            </div>
+          )}
+
+          {sandboxMeta && !sandboxError && sandboxIssues.length === 0 && (
+            <div className="mt-2.5 flex items-center justify-between rounded-[3px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <span className="font-medium">Ошибок не найдено</span>
+              <span className="text-[11px] opacity-80">{sandboxMeta}</span>
+            </div>
+          )}
+
+          {sandboxIssues.length > 0 && (
+            <div className="mt-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <span className="font-semibold">
+                  Найдено: {sandboxIssues.length}
+                  {sandboxMeta ? ` · ${sandboxMeta}` : ''}
+                </span>
+                {sandboxIssues.some((i) => i.replacements.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => applySandboxFix()}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[3px] bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300"
+                  >
+                    <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                    Принять все
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                {sandboxIssues.map((issue) => {
+                  const meta = CATEGORY_META[issue.category];
+                  return (
+                    <div
+                      key={issue.id}
+                      aria-current={selectedIssue === issue || undefined}
+                      ref={selectedIssue === issue ? node => {
+                        if (node?.parentElement) {
+                          const list = node.parentElement;
+                          const y = node.getBoundingClientRect().top - list.getBoundingClientRect().top;
+                          if (y < 0 || y + node.offsetHeight > list.clientHeight) list.scrollTop += y;
+                        }
+                      } : undefined}
+                      className="break-words rounded-[3px] border border-slate-200/80 bg-slate-50 p-2 text-xs aria-[current=true]:border-brand-600 dark:border-slate-700/80 dark:bg-slate-800/70 dark:aria-[current=true]:border-brand-400"
+                    >
+                      <div className="mb-1 flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: meta.color }}
+                        />
+                        <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                          {meta.shortLabel}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Показать в тексте: ${issue.originalFragment}`}
+                          title="Выделить в тексте"
+                          onClick={() => locateIssue(issue)}
+                          className="ml-auto truncate text-[11px] text-slate-600 line-through hover:text-brand-700 dark:text-slate-300 dark:hover:text-brand-400"
+                        >
+                          {issue.originalFragment}
+                        </button>
+                      </div>
+                      <p className="mb-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                        {issue.explanation}
+                      </p>
+                      {issue.replacements.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {issue.replacements.map((rep, idx) => (
+                            <button
+                              key={`${rep}-${idx}`}
+                              type="button"
+                              onClick={() => applySandboxFix(issue, rep)}
+                              className="cursor-pointer rounded-[3px] bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300"
+                            >
+                              {rep || 'Удалить'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                </div>
+              </div>
+            )}
+            </div>
+          )}
+        </section>
+
         {/* Restricted browser page status (fixes UX on chrome://extensions etc.) */}
         {isRestrictedPage && (
-          <div className="flex items-start gap-2 rounded-[10px] border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <div className="flex items-start gap-2 px-1 text-xs text-slate-600 dark:text-slate-300">
             <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
             <span>
-              На служебных страницах браузера проверка в полях недоступна. Для теста текста можно использовать поле ниже.
+              На этой странице проверка доступна только в редакторе расширения.
             </span>
           </div>
         )}
 
         {/* Current site toggle & tone */}
         {currentHost && (
-          <div className="space-y-2 rounded-[10px] border border-slate-200/80 bg-white px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="space-y-2 rounded-[3px] border border-slate-200/80 bg-white px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <Globe className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
@@ -475,9 +858,9 @@ export const PopupApp: React.FC = () => {
               <button
                 type="button"
                 onClick={handleToggleSite}
-                className={`shrink-0 cursor-pointer rounded-[8px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                className={`shrink-0 cursor-pointer rounded-[3px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   isCurrentSiteDisabled
-                    ? 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
+                    ? 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300'
                     : 'bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-red-950/40 dark:hover:text-red-300'
                 }`}
               >
@@ -499,7 +882,7 @@ export const PopupApp: React.FC = () => {
                   onChange={(e) =>
                     handleSiteToneChange(e.target.value as TextTone | 'default')
                   }
-                  className="w-44 cursor-pointer rounded-[8px] border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 focus:border-brand-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-brand-400"
+                  className="w-44 cursor-pointer rounded-[3px] border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 focus:border-brand-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-brand-400"
                 >
                   <option value="default">
                     По умолчанию ({TONE_LABELS[settings.tone].label})
@@ -516,12 +899,12 @@ export const PopupApp: React.FC = () => {
         )}
 
         {/* Privacy / Cloud consent status */}
-        <section className="rounded-[10px] border border-slate-200/80 bg-white px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+        <section className="privacy-status px-1 text-xs">
           {settings.offlineOnly ? (
             <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="font-medium">
-                Режим «Только офлайн»: 0 запросов в сеть.
+                Текст остаётся в браузере
               </span>
             </div>
           ) : isLocalProvider ? (
@@ -542,7 +925,7 @@ export const PopupApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSetCloudConsent(false)}
-                className="shrink-0 cursor-pointer rounded-[6px] border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:text-slate-200 dark:hover:text-red-300"
+                className="shrink-0 cursor-pointer rounded-[3px] border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:text-slate-200 dark:hover:text-red-300"
               >
                 Отозвать
               </button>
@@ -550,7 +933,7 @@ export const PopupApp: React.FC = () => {
           ) : (
             <div className="space-y-2">
               <div className="flex items-start gap-2 text-slate-700 dark:text-slate-200">
-                <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-brand-700 dark:text-brand-400" aria-hidden="true" />
                 <span>
                   Сейчас работает только офлайн-проверка (0 запросов в сеть). Чтобы подключить облачный ИИ ({activeProviderMeta.shortName}), дайте согласие.
                 </span>
@@ -558,7 +941,7 @@ export const PopupApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleSetCloudConsent(true)}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[3px] bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Разрешить отправку в {activeProviderMeta.shortName}
@@ -568,7 +951,7 @@ export const PopupApp: React.FC = () => {
         </section>
 
         {/* Core controls */}
-        <section className="space-y-2.5 rounded-[10px] border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+        <section className="modes">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="msc-popup-provider"
@@ -584,7 +967,7 @@ export const PopupApp: React.FC = () => {
                   e.target.value as 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini'
                 )
               }
-              className="w-48 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-48 cursor-pointer rounded-[3px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="offline">Только офлайн</option>
               <option value="ollama">Ollama (локально)</option>
@@ -603,14 +986,14 @@ export const PopupApp: React.FC = () => {
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Запуск ИИ
               </span>
-              <div className="inline-flex rounded-[8px] bg-slate-100 p-0.5 dark:bg-slate-800">
+              <div className="inline-flex rounded-[3px] bg-slate-100 p-0.5 dark:bg-slate-800">
                 <button
                   type="button"
                   aria-pressed={settings.mode === 'manual'}
                   onClick={() => handleModeChange('manual')}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-[3px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     settings.mode === 'manual'
-                      ? 'bg-white text-teal-800 shadow-sm dark:bg-slate-700 dark:text-teal-300'
+                      ? 'bg-white text-brand-800 shadow-sm dark:bg-slate-700 dark:text-brand-300'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
                   }`}
                 >
@@ -621,9 +1004,9 @@ export const PopupApp: React.FC = () => {
                   type="button"
                   aria-pressed={settings.mode === 'auto'}
                   onClick={() => handleModeChange('auto')}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-[3px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     settings.mode === 'auto'
-                      ? 'bg-white text-teal-800 shadow-sm dark:bg-slate-700 dark:text-teal-300'
+                      ? 'bg-white text-brand-800 shadow-sm dark:bg-slate-700 dark:text-brand-300'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
                   }`}
                 >
@@ -645,7 +1028,7 @@ export const PopupApp: React.FC = () => {
               id="msc-popup-tone"
               value={settings.tone}
               onChange={(e) => handleToneChange(e.target.value as TextTone)}
-              className="w-48 cursor-pointer rounded-[8px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-48 cursor-pointer rounded-[3px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {(Object.keys(TONE_LABELS) as TextTone[]).map((toneId) => (
                 <option key={toneId} value={toneId}>
@@ -659,7 +1042,7 @@ export const PopupApp: React.FC = () => {
             <button
               type="button"
               onClick={() => chrome.runtime.openOptionsPage()}
-              className="flex w-full cursor-pointer items-center justify-between rounded-[8px] border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-950 transition-colors hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+              className="flex w-full cursor-pointer items-center justify-between rounded-[3px] border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[11px] font-medium text-amber-950 transition-colors hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
             >
               <span>
                 Укажите API-ключ {activeProviderMeta.shortName} или переключитесь на офлайн / Ollama
@@ -668,243 +1051,16 @@ export const PopupApp: React.FC = () => {
             </button>
           )}
         </section>
-
-        {/* Collapsible quick-check field (collapsed by default in Popup, always open in Side Panel) */}
-        <section className="rounded-[10px] border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-            {isSidePanel ? (
-              <label
-                htmlFor="msc-quick-check-input"
-                className="text-xs font-semibold text-slate-900 dark:text-slate-100"
-              >
-                Быстрая проверка текста
-              </label>
-            ) : (
-              <button
-                type="button"
-                aria-expanded={quickCheckOpen}
-                onClick={() => setQuickCheckOpen((v) => !v)}
-                className="flex flex-1 items-center justify-between gap-2 text-left text-xs font-semibold text-slate-900 dark:text-slate-100"
-              >
-                <span>Быстрая проверка текста</span>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={`h-4 w-4 text-slate-600 transition-transform dark:text-slate-300 ${
-                    quickCheckOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-            )}
-
-            {quickCheckOpen && (
-              <div className="flex items-center gap-1.5">
-                {sandboxPrevText !== null && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSandboxText(sandboxPrevText);
-                      setSandboxPrevText(null);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-0.5 text-[11px] font-medium text-teal-800 hover:underline dark:text-teal-300"
-                  >
-                    <Undo2 className="h-3 w-3" aria-hidden="true" />
-                    Назад
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handlePasteSandbox}
-                  aria-label="Вставить из буфера обмена"
-                  title="Вставить из буфера обмена"
-                  className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-teal-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                {sandboxText && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleCopySandbox}
-                      aria-label="Копировать текст"
-                      title="Копировать текст"
-                      className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                    >
-                      {copied ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSandboxText('');
-                        setSandboxPrevText(null);
-                        setSandboxIssues([]);
-                        setSandboxError(null);
-                        setSandboxErrorCode(null);
-                        setSandboxNotice(null);
-                        setSandboxMeta(null);
-                      }}
-                      aria-label="Очистить поле"
-                      title="Очистить поле"
-                      className="cursor-pointer rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-red-600 dark:text-slate-300 dark:hover:bg-slate-800"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {quickCheckOpen && (
-            <div className="border-t border-slate-200/80 p-3 dark:border-slate-800">
-              <textarea
-                id="msc-quick-check-input"
-                aria-label="Текст для быстрой проверки"
-                value={sandboxText}
-                onChange={(e) => setSandboxText(e.target.value)}
-                rows={3}
-                placeholder="Вставьте русский текст для проверки (нигде не сохраняется)..."
-                className="w-full resize-none rounded-[8px] border border-slate-300 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-900 transition-colors focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:focus:bg-slate-800"
-              />
-
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={sandboxLoading || !sandboxText.trim()}
-                  onClick={() => runQuickCheck('local')}
-                  className="flex-1 cursor-pointer rounded-[8px] border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                >
-                  Офлайн
-                </button>
-                <button
-                  type="button"
-                  disabled={sandboxLoading || !sandboxText.trim() || Boolean(settings.offlineOnly)}
-                  onClick={() => runQuickCheck('deep')}
-                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
-                >
-                  {sandboxLoading ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      Проверка...
-                    </>
-                  ) : (
-                    'Глубокая (ИИ)'
-                  )}
-                </button>
-              </div>
-
-          {sandboxNotice && (
-            <div className="mt-2 rounded-[8px] border border-brand-200 bg-brand-50 px-2.5 py-2 text-[11px] text-brand-900 dark:border-brand-800 dark:bg-brand-950/50 dark:text-brand-200">
-              {sandboxNotice}
-            </div>
-          )}
-
-          {sandboxError && (
-            <div className="mt-2 space-y-2 rounded-[8px] border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-              <div className="flex items-start gap-1.5">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{sandboxError}</span>
-              </div>
-              {sandboxErrorCode === 'CONSENT_REQUIRED' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleSetCloudConsent(true).then(() => runQuickCheck('deep'));
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
-                >
-                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                  Разрешить и проверить
-                </button>
-              )}
-            </div>
-          )}
-
-          {sandboxMeta && !sandboxError && sandboxIssues.length === 0 && (
-            <div className="mt-2.5 flex items-center justify-between rounded-[8px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <span className="font-medium">Ошибок не найдено</span>
-              <span className="text-[11px] opacity-80">{sandboxMeta}</span>
-            </div>
-          )}
-
-          {sandboxIssues.length > 0 && (
-            <div className="mt-2.5 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                <span className="font-semibold">
-                  Найдено: {sandboxIssues.length}
-                  {sandboxMeta ? ` · ${sandboxMeta}` : ''}
-                </span>
-                {sandboxIssues.some((i) => i.replacements.length > 0) && (
-                  <button
-                    type="button"
-                    onClick={applyAllSandboxFixes}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[6px] bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
-                  >
-                    <CheckCheck className="h-3 w-3" aria-hidden="true" />
-                    Принять все
-                  </button>
-                )}
-              </div>
-
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
-                {sandboxIssues.map((issue) => {
-                  const meta = CATEGORY_META[issue.category];
-                  return (
-                    <div
-                      key={issue.id}
-                      className="rounded-[8px] border border-slate-200/80 bg-slate-50 p-2 text-xs dark:border-slate-700/80 dark:bg-slate-800/70"
-                    >
-                      <div className="mb-1 flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: meta.color }}
-                        />
-                        <span className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                          {meta.shortLabel}
-                        </span>
-                        <span className="ml-auto truncate text-[11px] text-slate-500 line-through dark:text-slate-400">
-                          {issue.originalFragment}
-                        </span>
-                      </div>
-                      <p className="mb-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
-                        {issue.explanation}
-                      </p>
-                      {issue.replacements.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {issue.replacements.map((rep, idx) => (
-                            <button
-                              key={`${rep}-${idx}`}
-                              type="button"
-                              onClick={() => applySandboxFix(issue, rep)}
-                              className="cursor-pointer rounded-[6px] bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
-                            >
-                              {rep}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                </div>
-              </div>
-            )}
-            </div>
-          )}
-        </section>
       </main>
 
-      <footer className="flex items-center justify-between border-t border-[#D6D9D3] bg-white px-4 py-2 text-[11px] text-[#404F4A] dark:border-[#24322E] dark:bg-[#141C1A] dark:text-[#B3C2BC]">
+      <footer className="flex items-center justify-between border-t border-[#BCBDAC] bg-white px-4 py-2 text-[11px] text-[#414530] dark:border-[#484E38] dark:bg-[#22261A] dark:text-[#D3D4BE]">
         <span title="Ctrl+Shift+E: глубокая проверка, Alt+L: раскладка, Ctrl+Shift+Y: выделенный текст">
-          Ctrl+Shift+E · Alt+L
+          <kbd>Alt</kbd> + <kbd>L</kbd> Раскладка
         </span>
         <button
           type="button"
           onClick={() => chrome.runtime.openOptionsPage()}
-          className="cursor-pointer font-semibold text-teal-800 hover:underline dark:text-teal-300"
+          className="cursor-pointer font-semibold text-brand-800 hover:underline dark:text-brand-300"
         >
           Все настройки
         </button>

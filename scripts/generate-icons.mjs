@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(__dirname, '../public/icons');
 mkdirSync(outDir, { recursive: true });
 
-// Minimalist ginger-and-white guinea pig assistant icon on matte Chistovik pine-teal (#0F766E).
+// Minimalist agouti and cream guinea pig assistant icon on matte khaki (#535E32).
 // Designed for instant legibility at 16x16 browser tab favicon and 128x128 extension store size.
 const svgSource = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
   <defs>
@@ -15,23 +15,23 @@ const svgSource = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"
       <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
     </clipPath>
   </defs>
-  <!-- Matte pine-teal Chistovik tile -->
-  <rect x="6" y="6" width="116" height="116" rx="26" fill="#0F766E"/>
-  <rect x="7.5" y="7.5" width="113" height="113" rx="24.5" stroke="#0B5D56" stroke-width="3"/>
+  <!-- Matte khaki tile -->
+  <rect x="6" y="6" width="116" height="116" rx="14" fill="#535E32"/>
+  <rect x="7.5" y="7.5" width="113" height="113" rx="12.5" stroke="#3B4520" stroke-width="3"/>
 
   <!-- Signature droopy petal guinea pig ears (angled downward along cheeks) -->
-  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#C6652B"/>
-  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#A64E1E"/>
-  <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#C6652B"/>
-  <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#A64E1E"/>
+  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
+  <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+  <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
 
   <!-- Plump pear-shaped cream-white guinea pig head/cheeks -->
-  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#FAF7F2"/>
+  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
 
-  <!-- Classic ginger-and-white coat patches (leaving white blaze down center & cheeks) -->
+  <!-- Classic agouti and cream coat patches (leaving white blaze down center & cheeks) -->
   <g clip-path="url(#gp-head-clip)">
-    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
-    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#DE7E3C"/>
+    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
     <!-- Warm subtle shading at lower chin -->
     <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
   </g>
@@ -50,7 +50,7 @@ const svgSource = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"
   <ellipse cx="91" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
 
   <!-- Cute guinea pig pink nose & gentle Y-mouth -->
-  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#D97A73"/>
+  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
   <path d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
 `;
@@ -189,15 +189,15 @@ function sampleIcon(u, v) {
   const cx = x - 64;
   const cy = y - 64;
 
-  // 1. Matte pine-teal Chistovik tile
-  const dBox = sdRoundedBox(cx, cy, 58, 58, 26);
+  // 1. Matte khaki tile
+  const dBox = sdRoundedBox(cx, cy, 58, 58, 14);
   let col = [0, 0, 0, 0];
   if (dBox < 1.5) {
     const alpha = 1 - smoothstep(-0.7, 0.7, dBox);
-    col = rgb('#0F766E', alpha);
+    col = rgb('#535E32', alpha);
     const borderDist = Math.abs(dBox + 1.5) - 1.5;
     const borderA = (1 - smoothstep(-0.7, 0.7, borderDist)) * alpha;
-    if (borderA > 0) col = blendOver(col, rgb('#0B5D56', borderA));
+    if (borderA > 0) col = blendOver(col, rgb('#3B4520', borderA));
   }
 
   // 2. Signature droopy petal guinea pig ears (angled downward along cheeks)
@@ -205,14 +205,14 @@ function sampleIcon(u, v) {
   const dEarLIn = sdEllipse(x, y, 27, 61, 6.5, 10.5, 24);
   const dEarR = sdEllipse(x, y, 102, 59, 11.5, 17, -24);
   const dEarRIn = sdEllipse(x, y, 101, 61, 6.5, 10.5, -24);
-  col = paintSdf(col, Math.min(dEarL, dEarR), '#C6652B');
-  col = paintSdf(col, Math.min(dEarLIn, dEarRIn), '#A64E1E');
+  col = paintSdf(col, Math.min(dEarL, dEarR), '#835834');
+  col = paintSdf(col, Math.min(dEarLIn, dEarRIn), '#513421');
 
   // 3. Plump pear-shaped guinea pig head (slightly narrower crown + chubby lower cheeks)
   const dCrown = sdEllipse(x, y, 64, 58, 33, 33);
   const dCheeks = sdEllipse(x, y, 64, 75, 40, 29);
   const dHead = smin(dCrown, dCheeks, 14);
-  col = paintSdf(col, dHead, '#FAF7F2');
+  col = paintSdf(col, dHead, '#F6F0D8');
 
   // 4. Ginger coat patches clipped inside head silhouette (white center blaze + cheeks!)
   if (dHead < 1.5) {
@@ -220,7 +220,7 @@ function sampleIcon(u, v) {
     const dPatchL = sdEllipse(x, y, 32, 48, 26, 30);
     const dPatchR = sdEllipse(x, y, 96, 48, 26, 30);
     const dPatch = Math.min(dPatchL, dPatchR);
-    col = paintSdf(col, dPatch, '#DE7E3C', headMask);
+    col = paintSdf(col, dPatch, '#B6834A', headMask);
 
     const dChin = sdEllipse(x, y, 64, 106, 34, 10);
     col = paintSdf(col, dChin, '#EAE3D7', headMask);
@@ -247,7 +247,7 @@ function sampleIcon(u, v) {
 
   // 7. Cute rosy nose & gentle Y-mouth
   const dNose = sdEllipse(x, y, 64, 72.5, 6.2, 4.4);
-  col = paintSdf(col, dNose, '#D97A73');
+  col = paintSdf(col, dNose, '#9D553F');
 
   const dMouth = Math.min(
     sdSegment(x, y, 64, 76.5, 64, 82.5),

@@ -17,9 +17,9 @@ function matchInitialCase(source: string, target: string): string {
 // Contextual ё-homographs (where the neighbor unambiguously determines ё vs е)
 const YO_HOMOGRAPH_RULES: Array<{ regex: RegExp; replacement: string; explanation: string }> = [
   {
-    regex: /(?<![А-Яа-яЁё])все(?=\s+(?:равно|хорошо|отлично|готово|ещ[ёе]|время|больше|меньше|лучше|хуже|проще|сложнее|равно|верно|понятно|ясно|правильно|нормально|супер|круто|работает|получилось|получится|прошло|пройд[ёе]т|успели|будет|было|есть|также|в\s+порядке)(?![А-Яа-яЁё]))/gi,
+    regex: /(?<![А-Яа-яЁё])все(?=[ \t]+(?:равно|готово|работает|получилось|получится|прошло|пройд[ёе]т|будет|было)(?![А-Яа-яЁё]))/gi,
     replacement: 'всё',
-    explanation: 'В этом значении («целиком, полностью») пишется «всё» через «ё».',
+    explanation: 'Если речь о целом, можно уточнить произношение и написать «всё».',
   },
   {
     regex: /(?<![А-Яа-яЁё])(совершенн(?:ый|ая|ое|ые))(?=\s+(?:поступок|ошибк|плат[ёе]ж|преступлени|действи|сделк|перевод|покупк|заказ))/gi,
@@ -136,6 +136,7 @@ export function runTypographyHints(
       const orig = m[0];
       const fixed = `№ ${m[1]}`;
       // Skip only if inside code/URL, NOT № mask
+      if (mask.ranges.some(([s, e]) => s < m!.index && m!.index < e)) continue;
       if (overlapsExisting(m.index, m.index + orig.length)) continue;
       issues.push({
         id: `msc-local-typo-num-${m.index}`,
@@ -227,6 +228,8 @@ export function applyRussianTypograf(
 
   // Mask URLs, emails, code blocks so Typograf never corrupts them
   const mask = buildNonProseMask(text);
+  // Escape existing private-use delimiters along with protected spans.
+  for (const match of text.matchAll(/\uE000/g)) mask.ranges.push([match.index, match.index + 1]);
   const placeholders: string[] = [];
   let working = '';
   let cursor = 0;
@@ -243,7 +246,7 @@ export function applyRussianTypograf(
   working += text.slice(cursor);
 
   // 1. Clean double spaces (preserve newlines) and stray spaces before punctuation
-  working = working.replace(/([^\S\r\n]){2,}/g, ' ');
+  working = working.replace(/(?<=\S) {2,}(?=\S)/g, ' ');
   working = working.replace(/[ \t]+([.,!?;:])(?=\s|$|[»")\]])/g, '$1');
   working = working.replace(/\([ \t]+/g, '(').replace(/[ \t]+\)/g, ')');
 
@@ -281,7 +284,7 @@ export function applyRussianTypograf(
       `$1${NBSP}$2`
     );
     // Initials + Surname ("А. С. Пушкин")
-    working = working.replace(/\b([А-ЯЁ]\.)[ \t]+([А-ЯЁ]\.)[ \t]+([А-ЯЁ][а-яё]+)/g, `$1${NBSP}$2${NBSP}$3`);
+    working = working.replace(/(?<![А-Яа-яЁё])([А-ЯЁ]\.)[ \t]+([А-ЯЁ]\.)[ \t]+([А-ЯЁ][а-яё]+)/g, `$1${NBSP}$2${NBSP}$3`);
     // Common abbreviations ("г. Москва", "ул. Арбат", "т. е.", "т. д.")
     working = working.replace(/(?<![А-Яа-яЁё])(г|ул|д|кв|оф|стр|рис|табл|им|проф)\.[ \t]+([А-ЯЁ0-9])/g, `$1.${NBSP}$2`);
     working = working.replace(/(?<![А-Яа-яЁё])(т)\.[ \t]+([едп])\./gi, `$1.${NBSP}$2.`);

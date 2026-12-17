@@ -245,11 +245,11 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
             Режим проверки и ИИ
           </h2>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-            Офлайн-словарь работает всегда. Выберите, нужен ли второй уровень проверки через ИИ.
+            Словарь работает во всех режимах. Для проверки смысла и стиля можно подключить ИИ.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="provider-cards grid">
           {MODE_CARDS.map((card) => {
             const selected = activeMode === card.id;
             return (
@@ -258,7 +258,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                 type="button"
                 aria-pressed={selected}
                 onClick={() => selectMode(card.id)}
-                className={`flex flex-col rounded-xl border p-3.5 text-left transition-colors ${
+                className={`flex flex-col border p-4 text-left transition-colors ${
                   selected
                     ? 'border-brand-600 bg-brand-50/70 text-slate-900 dark:border-brand-400 dark:bg-brand-950/40 dark:text-slate-100'
                     : 'border-slate-200 bg-slate-50/60 text-slate-800 hover:border-slate-300 hover:bg-white dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-200 dark:hover:border-slate-700'

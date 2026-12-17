@@ -116,10 +116,11 @@ export function runLayoutMistakeCheck(
   if (!/[A-Za-z]/.test(text)) return [];
 
   const issues: TextIssue[] = [];
+  const inRussianProse = /[а-яё]{3,}/i.test(text);
   // Match Latin tokens that may include internal QWERTY-Russian keys like , ; ' [ ]
   // without consuming trailing sentence punctuation.
   const tokenRegex =
-    /(?<![A-Za-zА-Яа-яЁё0-9_])[A-Za-z][A-Za-z,.;'[\]`]{1,28}[A-Za-z,;'[\]`]|[A-Za-z]{3,28}(?![A-Za-zА-Яа-яЁё0-9_])/g;
+    /(?<![\p{L}\p{N}_])[A-Za-z][A-Za-z,.;'\[\]\x60]{1,28}[A-Za-z,.;'\[\]\x60](?![\p{L}\p{N}_])/gu;
 
   let m: RegExpExecArray | null;
   while ((m = tokenRegex.exec(text)) !== null) {
@@ -129,7 +130,10 @@ export function runLayoutMistakeCheck(
     // Strip trailing sentence punctuation if it doesn't belong to a Russian word
     while (token.length > 3 && /[.,;:]$/.test(token)) {
       const fullConv = convertQwertyToRussian(token);
-      if (fullConv && isRussianWordValid(fullConv)) break;
+      const withoutPunct = convertQwertyToRussian(token.slice(0, -1));
+      // When both readings exist, keep the author's sentence punctuation.
+      if (fullConv && isRussianWordValid(fullConv) &&
+          !(withoutPunct && isRussianWordValid(withoutPunct))) break;
       token = token.slice(0, -1);
     }
 
@@ -143,7 +147,9 @@ export function runLayoutMistakeCheck(
     // Skip camelCase / PascalCase code identifiers (e.g. myVariable, ContentApp)
     if (/[a-z][A-Z]/.test(token)) continue;
 
-    if (!looksLikeMistypedRussian(token)) continue;
+    if (!looksLikeMistypedRussian(token) &&
+        !(inRussianProse && token.length >= 6 && token === token.toLowerCase() &&
+          !COMMON_ENGLISH_WORDS.has(token))) continue;
 
     const converted = convertQwertyToRussian(token);
     if (!converted) continue;

@@ -4,10 +4,12 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   attachSpellcheckSuppression,
   createContentEditableRange,
+  mapEditorSelection,
   resolveSafeRange,
   restoreSpellcheckAttribute,
   walkContentEditableSegments,
 } from '../src/content/dom/fieldAdapter';
+import { replayEdits } from '../src/content/hooks/useUndoStack';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
 import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
 
@@ -50,6 +52,35 @@ beforeAll(() => {
 });
 
 describe('Надёжность редактора: безопасные смещения, @упоминания (U+FFFC) и обратимость правок', () => {
+  it('не переносит старое исправление на соседний дубликат и не меняет невалидный диапазон', () => {
+    expect(resolveSafeRange('там ошыбка и ошыбка', 0, 6, 'ошыбка')).toBeNull();
+    expect(resolveSafeRange('тест', 0, 1, '')).toBeNull();
+    expect(resolveSafeRange('тест', 0.5, 1.5, 'т')).toBeNull();
+    expect(resolveSafeRange('тест', 0, Number.NaN)).toBeNull();
+  });
+
+  it('точно воспроизводит правки по UTF-16, включая удаление, и отвергает конфликтующие операции', () => {
+    const text = '🙂 один  два';
+    const ops = [
+      { start: 9, originalFragment: 'два', replacement: 'три' },
+      { start: 8, originalFragment: ' ', replacement: '' },
+      { start: 3, originalFragment: 'один', replacement: 'раз' },
+    ];
+    expect(replayEdits(text, ops)).toBe('🙂 раз три');
+    expect(replayEdits('🙂 иной  два', ops)).toBeNull();
+    expect(replayEdits(text, [...ops, ops[2]])).toBeNull();
+    expect(replayEdits(text, [...ops].reverse())).toBeNull();
+  });
+
+  it('сохраняет направление выделения и пересчитывает обе границы при вставке и удалении', () => {
+    const sel = { start: 10, end: 15, direction: 'backward' as const };
+    expect(mapEditorSelection(sel, 5, 8, 6)).toEqual({ ...sel, start: 13, end: 18 });
+    expect(mapEditorSelection(sel, 10, 15, 2)).toEqual({ ...sel, end: 12 });
+    expect(mapEditorSelection(sel, 13, 16, 0)).toEqual({ ...sel, end: 13 });
+    expect(mapEditorSelection(sel, 11, 11, 2)).toEqual({ ...sel, end: 17 });
+    expect(mapEditorSelection(sel, 16, 21, 1)).toEqual(sel);
+  });
+
   it('resolveSafeRange точно находит исходный фрагмент и мягко сдвигается при правке текста пользователем', () => {
     const exact = 'Мы проверили ошыбка в письме.';
     expect(resolveSafeRange(exact, 13, 19, 'ошыбка')).toEqual([13, 19]);
@@ -182,6 +213,9 @@ describe('Надёжность редактора: безопасные смещ
     // Any range overlapping the U+FFFC chip MUST return null so chips are never underlined or deleted
     const chipIdx = fullText.indexOf('\uFFFC');
     expect(createContentEditableRange(root, chipIdx, chipIdx + 2)).toBeNull();
+    expect(createContentEditableRange(root, 0, fullText.length)).toBeNull();
+    expect(createContentEditableRange(root, -1, 1)).toBeNull();
+    expect(createContentEditableRange(root, 1, fullText.length + 1)).toBeNull();
   });
 
   it('гранулярная обратная отмена (reverse-ops Undo) точно восстанавливает исходный текст после серии правок разной длины', () => {

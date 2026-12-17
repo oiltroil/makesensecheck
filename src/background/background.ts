@@ -13,6 +13,7 @@ import type {
 import type { MscMessage } from '../types/messages';
 import { anchorIssuesToText } from '../core/fragmentMatcher';
 import { getFastRussianDictionary, runLocalSpellcheck } from '../core/localSpellcheck';
+import { conflict, editBounds } from '../core/issueRanges';
 import { hashString, SessionLruCache } from '../core/lruCache';
 import {
   buildDeepCheckSystemPrompt,
@@ -107,10 +108,6 @@ function buildSentenceCacheKey(
   return `${sentenceHash}|${tone}|${cats}|${guideHash}|${buildProviderModelKey(settings)}`;
 }
 
-function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
-  return aStart < bEnd && bStart < aEnd;
-}
-
 /**
  * Merges Level 1 (local nspell + offline typography) and Level 2 (LLM) issues without duplicates.
  * For sentences successfully verified by the LLM, trusts the LLM for vocabulary/spelling
@@ -167,6 +164,7 @@ function mergeAndFilterIssues(
   }
 
   // Add Level 1 local issues not already covered by an LLM issue
+  const aiBounds = merged.map(editBounds);
   for (const local of localIssues) {
     if (!isAllowed(local)) continue;
     // Skip Hunspell unknown-word guesses inside sentences already verified by the LLM
@@ -184,9 +182,8 @@ function mergeAndFilterIssues(
     ) {
       continue;
     }
-    const coveredByLlm = merged.some((llm) =>
-      overlaps(local.startOffset, local.endOffset, llm.startOffset, llm.endOffset)
-    );
+    const bounds = editBounds(local);
+    const coveredByLlm = aiBounds.some(llm => conflict(bounds, llm));
     if (!coveredByLlm) {
       merged.push(local);
     }
@@ -531,42 +528,14 @@ async function handleDeepCheck(
         }
 
         for (const raw of rawIssues) {
-          let matchedSentence: (typeof batch)[number] | null = null;
-          let anchoredList: TextIssue[] = [];
-
-          for (const s of batch) {
-            const attempt = anchorIssuesToText([raw], text, s.startOffset, s.endOffset, s.hash);
-            if (
-              attempt.length > 0 &&
-              attempt[0].startOffset >= s.startOffset &&
-              attempt[0].endOffset <= s.endOffset
-            ) {
-              matchedSentence = s;
-              anchoredList = attempt;
-              break;
-            }
-          }
-
-          if (matchedSentence && anchoredList.length > 0) {
-            freshLlmIssues.push(...anchoredList);
-            bucketedBySentence.get(matchedSentence.index)?.push(raw);
-          } else {
-            const globalAttempt = anchorIssuesToText([raw], text);
-            if (globalAttempt.length > 0) {
-              freshLlmIssues.push(...globalAttempt);
-              const owner = batch.find((s) =>
-                overlaps(
-                  globalAttempt[0].startOffset,
-                  globalAttempt[0].endOffset,
-                  s.startOffset,
-                  s.endOffset
-                )
-              );
-              if (owner) {
-                bucketedBySentence.get(owner.index)?.push(raw);
-              }
-            }
-          }
+          // Resolve against the batch once so a repeated fragment in an earlier
+          // sentence cannot win over an exact context in a later one.
+          const [issue] = anchorIssuesToText([raw], text, batch[0].startOffset, batch[batch.length - 1].endOffset);
+          if (!issue) continue;
+          const owner = batch.find(s => issue.startOffset >= s.startOffset && issue.endOffset <= s.endOffset);
+          if (!owner) continue; // Also excludes skipped sensitive and cached sentences.
+          freshLlmIssues.push({ ...issue, sentenceHash: owner.hash });
+          bucketedBySentence.get(owner.index)?.push(raw);
         }
 
         // Store each analyzed batch sentence in LRU cache & mark verified
