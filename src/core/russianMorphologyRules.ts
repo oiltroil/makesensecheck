@@ -95,6 +95,10 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'в третьих', replacements: ['в-третьих'], category: 'spelling', explanation: 'Вводное слово «в-третьих» пишется через дефис.' },
   { pattern: 'всё таки', replacements: ['всё-таки'], category: 'spelling', explanation: 'Частица «всё-таки» пишется через дефис.' },
   { pattern: 'все таки', replacements: ['всё-таки', 'все-таки'], category: 'spelling', explanation: 'Частица «всё-таки» пишется через дефис.' },
+  { pattern: 'довольно таки', replacements: ['довольно-таки'], category: 'spelling', explanation: 'Частица «-таки» с наречием «довольно» пишется через дефис: «довольно-таки».' },
+  { pattern: 'прямо таки', replacements: ['прямо-таки'], category: 'spelling', explanation: 'Частица «-таки» с наречием «прямо» пишется через дефис: «прямо-таки».' },
+  { pattern: 'опять таки', replacements: ['опять-таки'], category: 'spelling', explanation: 'Частица «-таки» с наречием «опять» пишется через дефис: «опять-таки».' },
+  { pattern: 'тоже самое', replacements: ['то же самое'], category: 'spelling', explanation: 'Местоимение «то» с частицей «же» перед «самое» пишется раздельно: «то же самое».' },
   { pattern: 'из за', replacements: ['из-за'], category: 'spelling', explanation: 'Сложный предлог «из-за» пишется через дефис.' },
   { pattern: 'из под', replacements: ['из-под'], category: 'spelling', explanation: 'Сложный предлог «из-под» пишется через дефис.' },
   { pattern: 'чуть чуть', replacements: ['чуть-чуть'], category: 'spelling', explanation: 'Наречие «чуть-чуть» пишется через дефис.' },
@@ -169,6 +173,38 @@ const POL_HYPHEN_RE =
   /(?<![А-Яа-яЁё])пол\s+([аеёиоуыэюял][а-яё]{2,}|[А-ЯЁ][а-яё]{2,})(?![А-Яа-яЁё])/g;
 const INDEFINITE_RE =
   /(?<![\p{L}\d_-])(кто|кого|кому|кем|ком|что|чего|чему|чем|чём|где|куда|откуда|когда|почему|зачем|как|как(?:ой|ая|ое|ие|ого|ому|ую|им|ом|их|ими|ою)|чей|чь(?:я|[ёе]|и|его|ему|ей|ю|им|[её]м|их|ими)|скольк(?:о|их|им|ими))[^\S\r\n]+(то|нибудь|либо)(?![\p{L}\d_-])/giu;
+
+// Emphatic particle "-то" after adverbs/pronouns ("этом то" -> "этом-то", "так то" -> "так-то", "вообще то" -> "вообще-то")
+const EMPHATIC_TO_RE =
+  /(?<![\p{L}\d_-])(вообще|так|теперь|этом|этого|сам|сама|само|сами|самого|самой|самих|тут|там|здесь|сейчас|потом|тогда)[^\S\r\n]+(то)(?![\p{L}\d_-])/giu;
+
+// "тоже" + neuter singular noun ("тоже блюдо" -> "то же блюдо")
+const TOZHE_NEUT_NOUN_RE =
+  /(?<![\p{L}\d_-])(тоже)[^\S\r\n]+([а-яё]{3,})(?![\p{L}\d_-])/giu;
+
+// "Чтобы <pronoun> <past verb> ...?" or "Чтобы <dative pronoun> <infinitive> ...?" -> "Что бы ..."
+const CHTOBY_QUESTION_RE =
+  /(?:^|(?<=[.!?\n]\s*))(Чтобы)[^\S\r\n]+(?:(?:ты|вы|я|мы|он|она|они)[^\S\r\n]+[а-яё]{3,}(?:л|ла|ло|ли|лся|лась|лось|лись)|(?:мне|тебе|ему|ей|нам|вам|им)[^\S\r\n]+[а-яё]{3,}(?:ть|ться|ти|чь))([^.!?\n]{0,80}\?)/g;
+
+// Double "нн" in short passive participles ("поврежденно" -> "повреждено", "выполненно" -> "выполнено")
+const SHORT_PRTS_NN_RE =
+  /(?<![\p{L}\d_-])([а-яё]{4,})(ен|ан|ян)но(?![\p{L}\d_-])/giu;
+
+// "не осталось не одного" -> "ни одного"
+const NE_ODNOGO_RE =
+  /(?<![\p{L}\d_-])(?:нет|не\s+(?:было|будет|осталось|остаётся|остается|нашлось|нашёл|нашел|нашла|нашли|видел[аои]?|вижу|встретил[аои]?|получил[аои]?|сделал[аои]?|сказал[аои]?|пришл[оаи]|бывает))[^\S\r\n]+(не)(?=[^\S\r\n]+(?:одного|одной|одно|одних|разу|слова|шага|рубля|дня|раза)(?![\p{L}\d_-]))/giu;
+
+// "на день рождение" -> "на день рождения"
+const DEN_ROZHDENIE_RE =
+  /(?<![\p{L}\d_-])(на|в|про|ко?\s+дню|после|до)[^\S\r\n]+(день)[^\S\r\n]+(рождение)(?![\p{L}\d_-])/giu;
+
+// "не куда / не где / не откуда / не зачем / не кому" before infinitive or было/будет
+const SEPARATE_NEG_ADV_RE =
+  /(?<![\p{L}\d_-])не[^\S\r\n]+(куда|где|откуда|зачем|кому)(?=[^\S\r\n]+(?:было|будет|стало|[а-яё]{3,}(?:ть|ться|ти|чь))(?![\p{L}\d_-]))/giu;
+
+// Colloquial imperative "Ложи" / "Ложите" -> "Клади" / "Кладите"
+const LOZHI_IMPR_RE =
+  /(?:^|(?<=[.!?,;\n]\s*))(Ложи|Ложите)(?=[^\S\r\n]+[а-яё]{2,})/gi;
 
 // "далеко не(сложный)", "вовсе не(нужно)" -> separate "не"
 const NE_INTENSIFIER_RE =
@@ -534,12 +570,13 @@ export function runRussianMorphologyCheck(
   INDEFINITE_RE.lastIndex = 0;
   while ((m = INDEFINITE_RE.exec(text)) !== null) {
     const after = text.slice(m.index + m[0].length);
+    const leftLower = m[1].toLowerCase();
     const suffix = m[2].toLowerCase();
     if (suffix === 'то' && (isDemonstrativeTo(after) || /^\s*:/.test(after))) continue;
     if (suffix === 'либо' && /^[^.!?\n]{1,90},\s*либо(?![а-яё])/i.test(after)) continue;
-    // "Как то ... то ..." can also introduce alternating actions.
-    if (suffix === 'то' && /^[^.!?\n]{1,90},\s*то(?![а-яё])/i.test(after)) continue;
-    const fixed = matchInitialCase(m[0], `${m[1].toLowerCase()}-${m[2].toLowerCase()}`);
+    // "Как то ... то ..." can also introduce alternating actions (never "что то ..., то").
+    if (suffix === 'то' && leftLower === 'как' && /^[^.!?\n]{1,90},\s*то(?![а-яё])/i.test(after)) continue;
+    const fixed = matchInitialCase(m[0], `${leftLower}-${suffix}`);
     pushIssue(
       'msc-local-morph-' + (suffix === 'то' ? 'to-' : 'nibud-') + m.index,
       'spelling',
@@ -547,7 +584,154 @@ export function runRussianMorphologyCheck(
       m.index + m[0].length,
       m[0],
       [fixed],
-      `Суффикс «-${m[2].toLowerCase()}» пишется через дефис: «${fixed}».`
+      `Суффикс «-${suffix}» пишется через дефис: «${fixed}».`
+    );
+  }
+
+  // 8b. Emphatic particle "-то" after adverbs/pronouns ("этом то" -> "этом-то", "вообще то" -> "вообще-то")
+  EMPHATIC_TO_RE.lastIndex = 0;
+  while ((m = EMPHATIC_TO_RE.exec(text)) !== null) {
+    const after = text.slice(m.index + m[0].length);
+    if (isDemonstrativeTo(after) || /^\s*:/.test(after)) continue;
+    const clauseLeft = text.slice(Math.max(0, m.index - 80), m.index).split(/[.!?;\n]/).pop()!.toLowerCase();
+    // Never turn conditional correlative "если ... так то ..." / "когда ... то ..." into "-то"
+    if (/(?:^|[^а-яё])(?:если|когда|раз|коль|ежели)(?![а-яё])/.test(clauseLeft)) continue;
+    if (m[1].toLowerCase() === 'так' && /(?:^|[^а-яё])(?:и|а|не)\s+$/.test(clauseLeft)) continue;
+    const fixed = matchInitialCase(m[0], `${m[1].toLowerCase()}-то`);
+    pushIssue(
+      `msc-local-morph-emphto-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      `Усилительная частица «-то» пишется через дефис: «${fixed}».`
+    );
+  }
+
+  // 8c. "тоже <neuter singular noun>" -> "то же <noun>" ("заказывали тоже блюдо")
+  TOZHE_NEUT_NOUN_RE.lastIndex = 0;
+  while ((m = TOZHE_NEUT_NOUN_RE.exec(text)) !== null) {
+    const nextW = m[2].toLowerCase();
+    const nextReads = dictionaryReadings(nextW);
+    const isPureNeutSingNoun =
+      nextReads.length > 0 &&
+      nextReads.some((p) => p.tag.POS === 'NOUN' && p.tag.GNdr === 'neut' && p.tag.NMbr === 'sing' && (p.tag.CAse === 'nomn' || p.tag.CAse === 'accs')) &&
+      nextReads.every((p) => p.tag.POS === 'NOUN');
+    if (!isPureNeutSingNoun) continue;
+    // Skip when "тоже" modifies a following predicate after a nominative subject ("Это тоже дело.")
+    const prevWord = /([а-яё]+)[^\S\r\n]+$/i.exec(text.slice(Math.max(0, m.index - 30), m.index))?.[1]?.toLowerCase() ?? '';
+    if (!prevWord || ['это', 'оно', 'он', 'она', 'они', 'я', 'мы', 'вы', 'ты', 'там', 'тут', 'здесь', 'и', 'а', 'но'].includes(prevWord)) continue;
+    const fixed = matchInitialCase(m[1], 'то же');
+    pushIssue(
+      `msc-local-morph-tozhe-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[1].length,
+      m[1],
+      [fixed],
+      'Перед существительным среднего рода в значении «то самое» пишется раздельно: «то же».'
+    );
+  }
+
+  // 8d. Interrogative "Чтобы ты выбрал...?" / "Чтобы мне приготовить...?" -> "Что бы ..."
+  CHTOBY_QUESTION_RE.lastIndex = 0;
+  while ((m = CHTOBY_QUESTION_RE.exec(text)) !== null) {
+    // Only when there is no comma splitting a subordinate "Чтобы ..., нужно..."
+    if (m[2].includes(',')) continue;
+    const fixed = matchInitialCase(m[1], 'что бы');
+    pushIssue(
+      `msc-local-morph-chtoby-q-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[1].length,
+      m[1],
+      [fixed],
+      'В вопросе местоимение «что» с частицей «бы» пишется раздельно: «что бы».'
+    );
+  }
+
+  // 8d2. Short passive participles with erroneous double "нн" ("поврежденно" -> "повреждено")
+  SHORT_PRTS_NN_RE.lastIndex = 0;
+  while ((m = SHORT_PRTS_NN_RE.exec(text)) !== null) {
+    const lower = m[0].toLowerCase();
+    const reads = dictionaryReadings(lower);
+    // Only flag when OpenCorpora marks it strictly as PRTS (never adverbs like "уверенно", "временно", "медленно")
+    if (reads.length === 0 || !reads.every((p) => p.tag.POS === 'PRTS')) continue;
+    const singleN = `${m[1].toLowerCase()}${m[2].toLowerCase()}о`;
+    if (!dictionaryReadings(singleN).some((p) => p.tag.POS === 'PRTS')) continue;
+    const fixed = matchInitialCase(m[0], singleN);
+    pushIssue(
+      `msc-local-morph-prts-nn-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      `В кратких страдательных причастиях всегда пишется одна буква «н»: «${fixed}».`
+    );
+  }
+
+  // 8d3. "не осталось не одного" -> "ни одного"
+  NE_ODNOGO_RE.lastIndex = 0;
+  while ((m = NE_ODNOGO_RE.exec(text)) !== null) {
+    const neStart = m.index + m[0].length - m[1].length;
+    const fixed = matchInitialCase(m[1], 'ни');
+    pushIssue(
+      `msc-local-morph-niodnogo-${neStart}`,
+      'spelling',
+      neStart,
+      neStart + m[1].length,
+      m[1],
+      [fixed],
+      'Для усиления отрицания употребляется частица «ни» («ни одного», «ни разу»).'
+    );
+  }
+
+  // 8d4. "на день рождение" -> "на день рождения"
+  DEN_ROZHDENIE_RE.lastIndex = 0;
+  while ((m = DEN_ROZHDENIE_RE.exec(text)) !== null) {
+    const start = m.index + m[0].length - m[2].length - 1 - m[3].length;
+    const frag = text.slice(start, m.index + m[0].length);
+    const fixed = `${m[2]} ${matchInitialCase(m[3], 'рождения')}`;
+    pushIssue(
+      `msc-local-morph-bday-${start}`,
+      'spelling',
+      start,
+      m.index + m[0].length,
+      frag,
+      [fixed],
+      'Устойчивое сочетание: «день рождения» (в родительном падеже).'
+    );
+  }
+
+  // 8e. "не куда / не где / не откуда / не зачем / не кому" -> "некуда / негде / ..."
+  SEPARATE_NEG_ADV_RE.lastIndex = 0;
+  while ((m = SEPARATE_NEG_ADV_RE.exec(text)) !== null) {
+    const fixed = matchInitialCase(m[0], `не${m[1].toLowerCase()}`);
+    pushIssue(
+      `msc-local-morph-negadv-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      `Отрицательное местоимение/наречие «${fixed}» без предлога пишется слитно.`
+    );
+  }
+
+  // 8f. Imperative "Ложи / Ложите" -> "Клади / Кладите"
+  LOZHI_IMPR_RE.lastIndex = 0;
+  while ((m = LOZHI_IMPR_RE.exec(text)) !== null) {
+    const fixed = matchInitialCase(m[1], m[1].toLowerCase() === 'ложите' ? 'кладите' : 'клади');
+    pushIssue(
+      `msc-local-morph-lozhi-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[1].length,
+      m[1],
+      [fixed],
+      `В русском языке без приставки употребляется глагол «класть»: «${fixed}».`
     );
   }
 
@@ -664,7 +848,7 @@ export function runRussianMorphologyCheck(
   }
 
   // Only split an unknown whole token if *all* dictionary readings of the
-  // remainder are verbs. A predicted parse alone is not sufficient.
+  // remainder are verbs or short passive participles (PRTS: "не решена", "не сделана").
   for (const match of text.matchAll(FUSED_NE)) {
     const [word, remainder] = match;
     const lower = word.toLowerCase();
@@ -672,10 +856,14 @@ export function runRussianMorphologyCheck(
     if (lower.startsWith('недо') || isInseparableNeWord(lower) || mask.isMasked(start, start + word.length)) continue;
     if (dictionaryReadings(lower).length || options.isValidWord?.(lower)) continue;
     const readings = dictionaryReadings(remainder);
-    if (!readings.length || !readings.every(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN')) continue;
+    if (!readings.length || !readings.every(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN' || p.tag.POS === 'PRTS')) continue;
+    const isParticiple = readings.some(p => p.tag.POS === 'PRTS');
     pushIssue(
       'msc-local-morph-ne-verb-' + start, 'spelling', start, start + word.length, word,
-      [matchInitialCase(word, 'не ' + remainder.toLowerCase())], 'Частица «не» с этим глаголом пишется раздельно.'
+      [matchInitialCase(word, 'не ' + remainder.toLowerCase())],
+      isParticiple
+        ? 'Частица «не» с краткими причастиями пишется раздельно.'
+        : 'Частица «не» с этим глаголом пишется раздельно.'
     );
   }
 

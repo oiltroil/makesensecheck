@@ -201,9 +201,10 @@ function introducesClause(tokens: SynToken[], index: number): boolean {
   }
   // A single interrogative ("не знаю когда") and a comparison with a noun
   // ("написал как специалист") are insufficient evidence of a subordinate clause.
-  for (let j = index + 2; j < Math.min(index + 8, tokens.length); j++) {
+  for (let j = index + 2; j < Math.min(index + 9, tokens.length); j++) {
     const word = tokens[j];
-    if (word.kind !== 'word' || ['и', 'а', 'но', 'или'].includes(word.lower)) break;
+    if (word.kind !== 'word') break;
+    if (!relative && ['и', 'а', 'но', 'или'].includes(word.lower)) break;
     if (word.parses.some(p => ['VERB', 'INFN', 'PRTS', 'PRED'].includes(p.tag.POS ?? '') && p.score >= 0.1)) return true;
   }
   return false;
@@ -475,6 +476,236 @@ function governedObject(tokens: SynToken[], index: number, text: string) {
   };
 }
 
+const MODAL_INF_LEMMAS = new Set([
+  'мочь', 'смочь', 'хотеть', 'захотеть', 'должный', 'стоить', 'остаться', 'оставаться',
+  'успеть', 'успевать', 'помочь', 'помогать', 'решить', 'решать', 'предпочесть', 'предпочитать',
+  'начать', 'начинать', 'стать', 'перестать', 'переставать', 'продолжить', 'продолжать',
+  'пытаться', 'попытаться', 'стараться', 'постараться', 'собираться', 'готовый', 'рад',
+  'любить', 'уметь', 'бояться', 'приходиться', 'прийтись', 'удаться', 'удаваться',
+  'просить', 'попросить', 'предложить', 'предлагать', 'позволить', 'позволять',
+  'разрешить', 'разрешать', 'запретить', 'запрещать', 'научиться', 'учиться',
+  'привыкнуть', 'привыкать', 'забыть', 'забывать', 'обещать', 'планировать',
+  'мечтать', 'надеяться', 'попробовать', 'пробовать', 'хватать', 'хватить', 'заставить',
+]);
+const MODAL_INF_WORDS = new Set([
+  'нужно', 'надо', 'можно', 'нельзя', 'стоит', 'пора', 'должен', 'должна', 'должно', 'должны',
+  'невозможно', 'необходимо', 'желательно', 'бесполезно', 'важно', 'трудно', 'сложно', 'легко',
+  'нечего', 'некому', 'некуда', 'незачем', 'хватало', 'хватит', 'осталось', 'остаётся', 'остается',
+  'придётся', 'придется', 'пришлось', 'удастся', 'удалось', 'чтобы',
+]);
+const IMPERSONAL_REFLEXIVE_INF = new Set([
+  'поздоровиться', 'нездоровиться', 'смеркаться', 'хотеться', 'думаться', 'казаться',
+  'мерещиться', 'прийтись', 'удаться', 'нравиться', 'понадобиться', 'остаться',
+]);
+const CLAUSE_SPLIT_WORDS = new Set([
+  'что', 'когда', 'если', 'хотя', 'потому', 'поскольку', 'но', 'а', 'зато', 'однако',
+  'который', 'которая', 'которое', 'которые', 'где', 'пока', 'поэтому',
+]);
+
+function getClauseBounds(tokens: SynToken[], idx: number): [number, number] {
+  let left = idx;
+  while (left > 0) {
+    const prev = tokens[left - 1];
+    if (prev.kind === 'punct' && /^[.!?;:\n—–]$/.test(prev.text)) break;
+    if (prev.kind === 'punct' && prev.text === ',') {
+      // Allow short parenthetical like ", пожалуйста," inside the same clause
+      const beforeComma = tokens[left - 2];
+      const twoBefore = tokens[left - 3];
+      if (
+        beforeComma?.kind === 'word' &&
+        ['пожалуйста', 'конечно', 'наверное', 'кажется', 'возможно', 'видимо', 'кстати'].includes(beforeComma.lower) &&
+        twoBefore?.kind === 'punct' &&
+        twoBefore.text === ','
+      ) {
+        left -= 3;
+        continue;
+      }
+      break;
+    }
+    if (prev.kind === 'word' && CLAUSE_SPLIT_WORDS.has(prev.lower)) break;
+    left--;
+  }
+  let right = idx;
+  while (right + 1 < tokens.length) {
+    const next = tokens[right + 1];
+    if (next.kind === 'punct' && /^[.!?;:\n—–]$/.test(next.text)) break;
+    if (next.kind === 'punct' && next.text === ',') {
+      const afterComma = tokens[right + 2];
+      const twoAfter = tokens[right + 3];
+      if (
+        afterComma?.kind === 'word' &&
+        ['пожалуйста', 'конечно', 'наверное', 'кажется', 'возможно', 'видимо', 'кстати'].includes(afterComma.lower) &&
+        twoAfter?.kind === 'punct' &&
+        twoAfter.text === ','
+      ) {
+        right += 3;
+        continue;
+      }
+      break;
+    }
+    if (next.kind === 'word' && CLAUSE_SPLIT_WORDS.has(next.lower)) break;
+    right++;
+  }
+  return [left, right];
+}
+
+function tokenIsModalGovernor(tok: SynToken): boolean {
+  if (tok.kind !== 'word') return false;
+  if (MODAL_INF_WORDS.has(tok.lower)) return true;
+  return tok.parses.some(
+    (p) =>
+      ['VERB', 'INFN', 'ADJS', 'PRED', 'PRTS'].includes(p.tag.POS ?? '') &&
+      MODAL_INF_LEMMAS.has(p.normalize().word)
+  );
+}
+
+function resolveTsyaClauseIssue(
+  tokens: SynToken[],
+  idx: number,
+  morph: RussianMorphAnalyzer
+): { replacements: string[]; explanation: string } | null {
+  const tok = tokens[idx];
+  const lower = tok.lower;
+  if (lower.length < 5) return null;
+  const isTsya = lower.endsWith('тся');
+  const isTtsya = lower.endsWith('ться');
+  if (!isTsya && !isTtsya) return null;
+
+  const [cStart, cEnd] = getClauseBounds(tokens, idx);
+  let hasModalBefore = false;
+  let hasModalAfter = false;
+  let hasClauseStartInterrogative = false;
+  let hasOtherFiniteVerb = false;
+  let hasDativeExperiencer = false;
+  let nomSubject: { num: 'sing' | 'plur'; tok: SynToken } | null = null;
+
+  for (let k = cStart; k <= cEnd; k++) {
+    if (k === idx) continue;
+    const tk = tokens[k];
+    if (tk.kind !== 'word') continue;
+
+    if (k === cStart && /^(?:зачем|куда|как|почему|чтобы)$/.test(tk.lower)) {
+      hasClauseStartInterrogative = true;
+    }
+    if (tokenIsModalGovernor(tk)) {
+      if (k < idx) hasModalBefore = true;
+      else hasModalAfter = true;
+    }
+    if (
+      tk.parses.some((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc' && p.score >= 0.1) &&
+      !tk.parses.some((p) => p.tag.POS === 'NOUN' && p.score >= 0.3)
+    ) {
+      hasOtherFiniteVerb = true;
+    }
+    if (
+      ['мне', 'тебе', 'ему', 'ей', 'нам', 'вам', 'им', 'никому', 'тому'].includes(tk.lower) ||
+      (isPureNoun(tk.parses) && tk.parses.some((p) => p.tag.CAse === 'datv' && p.tag.anim))
+    ) {
+      hasDativeExperiencer = true;
+    }
+    if (!nomSubject) {
+      // Check nominative 3rd-person subject (pronoun or unambiguous noun)
+      if (['он', 'она', 'оно', 'это', 'всё', 'все', 'никто', 'ничто'].includes(tk.lower)) {
+        nomSubject = { num: tk.lower === 'все' ? 'plur' : 'sing', tok: tk };
+      } else if (tk.lower === 'они') {
+        nomSubject = { num: 'plur', tok: tk };
+      } else if (
+        isPureNoun(tk.parses) &&
+        tk.parses.some((p) => p.tag.CAse === 'nomn') &&
+        !(k > cStart && PREP_ALLOWED_CASES[tokens[k - 1]?.lower])
+      ) {
+        const nom = tk.parses.find((p) => p.tag.CAse === 'nomn');
+        if (nom?.tag.NMbr) {
+          nomSubject = { num: nom.tag.NMbr, tok: tk };
+        }
+      }
+    }
+  }
+
+  // Case A: written "-тся", but clause governs an infinitive "-ться"
+  if (isTsya) {
+    const infCandidate = lower.endsWith('стся')
+      ? `${lower.slice(0, -4)}сться`
+      : `${lower.slice(0, -3)}ться`;
+    const infParses = morph
+      .parse(infCandidate)
+      .filter((p) => p.parser === 'Dictionary' && p.tag.POS === 'INFN');
+    if (infParses.length === 0) return null;
+
+    // Require clear modal/auxiliary governor OR subjectless "Зачем ... заморачиватся?"
+    const needsInf =
+      hasModalBefore ||
+      (hasModalAfter && tokens[cEnd]?.lower !== 'ли' && tokens.slice(idx + 1, cEnd + 1).some((t) =>
+        ['должен', 'должна', 'должно', 'должны', 'хватало', 'стоит', 'нужно', 'надо', 'можно', 'нельзя'].includes(t.lower)
+      )) ||
+      (hasClauseStartInterrogative &&
+        ['зачем', 'куда', 'чтобы'].includes(tokens[cStart]?.lower) &&
+        !hasOtherFiniteVerb &&
+        !nomSubject);
+
+    if (!needsInf) return null;
+
+    // Guard against "Он хочет, чтобы заказ доставился / закончится" or finite relative clause where a 3rd-person subject governs this verb
+    if (
+      nomSubject &&
+      nomSubject.tok.start > (tokens[cStart]?.start ?? 0) &&
+      !hasModalBefore &&
+      !hasModalAfter
+    ) {
+      return null;
+    }
+    // Guard against "Я знаю, как он злится" (nominative 3sg subject right before -тся!)
+    if (
+      nomSubject &&
+      !['я', 'мы', 'ты', 'вы'].includes(nomSubject.tok.lower) &&
+      tokens[idx - 1]?.lower === nomSubject.tok.lower
+    ) {
+      return null;
+    }
+
+    const fixed = matchInitialCase(tok.text, infCandidate);
+    return {
+      replacements: [fixed],
+      explanation: `Глагол стоит в неопределённой форме («что делать / что сделать?»), поэтому нужен мягкий знак: «${fixed}».`,
+    };
+  }
+
+  // Case B: written "-ться", but clause has NO infinitive governor and has a clear 3rd-person subject or impersonal dative
+  if (isTtsya) {
+    if (hasModalBefore || hasModalAfter || hasOtherFiniteVerb) return null;
+    if (tokens[cStart]?.lower === 'чтобы' || tokens[cStart]?.lower === 'зачем' || tokens[cStart]?.lower === 'куда') {
+      return null;
+    }
+    // Skip headline / bare infinitive questions like "Смириться или бороться?"
+    const infParses = tok.parses.filter((p) => p.tag.POS === 'INFN');
+    if (infParses.length === 0) return null;
+
+    const targetNum: 'sing' | 'plur' | null =
+      IMPERSONAL_REFLEXIVE_INF.has(lower) && hasDativeExperiencer && !nomSubject
+        ? 'sing'
+        : nomSubject
+          ? nomSubject.num
+          : null;
+
+    if (!targetNum) return null;
+
+    // Handle Russian 1st-conjugation exception: стелиться -> стелется (not colloquial стелится)
+    let finiteForm =
+      lower === 'стелиться' && targetNum === 'sing'
+        ? 'стелется'
+        : inflectSafe(infParses[0], ['VERB', 'indc', '3per', targetNum]);
+    if (!finiteForm || !finiteForm.endsWith('тся') || finiteForm === lower) return null;
+
+    const fixed = matchInitialCase(tok.text, finiteForm);
+    return {
+      replacements: [fixed],
+      explanation: `Глагол стоит в 3-м лице («что делает / сделает?»), поэтому мягкий знак не нужен: «${fixed}».`,
+    };
+  }
+
+  return null;
+}
+
 function atClauseStart(tokens: SynToken[], index: number, subjects: MorphParse[]): boolean {
   let prev = index - 1;
   for (let count = 0; count < 2 && prev >= 0; count++) {
@@ -510,18 +741,44 @@ function compoundPredicate(tokens: SynToken[], index: number, number?: string, g
 
 function nounPredicate(tokens: SynToken[], index: number): number {
   const noun = tokens[index];
-  if (!isPureNoun(noun.parses)) return -1;
-  const subjects = noun.parses.filter(p => p.tag.CAse === 'nomn');
+  // Allow nouns like "гости" (which also have a rare imperative reading) when preceded by an agreeing modifier ("Наши гости")
+  const hasAgreeingModBefore =
+    index > 0 &&
+    tokens[index - 1]?.kind === 'word' &&
+    tokens[index - 1].parses.some((p) => p.tag.POS === 'ADJF' || p.tag.POS === 'PRTF') &&
+    anyPairAgrees(
+      tokens[index - 1].parses.filter((p) => p.tag.POS === 'ADJF' || p.tag.POS === 'PRTF'),
+      noun.parses.filter((p) => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn')
+    );
+  const nounValid =
+    isPureNoun(noun.parses) ||
+    (hasAgreeingModBefore && noun.parses.some((p) => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.score >= 0.4));
+  if (!nounValid) return -1;
+  const subjects = noun.parses.filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
   if (!subjects.length || !atClauseStart(tokens, index, subjects)) return -1;
   let j = index + 1;
-  // «Заявка клиента поступила». Do not cross a coordination or a possible
-  // second subject. Quantified phrases admit plural agreement in Russian.
+  // «Заявка клиента поступила» or «Показатели за март оказались».
   const complement = tokens[j]?.parses;
   if (complement && isPureNoun(complement) && complement.some(p => p.tag.CAse === 'gent')) {
     if (QUANTITY_HEADS.has(noun.lower) ||
       (complement.some(p => p.tag.CAse === 'nomn') &&
         !complement.some(p => p.tag.CAse === 'gent' && p.score >= 0.8))) return -1;
     j++;
+  } else if (
+    tokens[j]?.kind === 'word' &&
+    PREP_ALLOWED_CASES[tokens[j].lower] &&
+    tokens[j + 1]?.kind === 'word' &&
+    tokens[j + 1].parses.some((p) => p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF')
+  ) {
+    // Allow one short prepositional modifier like "Показатели за март оказалась..."
+    j += 2;
+    if (
+      tokens[j - 1].parses.some((p) => p.tag.POS === 'ADJF') &&
+      tokens[j]?.kind === 'word' &&
+      tokens[j].parses.some((p) => p.tag.POS === 'NOUN')
+    ) {
+      j++;
+    }
   }
   for (let skipped = 0; skipped < 2 && VERB_PARTICLES.has(tokens[j]?.lower); skipped++) j++;
   return compoundPredicate(tokens, j, subjects[0].tag.NMbr, subjects[0].tag.GNdr);
@@ -531,20 +788,57 @@ function nounPredicateFix(tokens: SynToken[], index: number, j: number): string 
   const noun = tokens[index];
   const predicate = tokens[j];
   if (!predicate?.parses.length || isMidSentenceCapitalized(tokens, j)) return null;
-  const verbs = isPureIndicativeVerb(predicate.parses) ? predicate.parses : shortPredicate(predicate.parses);
-  if (!verbs.length || QUANTITY_HEADS.has(noun.lower)) return null;
-  const subjects = noun.parses.filter(p => p.tag.CAse === 'nomn');
+  const subjects = noun.parses.filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
   const { NMbr: number, GNdr: gender } = subjects[0].tag;
   if (!number || (number === 'sing' && !gender)) return null;
-  if (subjects.some(({ tag }) => tag.NMbr !== number || tag.GNdr !== gender || tag['Ms-f'])) return null;
+  if (subjects.some(({ tag }) => tag.NMbr !== number || (number === 'sing' && tag.GNdr !== gender) || tag['Ms-f'])) return null;
+
+  // Handle neuter short-adjective / adverb ambiguity ("Кнопка входа неактивно уже час" -> "неактивна")
+  // Never fire when followed by another predicate/short-adj ("сервер временно недоступен").
+  const adjsWithAdvb =
+    !isPureIndicativeVerb(predicate.parses) &&
+    predicate.parses.some((p) => p.tag.POS === 'ADJS' && p.tag.GNdr === 'neut') &&
+    predicate.parses.every((p) => p.tag.POS === 'ADJS' || p.tag.POS === 'ADVB') &&
+    (number === 'plur' || gender !== 'neut') &&
+    !/^(?:временно|постоянно|обычно|часто|редко|быстро|медленно|долго|сразу|точно|полностью|частично|сильно|слабо|плохо|хорошо|отлично|нормально|правильно|неправильно)$/.test(predicate.lower) &&
+    !tokens.slice(j + 1, j + 4).some((t) =>
+      t.kind === 'word' &&
+      t.parses.some((p) => ['VERB', 'INFN', 'PRTS', 'ADJS', 'PRED'].includes(p.tag.POS ?? ''))
+    );
+
+  const verbs = isPureIndicativeVerb(predicate.parses)
+    ? predicate.parses
+    : adjsWithAdvb
+      ? predicate.parses.filter((p) => p.tag.POS === 'ADJS')
+      : shortPredicate(predicate.parses);
+  if (!verbs.length || QUANTITY_HEADS.has(noun.lower)) return null;
   // «Письма не было», «денег поступило мало», «Соли хватило».
   if (noun.parses.some(p => p.tag.CAse === 'gent') &&
     (tokens[j - 1]?.lower === 'не' || verbs.some(p => p.tag.GNdr === 'neut'))) return null;
   if (noun.parses.some(p => p.tag.CAse === 'accs')) {
     // An apparent subject may actually be an object ("Заказ отправили",
-    // "Документы должен подписать директор") or a duration ("Год шли дожди").
-    if (verbs.some(p => p.tag.POS === 'VERB' && !p.tag.intr)) return null;
-    if (subjects.some(p => TIME_MEASURES.has(p.normalize().word))) return null;
+    // "Документы проверяет секретарь", "Деньги перевёл мой знакомый", "Зам. директора подписал").
+    // Only allow plural inanimate subject + 3sg non-past transitive verb when no post-verbal animate/pronoun subject exists.
+    const hasPostVerbalSingSubject = tokens.slice(j + 1, j + 4).some((t) =>
+      t.kind === 'word' &&
+      t.parses.some(
+        (p) =>
+          (p.tag.POS === 'NOUN' && p.tag.anim && p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing') ||
+          (p.tag.POS === 'NPRO' && p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing')
+      )
+    );
+    const isPluralSubjWithSingVerb =
+      number === 'plur' &&
+      !noun.parses.some((p) => p.tag.CAse === 'gent' && p.tag.NMbr === 'sing') &&
+      verbs.every((p) => p.tag.POS === 'VERB' && p.tag.NMbr === 'sing' && p.tag.TEns !== 'past') &&
+      tokens[j + 1]?.kind === 'word' &&
+      !hasPostVerbalSingSubject;
+    if (!isPluralSubjWithSingVerb && verbs.some(p => p.tag.POS === 'VERB' && !p.tag.intr)) return null;
+    const isPluralWatch =
+      noun.lower === 'часы' &&
+      index > 0 &&
+      ['эти', 'мои', 'твои', 'наши', 'ваши', 'новые', 'старые', 'наручные', 'настенные'].includes(tokens[index - 1]?.lower);
+    if (!isPluralWatch && subjects.some(p => TIME_MEASURES.has(p.normalize().word))) return null;
     for (let k = j + 1; k < j + 6 && tokens[k]?.kind === 'word'; k++) {
       if (tokens[k].parses.some(p => p.tag.POS === 'INFN')) return null;
     }
@@ -552,7 +846,11 @@ function nounPredicateFix(tokens: SynToken[], index: number, j: number): string 
   if (verbs.some(({ tag }) => {
     if (tag.PErs && tag.PErs !== '3per') return true;
     if (number !== tag.NMbr) return false;
-    return number === 'plur' || !tag.GNdr || tag.GNdr === gender || subjects.some(p => p.tag.anim);
+    // Allow Russian profession-noun agreement ("Наш врач согласна", "Старший бухгалтер сообщила"),
+    // NEVER feminine subject + masculine predicate ("Стажёрка готов").
+    const mascProfessionWithFemnPred =
+      number === 'sing' && gender === 'masc' && subjects.some(p => p.tag.anim) && tag.GNdr === 'femn';
+    return number === 'plur' || !tag.GNdr || tag.GNdr === gender || mascProfessionWithFemnPred;
   })) return null;
   const forms = new Set(verbs.map(p => {
     const grams = [p.tag.POS!, number];
@@ -884,6 +1182,59 @@ export function runRussianSyntaxCheck(
       let verbIndex = i + 1;
       while (verbIndex <= i + 2 && VERB_PARTICLES.has(tokens[verbIndex]?.lower)) verbIndex++;
       if (!spec) {
+        // Coordinated plural subjects at clause start: "Яблоки и груши лежит в корзине" -> "лежат"
+        if (
+          isPureNoun(t0.parses) &&
+          t0.parses.some((p) => p.tag.CAse === 'nomn') &&
+          atClauseStart(tokens, i, t0.parses.filter((p) => p.tag.CAse === 'nomn')) &&
+          t1?.lower === 'и' &&
+          t2?.kind === 'word' &&
+          isPureNoun(t2.parses) &&
+          t2.parses.some((p) => p.tag.CAse === 'nomn')
+        ) {
+          let vIdx = i + 3;
+          while (vIdx <= i + 4 && VERB_PARTICLES.has(tokens[vIdx]?.lower)) vIdx++;
+          const vTok = tokens[vIdx];
+          if (vTok?.kind === 'word' && isPureIndicativeVerb(vTok.parses)) {
+            const vParses = vTok.parses.filter((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc');
+            if (vParses.length && vParses.every((p) => p.tag.NMbr === 'sing')) {
+              const grams = ['VERB', 'plur', ...(vParses[0].tag.TEns ? [vParses[0].tag.TEns] : []), ...(vParses[0].tag.PErs ? ['3per'] : [])];
+              const fixed = inflectSafe(vParses[0], grams);
+              if (fixed && fixed !== vTok.lower) {
+                pushIssue(
+                  `msc-local-syn-coord-subj-${vTok.start}`,
+                  'spelling',
+                  vTok.start,
+                  vTok.end,
+                  vTok.text,
+                  [matchInitialCase(vTok.text, fixed)],
+                  `При однородных подлежащих («${t0.text} и ${t2.text}») сказуемое ставится во множественном числе: «${fixed}».`
+                );
+              }
+            }
+          }
+        }
+
+        // Manner adverb after passive participle: "Адрес указан неверна." -> "неверно"
+        if (
+          t0.parses.some((p) => p.tag.POS === 'PRTS') &&
+          t1.parses.some((p) => p.tag.POS === 'ADJS' && p.tag.GNdr === 'femn') &&
+          t1.parses.every((p) => p.tag.POS === 'ADJS')
+        ) {
+          const advCand = t1.lower.slice(0, -1) + 'о';
+          if (morph.parse(advCand).some((p) => p.parser === 'Dictionary' && (p.tag.POS === 'ADVB' || (p.tag.POS === 'ADJS' && p.tag.GNdr === 'neut')))) {
+            pushIssue(
+              `msc-local-syn-prts-adv-${t1.start}`,
+              'spelling',
+              t1.start,
+              t1.end,
+              t1.text,
+              [matchInitialCase(t1.text, advCand)],
+              `После краткого причастия «${t0.lower}» употребляется наречие: «${advCand}».`
+            );
+          }
+        }
+
         const index = nounPredicate(tokens, i);
         const target = tokens[index];
         const fixed = index >= 0 && nounPredicateFix(tokens, i, index);
@@ -921,6 +1272,14 @@ export function runRussianSyntaxCheck(
           );
         }
         if (isPureIndicativeVerb(pVerb)) {
+          // If the verb ends in -тся and there is a modal governor in this clause ("Могу ли я обучатся"),
+          // it is a missing soft sign (-ться), NOT a person agreement error!
+          const isModalGovernedTsya =
+            verbTok.lower.endsWith('тся') &&
+            tokens.slice(Math.max(0, i - 4), i).some((tk) => tokenIsModalGovernor(tk));
+          if (isModalGovernedTsya) {
+            // Handled cleanly by the clause-level -тся/-ться resolver below.
+          } else {
           const verbParses = pVerb.filter((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc');
           const agrees = verbParses.some((vp) => {
             if (vp.tag.NMbr !== spec.num) return false;
@@ -966,6 +1325,7 @@ export function runRussianSyntaxCheck(
                 `Согласуйте глагол с местоимением «${t0.lower}» по числу, лицу или роду.`
               );
             }
+          }
           }
         }
       }
@@ -1055,8 +1415,45 @@ export function runRussianSyntaxCheck(
     }
 
     // ------------------------------------------------------------------
-    // 5. Mid-sentence Gerund Phrases ("вышел не закрыв дверь" -> "вышел, не закрыв дверь")
+    // 5. Gerund Phrases:
+    //    5a) Sentence-start gerund phrase before nominative subject + verb ("Проверив отчёт бухгалтер обнаружил...")
+    //    5b) Mid-sentence gerund phrase ("вышел не закрыв дверь" -> "вышел, не закрыв дверь")
     // ------------------------------------------------------------------
+    if (options.enablePunctuation && (i === 0 || (tokens[i - 1]?.kind === 'punct' && /^[.!?\n]$/.test(tokens[i - 1].text)))) {
+      const hasNeg = t0.lower === 'не' && t1?.kind === 'word';
+      const grndIdx = hasNeg ? i + 1 : i;
+      const grndTok = tokens[grndIdx];
+      if (grndTok?.kind === 'word' && !GERUND_IDIOM_STOP.has(grndTok.lower) && isPureGerund(grndTok.parses)) {
+        // Walk dependent words (1..5 tokens) until a nominative noun/pronoun followed by an indicative verb
+        for (let k = grndIdx + 2; k < Math.min(tokens.length - 1, grndIdx + 7); k++) {
+          const candSubj = tokens[k];
+          const nextTok = tokens[k + 1];
+          if (candSubj.kind !== 'word') break;
+          const prevW = tokens[k - 1];
+          if (prevW.kind !== 'word' || PREP_ALLOWED_CASES[prevW.lower] || /^(?:и|а|но|или|что|чтобы|если|когда)$/.test(prevW.lower)) continue;
+          const isNomSubj =
+            candSubj.parses.some((p) => p.tag.POS === 'NPRO' && p.tag.CAse === 'nomn') ||
+            (isPureNoun(candSubj.parses) && candSubj.parses.some((p) => p.tag.CAse === 'nomn'));
+          const nextIsVerb =
+            nextTok?.kind === 'word' &&
+            (nextTok.parses.some((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc') ||
+              (nextTok.lower === 'не' && tokens[k + 2]?.parses.some((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc')));
+          if (isNomSubj && nextIsVerb) {
+            pushIssue(
+              `msc-local-syn-grnd-start-${prevW.start}`,
+              'punctuation',
+              prevW.start,
+              candSubj.end,
+              text.slice(prevW.start, candSubj.end),
+              [`${prevW.text},${text.slice(prevW.end, candSubj.end)}`],
+              'Деепричастный оборот в начале предложения выделяется запятой.'
+            );
+            break;
+          }
+        }
+      }
+    }
+
     if (options.enablePunctuation && t1 && t1.kind === 'word') {
       const hasNeg = t1.lower === 'не' && t2?.kind === 'word';
       const grndIdx = hasNeg ? i + 2 : i + 1;
@@ -1093,6 +1490,23 @@ export function runRussianSyntaxCheck(
             'Деепричастный оборот выделяется запятой.'
           );
         }
+      }
+    }
+    // ------------------------------------------------------------------
+    // 6. Clause-Level -тся / -ться Syntactic Resolver
+    // ------------------------------------------------------------------
+    if (options.enableSpelling && (t0.lower.endsWith('тся') || t0.lower.endsWith('ться'))) {
+      const tsyaFix = resolveTsyaClauseIssue(tokens, i, morph);
+      if (tsyaFix) {
+        pushIssue(
+          `msc-local-syn-tsya-${t0.start}`,
+          'spelling',
+          t0.start,
+          t0.end,
+          t0.text,
+          tsyaFix.replacements,
+          tsyaFix.explanation
+        );
       }
     }
   }

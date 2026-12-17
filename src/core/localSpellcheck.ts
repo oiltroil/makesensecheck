@@ -12,7 +12,11 @@ import { LruCache } from './lruCache';
 import { conflict, editBounds } from './issueRanges';
 import { runRussianGrammarCheck } from './russianGrammarRules';
 import { runRussianMorphologyCheck } from './russianMorphologyRules';
-import { russianPhoneticDistance, suggestRussianWord } from './russianPhoneticRanker';
+import {
+  isCommonRussianTypo,
+  russianPhoneticDistance,
+  suggestRussianWord,
+} from './russianPhoneticRanker';
 import { runRussianPunctuationCheck } from './russianPunctuationRules';
 import { dictionaryReadings, ensureRussianMorphLoaded } from './russianMorphAnalyzer';
 import { runRussianSyntaxCheck } from './russianSyntaxEngine';
@@ -113,6 +117,18 @@ export function isFullSpellcheckerLoaded(): boolean {
   return false;
 }
 
+// OpenCorpora tags marking non-standard, distorted, slang, or misspelled words that must NOT whitelist typos.
+const MORPH_NONSTANDARD_TAGS = new Set(['Erro', 'Dist', 'Infr', 'Slng', 'Arch', 'Init']);
+const MORPH_PROPER_TAGS = new Set(['Name', 'Surn', 'Patr', 'Geox', 'Orgn', 'Abbr']);
+
+// Obvious keyboard mash or unpronounceable sequences when no close dictionary candidate exists.
+const OBVIOUS_GIBBERISH_RE =
+  /(.)\1{2,}|[бвгджзйклмнпрстфхцчшщ]{5,}|[аеёиоуыэюя]{4,}|(?:фыва|олдж|йцук|ячсм|прол)/i;
+
+function isObviousCyrillicTypoWithoutSuggestion(lower: string): boolean {
+  if (lower.length < 4 || lower.includes('-')) return false;
+  return OBVIOUS_GIBBERISH_RE.test(lower);
+}
 // Recognition only. Adding these forms to the suggestion dictionary would
 // introduce slang as a replacement in otherwise formal correspondence.
 const INFORMAL_WORD = /^(?:(?:скуф|думер|бумер|зумер|хилер|дамагер|читер|чит|диз|бутер|толкан|спавн|респавн|баф|дебаф|лут|гринд|крафт)(?:а|у|ом|е|ы|ов|ам|ами|ах)?|(?:хил|сидуш|бутыля)к(?:а|и|е|у|ой|ою|ам|ами|ах)|няшн(?:ый|ая|ое|ые|ого|ой|ому|ым|ую|ых|ыми|ом)|(?:скип|лут)а(?:ть|ю|ешь|ет|ем|ете|ют|л[аои]?|й|йте)|спавн(?:иться|ится|ятся|имся|итесь|ился|илась|ились)|фильм(?:ец|ца|цу|цем|це|цы|цев)|исекай|ребзь|нехило|впадлу|чё|малёх|малёха)$/i;
@@ -495,11 +511,24 @@ export async function runLocalSpellcheck(
 
       // Main fast dictionary check (skip if already covered by contextual grammar rule)
       if (!isCorrectRussianWord(checker, word, customSet)) {
-        // Only accept exact dictionary analyses, never suffix predictions.
-        if (morphAnalyzer && !word.includes('-') && morphAnalyzer.parse(lower).some(p =>
-          p.parser === 'Dictionary' && p.word.replace(/ё/g, 'е') === lower.replace(/ё/g, 'е') &&
-          (isCapitalized || !p.tag.stat.some(t => ['Name', 'Surn', 'Patr', 'Geox', 'Orgn', 'Abbr'].includes(t)))
-        )) continue;
+        // Only accept exact standard dictionary analyses, never suffix predictions or OpenCorpora Infr/Dist/Erro/Slng entries.
+        if (
+          morphAnalyzer &&
+          !word.includes('-') &&
+          !isCommonRussianTypo(lower) &&
+          morphAnalyzer.parse(lower).some((p) => {
+            if (p.parser !== 'Dictionary') return false;
+            if (p.word.replace(/ё/g, 'е') !== lower.replace(/ё/g, 'е')) return false;
+            const hasNonStandard =
+              p.tag.stat.some((t) => MORPH_NONSTANDARD_TAGS.has(t)) ||
+              p.tag.flex.some((t) => MORPH_NONSTANDARD_TAGS.has(t));
+            if (hasNonStandard) return false;
+            if (!isCapitalized && p.tag.stat.some((t) => MORPH_PROPER_TAGS.has(t))) return false;
+            return true;
+          })
+        ) {
+          continue;
+        }
         const isExactDictWord = (cand: string) =>
           customSet.has(cand.toLowerCase()) ||
           (checker.correctExact ? checker.correctExact(cand) : checker.correct(cand));
@@ -512,12 +541,22 @@ export async function runLocalSpellcheck(
         const cacheKey = capPrefix + lower;
         let rankedSuggestions = cache.get(cacheKey);
         if (rankedSuggestions === undefined) {
-          rankedSuggestions = suggestRussianWord(lower, isCandValid, []);
+          rankedSuggestions = suggestRussianWord(lower, isCandValid, [], 6);
           cache.set(cacheKey, rankedSuggestions);
         }
 
         if (morphAnalyzer && !isMidSentenceProperCandidate) {
-          rankedSuggestions = rankInContext(rankedSuggestions, preceding, lower, morphAnalyzer);
+          const nextMatch = /^[ \t]+([А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*)/.exec(text.slice(end, end + 40));
+          const following = nextMatch ? nextMatch[1] : '';
+          const sentTail = text.slice(end, end + 120).split(/[.!\n]/, 1)[0];
+          const isQuestion = sentTail.includes('?');
+          rankedSuggestions = rankInContext(rankedSuggestions, preceding, lower, morphAnalyzer, {
+            following,
+            isQuestion,
+            isCapitalized,
+          });
+        } else {
+          rankedSuggestions = rankedSuggestions.slice(0, 3);
         }
 
         if (isMidSentenceProperCandidate) {
@@ -549,8 +588,24 @@ export async function runLocalSpellcheck(
             continue;
           }
         }
-        // An unknown name or neologism alone is too weak a signal.
-        if (!rankedSuggestions.length) continue;
+        // An unknown name or neologism alone is too weak a signal,
+        // but obvious keyboard mash / stretched letters should still be flagged.
+        if (!rankedSuggestions.length) {
+          if (!isMidSentenceProperCandidate && isObviousCyrillicTypoWithoutSuggestion(lower)) {
+            issues.push({
+              id: `msc-local-sp-${start}`,
+              category: 'spelling',
+              originalFragment: word,
+              contextSnippet: getContextSnippet(text, start, end),
+              replacements: [],
+              explanation: `Слово «${word}» не найдено в словаре. Проверьте написание или добавьте в словарь.`,
+              startOffset: start,
+              endOffset: end,
+              source: 'local',
+            });
+          }
+          continue;
+        }
         const suggestions = Array.from(
           new Set(rankedSuggestions.map((s) => matchWordCase(word, s)))
         ).slice(0, 3);

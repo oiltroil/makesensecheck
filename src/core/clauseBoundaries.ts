@@ -20,12 +20,22 @@ const REPORT = new Set([
   'думать', 'знать', 'понять', 'обещать', 'заверить', 'передать', 'сказать',
   'чувствовать', 'почувствовать', 'представить', 'представлять', 'доложить', 'значить',
   'повезти', 'показаться', 'понадеяться', 'верить', 'поверить', 'забывать', 'сообразить',
+  'объявить', 'объявлять', 'отметить', 'отмечать', 'убедить', 'убеждать', 'убедиться',
+  'гарантировать', 'допускать', 'допустить', 'подчеркнуть', 'подчёркивать', 'признавать',
+  'признаться', 'жаловаться', 'пожаловаться', 'догадываться', 'догадаться', 'вспомнить',
+  'вспоминать', 'увидеть', 'заметить', 'уточнить', 'уточнять', 'проверить', 'проверять',
+]);
+const CLAUSE_NOUN_HEADS = new Set([
+  'легенда', 'слух', 'внимание', 'ощущение', 'чувство', 'мысль', 'факт', 'гарантия',
+  'условие', 'впечатление', 'надежда', 'вероятность', 'уверенность', 'новость', 'мнение',
+  'идея', 'подозрение', 'доказательство', 'подтверждение', 'свидетельство', 'правило',
+  'предположение', 'опасение', 'ожидание', 'убеждение', 'заявление', 'сообщение',
 ]);
 const ASK = new Set([
   'уточнить', 'уточнять', 'рассказать', 'подсказать', 'проверить', 'сообщить', 'написать',
-  'спросить', 'показать', 'напомнить', 'решить', 'узнать', 'выяснить', 'понимать', 'знать',
+  'спросить', 'спрашивать', 'показать', 'напомнить', 'решить', 'узнать', 'выяснить', 'понимать', 'знать',
   'объяснить', 'помнить', 'убедиться', 'посмотреть', 'понять', 'выяснять', 'указать',
-  'сказать', 'поинтересоваться', 'интересоваться', 'проверять', 'рассмотреть',
+  'сказать', 'поинтересоваться', 'интересоваться', 'проверять', 'рассмотреть', 'разобраться',
 ]);
 const BLOCK = new Set(['и', 'или', 'либо', 'да', 'но', 'а', 'не', 'даже', 'особенно',
   'только', 'лишь', 'разве', 'ведь', 'именно', 'ни', 'как', 'бы', 'что', 'то', 'тогда',
@@ -41,7 +51,12 @@ const TIME = new Set(['любить', 'обожать', 'нравиться', '�
 
 function predicate(t: Token | undefined) {
   return !!t?.parses.length && t.parses.some(p => PRED.has(p.tag.POS ?? '')) &&
-    t.parses.every(p => PRED.has(p.tag.POS ?? '') || p.tag.POS === 'ADJS');
+    t.parses.every(p =>
+      PRED.has(p.tag.POS ?? '') ||
+      p.tag.POS === 'ADJS' ||
+      (p.tag.POS === 'CONJ' && p.tag.stat.includes('Prnt')) ||
+      (t.lower === 'нет' && (p.tag.POS === 'PRCL' || p.tag.POS === 'INTJ'))
+    );
 }
 function hasLemma(t: Token, lemmas: Set<string>) {
   return t.parses.some(p => ['VERB', 'INFN', 'PRTS', 'GRND', 'PRTF'].includes(p.tag.POS ?? '') &&
@@ -59,11 +74,14 @@ function reportedSpeech(ts: Token[], i: number) {
 }
 
 function hasVerb(ts: Token[], from: number, step = 1, allowInfinitive = false) {
-  for (let d = 0; d < 6; d++) {
+  for (let d = 0; d < 8; d++) {
     const t = ts[from + step * d];
-    if (t?.kind !== 'word' || COORD.has(t.lower) || (d && MARKER.has(t.lower))) return false;
+    if (t?.kind !== 'word' || COORD.has(t.lower)) return false;
+    if (d && MARKER.has(t.lower) && !(t.lower === 'пока' && ['нет', 'не'].includes(ts[from + step * (d + 1)]?.lower))) {
+      return false;
+    }
     if (predicate(t) || (allowInfinitive && t.parses.some(p => p.tag.POS === 'INFN'))) return true;
-    if (d && t.parses.length && t.parses.every(p => p.tag.POS === 'ADJS')) return true;
+    if (t.parses.length && t.parses.every(p => p.tag.POS === 'ADJS')) return true;
   }
   return false;
 }
@@ -90,8 +108,37 @@ export function clauseCommas(text: string, ts: Token[]): TextIssue[] {
     const begins = i === 1 || /^[.!?…\n]$/.test(ts[i - 2].lower);
     const before = ts[i - 2]?.lower;
 
-    // Conditional followed by a request: «Если код не пришёл запросите новый».
-    // Distinguish an imperative from coordinated or negated conditions.
+    // Conditional / temporal clause at sentence start:
+    // «Если код не пришёл запросите новый», «Как только я открываю настройки всё зависает»,
+    // «С тех пор как мы переехали прошло три года».
+    if (begins && l.lower === 'как' && r.lower === 'только') {
+      let seenPred = false;
+      for (let k = i + 1; k < Math.min(i + 10, ts.length); k++) {
+        const part = ts[k];
+        if (part.kind !== 'word' || COORD.has(part.lower)) break;
+        if (seenPred && (predicate(part) || SUBJECT.has(part.lower) || ['всё', 'все', 'сразу', 'тут', 'там', 'начинает', 'начинают'].includes(part.lower))) {
+          if (hasVerb(ts, k)) {
+            add(k, 'Отделите придаточную часть «как только ...» от главного предложения запятой.');
+            break;
+          }
+        }
+        if (predicate(part)) seenPred = true;
+      }
+    }
+    if (begins && l.lower === 'с' && r.lower === 'тех' && n?.lower === 'пор' && ts[i + 2]?.lower === 'как') {
+      let seenPred = false;
+      for (let k = i + 3; k < Math.min(i + 12, ts.length); k++) {
+        const part = ts[k];
+        if (part.kind !== 'word' || COORD.has(part.lower)) break;
+        if (seenPred && (predicate(part) || SUBJECT.has(part.lower) || ['прошло', 'прошёл', 'прошел', 'прошла', 'прошли', 'стало', 'было'].includes(part.lower))) {
+          if (hasVerb(ts, k)) {
+            add(k, 'Отделите придаточную часть «с тех пор как ...» от главного предложения запятой.');
+            break;
+          }
+        }
+        if (predicate(part)) seenPred = true;
+      }
+    }
     if (begins && (l.lower === 'если' || l.lower === 'когда')) {
       let predicateSeen = false;
       for (let k = i; k < Math.min(i + 10, ts.length); k++) {
@@ -127,11 +174,17 @@ export function clauseCommas(text: string, ts: Token[]): TextIssue[] {
       continue;
     }
     if (marker === 'как' && !['бы', 'будто', 'раз', 'обычно', 'всегда', 'можно', 'надо',
-        'следует', 'минимум', 'максимум'].includes(n.lower) && hasVerb(ts, i + 1) &&
-        (hasLemma(l, PERCEPTION) || (l.lower === 'того' && before === 'после' &&
-          ['уже', 'только', 'сразу', 'именно'].includes(ts[i - 3]?.lower)) ||
-          (l.lower === 'так' && SUBJECT.has(n.lower) &&
-            ts[i - 2]?.parses.some(p => p.tag.MOod === 'impr')))) {
+        'следует', 'минимум', 'максимум'].includes(n.lower) &&
+        ((hasVerb(ts, i + 1) &&
+          (hasLemma(l, PERCEPTION) ||
+            (l.lower === 'успеешь' && before === 'не') ||
+            (l.lower === 'того' && before === 'после' &&
+              ['уже', 'только', 'сразу', 'именно'].includes(ts[i - 3]?.lower)) ||
+            (l.lower === 'так' && SUBJECT.has(n.lower) &&
+              (ts[i - 2]?.parses.some(p => p.tag.MOod === 'impr') || ['будет', 'было', 'стало', 'вышло', 'получилось'].includes(before ?? ''))))) ||
+          (l.parses.some(p => p.tag.POS === 'NOUN') &&
+            ['такой', 'такая', 'такое', 'такие', 'такого', 'такой', 'такую', 'таких', 'таким', 'такими'].includes(before ?? '') &&
+            (SUBJECT.has(n.lower) || n.parses.some(p => p.tag.POS === 'NOUN'))))) {
       add(i, 'Отделите придаточную часть с «как» запятой.');
       continue;
     }
@@ -150,13 +203,34 @@ export function clauseCommas(text: string, ts: Token[]): TextIssue[] {
     }
     // Keep negation inside the indirect question. In «не вы ли» the
     // predicate follows the particle, as it does in «не он ли звонил».
+    // Also supports adverbial/short-adj focus: «Проверьте, плотно ли вставлен кабель».
     const negative = marker === 'не';
     const focus = negative ? n : r;
     const particle = i + (negative ? 2 : 1);
+    const focusIsAdvOrAdjs =
+      focus.parses.some(p => p.tag.POS === 'ADVB' || p.tag.POS === 'ADJS') &&
+      hasVerb(ts, particle + 1);
     if (ts[particle]?.lower === 'ли' && hasLemma(l, ASK) &&
-        (predicate(focus) || ['можно', 'нужно', 'надо', 'стоит', 'есть'].includes(focus.lower) ||
+        (predicate(focus) || focusIsAdvOrAdjs || ['можно', 'нужно', 'надо', 'стоит', 'есть'].includes(focus.lower) ||
           (SUBJECT.has(focus.lower) && hasVerb(ts, particle + 1)))) {
       add(i, 'Косвенный вопрос с частицей «ли» отделяется запятой.');
+      continue;
+    }
+    if (
+      marker === 'чтобы' &&
+      l.lower === 'того' &&
+      before !== 'не' &&
+      !(before === 'для' && (i === 2 || /^[.!?…\n]$/.test(ts[i - 3]?.lower))) &&
+      hasVerb(ts, i + 1, 1, true)
+    ) {
+      add(i, 'Перед союзом «чтобы» ставится запятая.');
+      continue;
+    }
+    if (marker === 'поэтому' && !PREP.has(l.lower) && !BLOCK.has(l.lower) &&
+        !['именно', 'вот', 'только', 'лишь', 'уж'].includes(l.lower) &&
+        (hasVerb(ts, i - 1, -1) || ts[i - 2]?.lower === 'не' || l.parses.some(p => p.tag.POS === 'NOUN' || p.tag.POS === 'ADJS' || p.tag.POS === 'ADVB')) &&
+        hasVerb(ts, i + 1, 1, true)) {
+      add(i, 'Перед союзом «поэтому» в сложном предложении ставится запятая.');
       continue;
     }
     if (!MARKER.has(marker) || PREP.has(l.lower)) continue;
@@ -164,12 +238,22 @@ export function clauseCommas(text: string, ts: Token[]): TextIssue[] {
       if (['бы', 'б', 'то', 'угодно', 'попало', 'ли', 'нибудь', 'за', 'только'].includes(n.lower)) continue;
       const demonstrative = ['то', 'того', 'тем', 'тому', 'том'].includes(l.lower) && before !== undefined &&
         !['потому', 'вместо', 'для', 'от', 'из-за', 'ввиду', 'вследствие'].includes(before);
+      const clauseNoun =
+        l.parses.some(p => p.tag.POS === 'NOUN' && CLAUSE_NOUN_HEADS.has(p.normalize().word)) &&
+        hasVerb(ts, i - 2, -1);
+      const vseRavno = l.lower === 'равно' && (before === 'всё' || before === 'все');
+      const takBeforeChto = l.lower === 'так' && hasVerb(ts, i - 2, -1);
+      const takVerbOrAdj =
+        before === 'так' &&
+        (predicate(l) ||
+          l.parses.some(p => p.tag.POS === 'ADJS' || p.tag.POS === 'ADVB') ||
+          /(?:ал|ял|ил|ел|ул|ыл)(?:а|о|и)?(?:сь|ся)?$/.test(l.lower));
       if (!hasVerb(ts, i + 1) && !(demonstrative && n.lower === 'и' && hasVerb(ts, i + 2)) &&
           !(SUBJECT.has(n.lower) && ts[i + 2]?.kind === 'word') &&
-          !['нет', 'нельзя', 'нужно', 'можно', 'надо', 'недостаточно'].includes(n.lower)) continue;
-      if (demonstrative || reportedSpeech(ts, i) || ['написано', 'известно', 'обидно', 'очевидно', 'ясно',
-          'странно', 'понятно', 'приятно', 'страшно', 'видно', 'слышно'].includes(l.lower) ||
-          (before === 'так' && predicate(l))) {
+          !['нет', 'нельзя', 'нужно', 'можно', 'надо', 'недостаточно', 'это', 'всё', 'все', 'тот', 'такой', 'даже'].includes(n.lower)) continue;
+      if (demonstrative || reportedSpeech(ts, i) || clauseNoun || vseRavno || takBeforeChto || takVerbOrAdj ||
+          ['написано', 'известно', 'обидно', 'очевидно', 'ясно',
+           'странно', 'понятно', 'приятно', 'страшно', 'видно', 'слышно'].includes(l.lower)) {
         add(i, 'Перед сообщением, которое начинается с «что», нужна запятая.');
       }
       continue;

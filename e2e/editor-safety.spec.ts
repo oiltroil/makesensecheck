@@ -150,7 +150,7 @@ test('Боковая панель сбрасывает старые предло
   const worker = context.serviceWorkers()[0];
   await page.goto(new URL('/popup.html?panel=1', worker.url()).href);
   const input = page.locator('#msc-quick-check-input');
-  const offline = page.getByRole('button', { name: 'Офлайн', exact: true });
+  const offline = page.getByRole('button', { name: 'Проверить офлайн', exact: true });
   const accept = page.getByRole('button', { name: 'Принять все' });
   const back = page.getByRole('button', { name: 'Назад', exact: true });
   await input.fill('Ошыбка в письме.');

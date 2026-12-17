@@ -30,13 +30,105 @@ function getProviderDisplayName(provider: OpenAiCompatConfig['provider']): strin
   }
 }
 
+interface EndpointCompatHints {
+  noJsonFormat?: boolean;
+  noTemperature?: boolean;
+  noReasoningEffort?: boolean;
+  noThinking?: boolean;
+  noPrivate?: boolean;
+  useMaxCompletionTokens?: boolean;
+}
+
+const endpointCompatCache = new Map<string, EndpointCompatHints>();
+
+function getCompatHints(key: string): EndpointCompatHints {
+  return endpointCompatCache.get(key) ?? {};
+}
+
+function saveCompatHints(key: string, patch: EndpointCompatHints): void {
+  if (endpointCompatCache.size >= 100 && !endpointCompatCache.has(key)) {
+    const oldest = endpointCompatCache.keys().next().value;
+    if (oldest !== undefined) endpointCompatCache.delete(oldest);
+  }
+  endpointCompatCache.set(key, { ...getCompatHints(key), ...patch });
+}
+
+export function clearOpenAiCompatHintsCache(): void {
+  endpointCompatCache.clear();
+}
+
+const REASONING_EFFORT_MODEL_RE =
+  /(?:^|\/)(?:gpt-5|gpt-6|o1|o3|o4|grok-4|gpt-oss|gemini-2\.5|gemini-3)/i;
+const ZAI_THINKING_MODEL_RE = /(?:^|\/)(?:glm-4\.[57]|glm-5)/i;
+
+function extractSafeApiErrorMessage(rawBody: string): string {
+  const scrubbed = redactErrorSecrets(rawBody).trim();
+  if (!scrubbed) return '';
+  try {
+    const parsed = JSON.parse(scrubbed) as {
+      error?: string | { message?: string };
+      message?: string;
+    };
+    const msg =
+      typeof parsed.error === 'string'
+        ? parsed.error
+        : typeof parsed.error?.message === 'string'
+          ? parsed.error.message
+          : typeof parsed.message === 'string'
+            ? parsed.message
+            : '';
+    if (msg.trim()) return redactErrorSecrets(msg.trim()).slice(0, 180);
+  } catch {
+    // Plain text or HTML error body
+  }
+  if (/^\s*<!doctype|^\s*<html/i.test(scrubbed)) return '';
+  return scrubbed.slice(0, 160);
+}
+
+async function hasChromeOriginPermission(origin: string): Promise<boolean | null> {
+  try {
+    const perms = (globalThis as { chrome?: typeof chrome }).chrome?.permissions;
+    if (!perms?.contains) return null;
+    return await perms.contains({ origins: [`${origin}/*`] });
+  } catch {
+    return null;
+  }
+}
+
+function extractChoiceText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
+          return (part as { text: string }).text;
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
 export async function callOpenAiCompatJson(
   config: OpenAiCompatConfig,
   req: LlmJsonRequest
 ): Promise<string> {
-  const baseUrl = config.baseUrl.trim().replace(/\/+$/, '');
+  const rawBaseUrl = config.baseUrl.trim().replace(/\/+$/, '');
   const apiKey = config.apiKey.trim();
-  const model = config.model.trim();
+  const isPollinationsWithKey = config.provider === 'pollinations' && apiKey.length > 0;
+  const baseUrl =
+    config.provider === 'pollinations'
+      ? isPollinationsWithKey
+        ? 'https://gen.pollinations.ai/v1'
+        : 'https://text.pollinations.ai/openai'
+      : rawBaseUrl;
+  const rawModel = config.model.trim();
+  const model =
+    isPollinationsWithKey && (!rawModel || rawModel === 'openai-fast')
+      ? 'openai'
+      : rawModel;
   const name = getProviderDisplayName(config.provider);
 
   const urlCheck = validateProviderBaseUrl(baseUrl);
@@ -60,7 +152,9 @@ export async function callOpenAiCompatJson(
 
   const endpoint =
     config.provider === 'pollinations'
-      ? 'https://text.pollinations.ai/openai'
+      ? isPollinationsWithKey
+        ? 'https://gen.pollinations.ai/v1/chat/completions'
+        : 'https://text.pollinations.ai/openai'
       : baseUrl.endsWith('/chat/completions')
         ? baseUrl
         : `${baseUrl}/chat/completions`;
@@ -83,28 +177,55 @@ export async function callOpenAiCompatJson(
     headers['X-Title'] = 'MakeSenseCheck';
   }
 
-  const buildBody = (withJsonFormat: boolean, withDisableThinking: boolean) =>
-    JSON.stringify({
+  const cacheKey = `${endpoint}|${model}`;
+  const cached = getCompatHints(cacheKey);
+  const supportsZaiThinking =
+    config.provider === 'zai' || (config.provider === 'custom' && ZAI_THINKING_MODEL_RE.test(model));
+  const supportsReasoningEffort =
+    !supportsZaiThinking &&
+    (isPollinationsWithKey || REASONING_EFFORT_MODEL_RE.test(model));
+
+  let useJsonFormat = !cached.noJsonFormat;
+  let useTemperature = !cached.noTemperature && !(isPollinationsWithKey && /^openai(?:\/gpt-5\.4-nano)?$/i.test(model));
+  let useDisableThinking = supportsZaiThinking && !cached.noThinking;
+  let useReasoningEffort = supportsReasoningEffort && !cached.noReasoningEffort;
+  let usePrivate = config.provider === 'pollinations' && !isPollinationsWithKey && !cached.noPrivate;
+  let useMaxCompletionTokens = Boolean(cached.useMaxCompletionTokens);
+
+  const buildBody = () => {
+    const tokenLimit = req.maxTokens ?? 2048;
+    const payload: Record<string, unknown> = {
       model,
-      temperature: req.temperature ?? 0.15,
-      max_tokens: req.maxTokens ?? 2048,
-      ...(config.provider === 'pollinations' ? { private: true } : {}),
-      ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {}),
-      ...(withDisableThinking && config.provider === 'zai'
-        ? { thinking: { type: 'disabled' } }
-        : {}),
+      ...(useMaxCompletionTokens ? { max_completion_tokens: tokenLimit } : { max_tokens: tokenLimit }),
       messages: [
         { role: 'system', content: req.systemPrompt },
         { role: 'user', content: req.userPrompt },
       ],
-    });
+    };
+    if (useTemperature) {
+      payload.temperature = req.temperature ?? 0.15;
+    }
+    if (usePrivate) {
+      payload.private = true;
+    }
+    if (useJsonFormat) {
+      payload.response_format = { type: 'json_object' };
+    }
+    if (useDisableThinking) {
+      payload.thinking = { type: 'disabled' };
+    }
+    if (useReasoningEffort) {
+      payload.reasoning_effort = 'none';
+    }
+    return JSON.stringify(payload);
+  };
 
-  const doFetch = async (withJsonFormat: boolean, withDisableThinking: boolean) => {
+  const doFetch = async () => {
     try {
       return await fetch(endpoint, {
         method: 'POST',
         headers,
-        body: buildBody(withJsonFormat, withDisableThinking),
+        body: buildBody(),
         signal: req.signal,
       });
     } catch (err) {
@@ -116,33 +237,92 @@ export async function callOpenAiCompatJson(
           retryableForFallback: false,
         });
       }
+      let networkMsg = `Нет соединения с ${name}. Проверьте подключение к интернету.`;
+      if (config.provider === 'custom') {
+        if (urlCheck.isLoopback) {
+          networkMsg = `Не удалось подключиться к ${baseUrl}. Проверьте, запущен ли локальный сервер (например, LM Studio) и открыт ли доступ.`;
+        } else {
+          let origin = baseUrl;
+          try {
+            origin = new URL(baseUrl).origin;
+          } catch {
+            // Keep baseUrl
+          }
+          const permitted = await hasChromeOriginPermission(origin);
+          networkMsg =
+            permitted === false
+              ? `Нет разрешения браузера для доступа к ${origin}. Откройте настройки MakeSenseCheck и нажмите «Проверить подключение», чтобы выдать доступ.`
+              : `Не удалось подключиться к ${baseUrl}. Проверьте адрес сервера, доступ к интернету или VPN.`;
+        }
+      }
       throw new ProviderError({
         provider: config.provider,
         code: 'NETWORK',
-        message:
-          config.provider === 'custom'
-            ? `Не удалось подключиться к ${baseUrl}. Проверьте, запущен ли локальный сервер (например, LM Studio) и выдан ли доступ.`
-            : `Нет соединения с ${name}. Проверьте подключение к интернету.`,
+        message: networkMsg,
         details: err instanceof Error ? err.message : String(err),
         retryableForFallback: true,
       });
     }
   };
 
-  let useJsonFormat = true;
-  let useDisableThinking = config.provider === 'zai';
-  let response = await doFetch(useJsonFormat, useDisableThinking);
+  let response = await doFetch();
 
-  // Some free / custom models reject response_format or thinking -> retry seamlessly without them
-  if (response.status === 400) {
+  // Some free / custom models reject optional parameters (response_format, temperature,
+  // reasoning_effort, thinking, max_tokens, private) -> strip them cleanly and remember per model.
+  for (let attempt = 0; attempt < 2 && response.status === 400 && !req.signal?.aborted; attempt++) {
     const preview = await response.clone().text().catch(() => '');
-    const dropJson = /response_format|json_object|json/i.test(preview);
-    const dropThinking = useDisableThinking && /thinking/i.test(preview);
-    if (dropJson || dropThinking) {
-      if (dropJson) useJsonFormat = false;
-      if (dropThinking) useDisableThinking = false;
-      response = await doFetch(useJsonFormat, useDisableThinking);
+    // Invalid model/alias cannot be fixed by stripping optional parameters.
+    if (/invalid model|unknown model|model.*not found|does not exist/i.test(preview)) {
+      break;
     }
+
+    const patch: EndpointCompatHints = {};
+    let changed = false;
+
+    if (useJsonFormat && /response_format|json_object|structured|json/i.test(preview)) {
+      useJsonFormat = false;
+      patch.noJsonFormat = true;
+      changed = true;
+    }
+    if (useTemperature && /temperature/i.test(preview)) {
+      useTemperature = false;
+      patch.noTemperature = true;
+      changed = true;
+    }
+    if (useReasoningEffort && /reasoning_effort|reasoning/i.test(preview)) {
+      useReasoningEffort = false;
+      patch.noReasoningEffort = true;
+      changed = true;
+    }
+    if (useDisableThinking && /thinking/i.test(preview)) {
+      useDisableThinking = false;
+      patch.noThinking = true;
+      changed = true;
+    }
+    if (usePrivate && /private/i.test(preview)) {
+      usePrivate = false;
+      patch.noPrivate = true;
+      changed = true;
+    }
+    if (!useMaxCompletionTokens && /max_completion_tokens|max_tokens/i.test(preview)) {
+      useMaxCompletionTokens = true;
+      patch.useMaxCompletionTokens = true;
+      changed = true;
+    }
+
+    // If the proxy returned a generic 400 without naming the field, fall back once to minimal body
+    if (!changed && (useJsonFormat || useTemperature || useReasoningEffort || useDisableThinking || usePrivate)) {
+      if (useJsonFormat) { useJsonFormat = false; patch.noJsonFormat = true; }
+      if (useTemperature) { useTemperature = false; patch.noTemperature = true; }
+      if (useReasoningEffort) { useReasoningEffort = false; patch.noReasoningEffort = true; }
+      if (useDisableThinking) { useDisableThinking = false; patch.noThinking = true; }
+      if (usePrivate) { usePrivate = false; patch.noPrivate = true; }
+      changed = true;
+    }
+
+    if (!changed) break;
+    saveCompatHints(cacheKey, patch);
+    response = await doFetch();
   }
 
   // Single brief retry on transient gateway blips (502/503/504) or Z.ai 1305 high-load
@@ -172,7 +352,7 @@ export async function callOpenAiCompatJson(
         );
       });
       if (!req.signal?.aborted) {
-        response = await doFetch(useJsonFormat, useDisableThinking);
+        response = await doFetch();
       }
     }
   }
@@ -187,7 +367,7 @@ export async function callOpenAiCompatJson(
           : '';
       const rateMsg =
         config.provider === 'pollinations'
-          ? `Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами.${retryHint} Подождите немного или подключите бесплатный Z.ai в настройках.`
+          ? `Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами.${retryHint} Добавьте ключ на enter.pollinations.ai или выберите другой провайдер.`
           : `Офлайн-проверка продолжает работать. Превышен бесплатный лимит ${name} (429).${retryHint} Подождите немного или переключитесь на резервный провайдер.`;
       throw new ProviderError({
         provider: config.provider,
@@ -200,12 +380,15 @@ export async function callOpenAiCompatJson(
     }
     if (response.status === 401 || response.status === 403) {
       let authMsg = `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`;
-      if (config.provider === 'groq' && response.status === 403) {
+      if (config.provider === 'pollinations') {
         authMsg =
-          'Groq вернул 403: в РФ сервис обычно требует VPN (либо неверный ключ). Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.';
+          'Pollinations требует действующий API-ключ (получите на enter.pollinations.ai) или переключитесь на Ollama / свой API.';
+      } else if (config.provider === 'groq' && response.status === 403) {
+        authMsg =
+          'Groq вернул 403: в РФ сервис обычно требует VPN (либо неверный ключ). Без VPN работают Ollama и совместимые прокси.';
       } else if (config.provider === 'openrouter' && response.status === 403) {
         authMsg =
-          'OpenRouter вернул 403: для запросов из РФ обычно нужен VPN. Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.';
+          'OpenRouter вернул 403: для запросов из РФ обычно нужен VPN. Без VPN работают Ollama и совместимые прокси.';
       } else if (config.provider === 'github' && response.status === 403) {
         authMsg =
           'GitHub Models вернул 403: нужен VPN (для РФ) или проверьте право models:read у токена GitHub.';
@@ -224,7 +407,7 @@ export async function callOpenAiCompatJson(
       if (config.provider === 'pollinations') {
         const retryMatch = /Retry after\s+(\d+s)/i.exec(errBody);
         const waitHint = retryMatch ? ` Повторите через ${retryMatch[1]}` : ' Подождите немного';
-        limitMsg = `Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами.${waitHint} или подключите бесплатный Z.ai в настройках.`;
+        limitMsg = `Офлайн-проверка продолжает работать. Бесплатный Pollinations без ключа делает паузу 45 сек между запросами.${waitHint} или добавьте ключ Pollinations (enter.pollinations.ai) в настройках.`;
       }
       throw new ProviderError({
         provider: config.provider,
@@ -245,11 +428,30 @@ export async function callOpenAiCompatJson(
         retryableForFallback: true,
       });
     }
+    if (
+      response.status === 400 &&
+      config.provider === 'pollinations' &&
+      !isPollinationsWithKey &&
+      /invalid model|alias|classic/i.test(errBody)
+    ) {
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'MODEL_NOT_FOUND',
+        status: 400,
+        message:
+          'Бесплатный вход Pollinations без ключа сейчас возвращает ошибку модели на стороне сервера. Добавьте API-ключ Pollinations (enter.pollinations.ai) в настройках или выберите Ollama / свой OpenAI API.',
+        details: redactErrorSecrets(errBody),
+        retryableForFallback: true,
+      });
+    }
+    const safeReason = extractSafeApiErrorMessage(errBody);
     throw new ProviderError({
       provider: config.provider,
       code: 'BAD_RESPONSE',
       status: response.status,
-      message: `Ошибка ${name} (HTTP ${response.status}).`,
+      message: safeReason
+        ? `Ошибка ${name} (HTTP ${response.status}): ${safeReason}`
+        : `Ошибка ${name} (HTTP ${response.status}).`,
       details: redactErrorSecrets(errBody),
       retryableForFallback: true,
     });
@@ -258,7 +460,7 @@ export async function callOpenAiCompatJson(
   const rawRespText = await response.text().catch(() => '');
   let data: {
     choices?: Array<{
-      message?: { content?: string };
+      message?: { content?: unknown; reasoning_content?: string; reasoning?: string };
     }>;
   };
   try {
@@ -270,13 +472,20 @@ export async function callOpenAiCompatJson(
       code: 'BAD_RESPONSE',
       status: response.status,
       message: looksLikeStub
-        ? `${name} вернул заглушку «OK» вместо ответа API: в РФ для этого провайдера нужен VPN. Без VPN работают Pollinations, Z.ai (GLM-Flash) и Ollama.`
+        ? `${name} вернул заглушку «OK» вместо ответа API: в РФ для этого провайдера нужен VPN. Без VPN работают Ollama и совместимые прокси.`
         : `${name} вернул некорректный ответ (не JSON). Проверьте адрес API или VPN.`,
       details: rawRespText.slice(0, 200),
       retryableForFallback: true,
     });
   }
-  const content = data.choices?.[0]?.message?.content;
+  const msg = data.choices?.[0]?.message;
+  let content = extractChoiceText(msg?.content).trim();
+  if (!content) {
+    const fallbackReasoning = (msg?.reasoning_content || msg?.reasoning || '').trim();
+    if (fallbackReasoning && fallbackReasoning.includes('{') && fallbackReasoning.includes('}')) {
+      content = fallbackReasoning;
+    }
+  }
   if (!content) {
     throw new ProviderError({
       provider: config.provider,
@@ -312,7 +521,9 @@ export async function fetchOpenAiCompatModels(
 
   const endpoint =
     provider === 'pollinations'
-      ? 'https://text.pollinations.ai/models'
+      ? apiKey
+        ? 'https://gen.pollinations.ai/v1/models'
+        : 'https://text.pollinations.ai/models'
       : provider === 'github'
         ? 'https://models.github.ai/catalog/models'
         : baseUrl.endsWith('/models')
@@ -342,8 +553,8 @@ export async function fetchOpenAiCompatModels(
 
     const rawText = await resp.text().catch(() => '');
     let raw:
-      | Array<{ id?: string; name?: string; active?: boolean }>
-      | { data?: Array<{ id?: string; name?: string; active?: boolean }> };
+      | Array<{ id?: string; name?: string; active?: boolean; category?: string; community?: boolean }>
+      | { data?: Array<{ id?: string; name?: string; active?: boolean; category?: string; community?: boolean }> };
     try {
       raw = JSON.parse(rawText) as typeof raw;
     } catch {
@@ -359,6 +570,13 @@ export async function fetchOpenAiCompatModels(
     const items = Array.isArray(raw) ? raw : (raw.data ?? []);
 
     let models = items
+      .filter((m) => {
+        if (provider === 'pollinations' && apiKey) {
+          if (m.category && m.category !== 'text') return false;
+          if (m.community) return false;
+        }
+        return true;
+      })
       .map((m) => ({ id: m.id ?? m.name, active: m.active }))
       .filter((m): m is { id: string; active: boolean | undefined } =>
         typeof m.id === 'string' && m.id.length > 0 && m.active !== false
@@ -373,9 +591,9 @@ export async function fetchOpenAiCompatModels(
 
     models.sort((a, b) => {
       const score = (id: string) =>
-        /openai-fast|glm-4\.[57]-flash|glm-4-flash|gpt-4\.1-mini|gpt-4o-mini|qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
+        /gpt-5\.4-nano|openai-fast|glm-4\.[57]-flash|glm-4-flash|gpt-4\.1-mini|gpt-4o-mini|qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
           ? 0
-          : /openai|glm|gpt-4|gpt-oss|llama-3|gemma/i.test(id)
+          : /openai|glm|gpt-4|gpt-5|gpt-oss|llama-3|gemma/i.test(id)
             ? 1
             : 2;
       const diff = score(a) - score(b);
@@ -389,7 +607,7 @@ export async function fetchOpenAiCompatModels(
     }
 
     if (provider === 'pollinations') {
-      const pinned = ['openai-fast', 'openai'];
+      const pinned = apiKey ? ['openai', 'openai/gpt-5.4-nano'] : ['openai-fast', 'openai'];
       models = [...pinned, ...models.filter((id) => !pinned.includes(id))];
     }
 

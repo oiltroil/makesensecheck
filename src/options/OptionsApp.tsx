@@ -474,8 +474,8 @@ export const OptionsApp: React.FC = () => {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-8 sm:px-6 md:grid-cols-[226px_minmax(0,1fr)]">
-        <nav aria-label="Разделы настроек" className="settings-nav self-start md:sticky md:top-24">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 md:grid-cols-[226px_minmax(0,1fr)] md:gap-x-8 md:py-8 md:grid-rows-[auto_1fr]">
+        <nav aria-label="Разделы настроек" className="settings-nav self-start md:sticky md:top-24 md:z-10">
           {(
             [
               { id: 'providers', label: 'Режим и ИИ', icon: Cpu },
@@ -502,47 +502,9 @@ export const OptionsApp: React.FC = () => {
               <span className="truncate">{label}</span>
             </button>
           ))}
-
-          <div className="mt-5 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
-              <Shield aria-hidden="true" className="h-3.5 w-3.5 text-brand-700 dark:text-brand-400" />
-              Приватность по умолчанию
-            </div>
-            <p className="leading-relaxed">
-              Орфография и базовая пунктуация работают офлайн. Облачный ИИ включается только после
-              вашего согласия.
-            </p>
-          </div>
-
-          <div className="mt-3 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-bold text-slate-900 dark:text-slate-100">
-                Версия v{currentVersion}
-              </span>
-              {updateInfo?.hasUpdate && (
-                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                  v{updateInfo.latestVersion}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={checkingUpdate}
-              onClick={() => void handleManualUpdateCheck()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-brand-600 hover:text-brand-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:text-brand-300"
-            >
-              <RefreshCw aria-hidden="true" className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              {checkingUpdate ? 'Проверяем...' : 'Проверить обновления'}
-            </button>
-            {updateNotice && (
-              <p role="status" className="mt-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
-                {updateNotice}
-              </p>
-            )}
-          </div>
         </nav>
 
-        <main className="space-y-5">
+        <main className="space-y-5 md:col-start-2 md:row-start-1 md:row-span-2">
           {updateInfo?.hasUpdate && (
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
               <div className="flex items-center gap-2.5">
@@ -688,6 +650,46 @@ export const OptionsApp: React.FC = () => {
             />
           )}
         </main>
+
+        <aside className="settings-info self-start md:col-start-1 md:row-start-2">
+          <div className="mt-5 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
+              <Shield aria-hidden="true" className="h-3.5 w-3.5 text-brand-700 dark:text-brand-400" />
+              Приватность по умолчанию
+            </div>
+            <p className="leading-relaxed">
+              Орфография и базовая пунктуация работают офлайн. Облачный ИИ включается только после
+              вашего согласия.
+            </p>
+          </div>
+
+          <div className="mt-3 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-bold text-slate-900 dark:text-slate-100">
+                Версия v{currentVersion}
+              </span>
+              {updateInfo?.hasUpdate && (
+                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                  v{updateInfo.latestVersion}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => void handleManualUpdateCheck()}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-brand-600 hover:text-brand-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:text-brand-300"
+            >
+              <RefreshCw aria-hidden="true" className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              {checkingUpdate ? 'Проверяем...' : 'Проверить обновления'}
+            </button>
+            {updateNotice && (
+              <p role="status" className="mt-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                {updateNotice}
+              </p>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

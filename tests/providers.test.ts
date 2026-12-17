@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/constants';
 import { parseCheckResponseJson } from '../src/providers/jsonParser';
-import { callOpenAiCompatJson } from '../src/providers/openaiCompatProvider';
+import {
+  callOpenAiCompatJson,
+  clearOpenAiCompatHintsCache,
+} from '../src/providers/openaiCompatProvider';
+import { callOllamaJson } from '../src/providers/ollamaProvider';
 import { executeWithFallback } from '../src/providers/providerManager';
 import { ProviderError } from '../src/providers/types';
 
@@ -25,6 +29,7 @@ function okOpenAiResponse(content: string): Response {
 }
 
 afterEach(() => {
+  clearOpenAiCompatHintsCache();
   vi.unstubAllGlobals();
 });
 
@@ -153,5 +158,128 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       expect(pErr.message).toContain('Резервный');
       expect(pErr.message).not.toContain('sk-proj-SECRET');
     }
+  });
+
+  it('направляет Pollinations с API-ключом на gen.pollinations.ai/v1 и маппит legacy openai-fast -> openai', async () => {
+    let capturedUrl = '';
+    let capturedBody: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return okOpenAiResponse('{"issues":[]}');
+    });
+
+    const settings = makeSettings('pollinations', 'none');
+    settings.providers.pollinations.apiKey = 'sk_test_pollinations';
+    settings.providers.pollinations.model = 'openai-fast';
+
+    const res = await executeWithFallback(settings, { systemPrompt: 'sys', userPrompt: 'usr' });
+    expect(res.providerUsed).toBe('pollinations');
+    expect(capturedUrl).toBe('https://gen.pollinations.ai/v1/chat/completions');
+    expect(capturedBody.model).toBe('openai');
+    expect(capturedBody.temperature).toBeUndefined();
+    expect(capturedBody.reasoning_effort).toBe('none');
+  });
+
+  it('показывает понятное сообщение при ошибке модели Classic API Pollinations без ключа (HTTP 400)', async () => {
+    vi.stubGlobal('fetch', async () => {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: { message: 'Invalid model or alias: "openai/gpt-6-luna:classic".', code: 'BAD_REQUEST' },
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const settings = makeSettings('pollinations', 'none');
+    settings.providers.pollinations.apiKey = '';
+    await expect(
+      executeWithFallback(settings, { systemPrompt: 'sys', userPrompt: 'usr' })
+    ).rejects.toMatchObject({
+      code: 'MODEL_NOT_FOUND',
+      message: expect.stringContaining('enter.pollinations.ai'),
+    });
+  });
+
+  it('автоматически убирает неподдерживаемые параметры на HTTP 400 и кэширует совместимость модели', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(parsed);
+      if ('temperature' in parsed || 'reasoning_effort' in parsed) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Unsupported parameters: temperature, reasoning_effort' } }),
+          { status: 400 }
+        );
+      }
+      return okOpenAiResponse('{"issues":[]}');
+    });
+
+    const cfg = {
+      provider: 'custom' as const,
+      baseUrl: 'https://proxy.example.com/v1',
+      apiKey: 'sk-test-proxy',
+      model: 'gpt-5-mini',
+      requireApiKey: false,
+    };
+
+    const first = await callOpenAiCompatJson(cfg, { systemPrompt: 'sys', userPrompt: 'usr' });
+    expect(first).toBe('{"issues":[]}');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].temperature).toBeUndefined();
+    expect(bodies[1].reasoning_effort).toBeUndefined();
+
+    // Second request must reuse cached compatibility hints in a single round-trip
+    const second = await callOpenAiCompatJson(cfg, { systemPrompt: 'sys', userPrompt: 'usr2' });
+    expect(second).toBe('{"issues":[]}');
+    expect(bodies).toHaveLength(3);
+  });
+
+  it('различает удалённый и локальный кастомный API при сетевой ошибке и подсказывает про доступ к домену', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    vi.stubGlobal('chrome', {
+      permissions: {
+        contains: async () => false,
+      },
+    });
+
+    await expect(
+      callOpenAiCompatJson(
+        {
+          provider: 'custom',
+          baseUrl: 'https://ru.klinch.cloud/v1',
+          apiKey: 'sk-test',
+          model: 'gpt-4.1-mini',
+          requireApiKey: false,
+        },
+        { systemPrompt: 'sys', userPrompt: 'usr' }
+      )
+    ).rejects.toMatchObject({
+      code: 'NETWORK',
+      message: expect.stringContaining('Нет разрешения браузера'),
+    });
+  });
+
+  it('передаёт think: false для рассуждающих моделей Ollama и повторяет без него при HTTP 400', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(parsed);
+      if ('think' in parsed) {
+        return new Response('unknown field think', { status: 400 });
+      }
+      return new Response(JSON.stringify({ message: { content: '{"issues":[]}' } }), { status: 200 });
+    });
+
+    const raw = await callOllamaJson(
+      { baseUrl: 'http://localhost:11434', model: 'qwen3:8b' },
+      { systemPrompt: 'sys', userPrompt: 'usr' }
+    );
+    expect(raw).toBe('{"issues":[]}');
+    expect(bodies[0].think).toBe(false);
+    expect(bodies[1].think).toBeUndefined();
   });
 });

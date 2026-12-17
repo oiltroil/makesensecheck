@@ -13,6 +13,7 @@ import type {
 import type { MscMessage } from '../types/messages';
 import { anchorIssuesToText } from '../core/fragmentMatcher';
 import { getFastRussianDictionary, runLocalSpellcheck } from '../core/localSpellcheck';
+import { ensureRussianMorphLoaded } from '../core/russianMorphAnalyzer';
 import { conflict, editBounds } from '../core/issueRanges';
 import { hashString, SessionLruCache } from '../core/lruCache';
 import {
@@ -52,7 +53,10 @@ import {
 } from '../providers/jsonParser';
 import { fetchGeminiModels } from '../providers/geminiProvider';
 import { fetchOllamaModels } from '../providers/ollamaProvider';
-import { fetchOpenAiCompatModels } from '../providers/openaiCompatProvider';
+import {
+  clearOpenAiCompatHintsCache,
+  fetchOpenAiCompatModels,
+} from '../providers/openaiCompatProvider';
 import {
   executeWithFallback,
   testProviderConnection,
@@ -282,6 +286,7 @@ async function handleDeepCheck(
   }
   const controller = new AbortController();
   activeFieldControllers.set(tabKey, controller);
+  let computedLocalIssues: TextIssue[] | null = null;
 
   try {
     await Promise.all([
@@ -299,6 +304,7 @@ async function handleDeepCheck(
       text,
       buildLocalCheckOptions(settings, customDictionary, tone)
     );
+    computedLocalIssues = localIssues;
 
     const trimmed = text.trim();
     if (trimmed.length < 3) {
@@ -446,8 +452,32 @@ async function handleDeepCheck(
         effectiveSettings.customStyleGuide ?? ''
       );
 
-      for (const batch of batches) {
-        if (controller.signal.aborted) break;
+      const isAnonymousPollinations =
+        effectiveSettings.primaryProvider === 'pollinations' &&
+        !effectiveSettings.providers.pollinations.apiKey.trim();
+      const maxBatchConcurrency =
+        isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
+        isAnonymousPollinations
+          ? 1
+          : Math.min(3, batches.length);
+
+      type BatchOutcome =
+        | {
+            ok: true;
+            batch: typeof dirtySentences;
+            managed: Awaited<ReturnType<typeof executeWithFallback>>;
+            parsedCheck: ReturnType<typeof parseCheckResponseJson>;
+          }
+        | {
+            ok: false;
+            batch: typeof dirtySentences;
+            error: unknown;
+          };
+
+      const runBatch = async (batch: typeof dirtySentences): Promise<BatchOutcome> => {
+        if (controller.signal.aborted) {
+          return { ok: false, batch, error: new DOMException('Aborted', 'AbortError') };
+        }
 
         let surroundingContext: string | undefined;
         if (batch.length < sentences.length) {
@@ -476,46 +506,83 @@ async function handleDeepCheck(
           surroundingContext ? sanitizeMentionsForLlm(surroundingContext) : undefined,
           tautologyHints
         );
+        const batchChars = batch.reduce((sum, s) => sum + s.text.length, 0);
+        const maxTokens = Math.min(2400, Math.max(450, Math.ceil(batchChars * 2.5) + 350));
 
-        let managed: Awaited<ReturnType<typeof executeWithFallback>>;
         try {
-          managed = await executeWithFallback(
+          let parsedCheck: ReturnType<typeof parseCheckResponseJson> | undefined;
+          const managed = await executeWithFallback(
             effectiveSettings,
             {
               systemPrompt,
               userPrompt,
               geminiSchema: GEMINI_CHECK_SCHEMA,
               temperature: 0,
-              maxTokens: 2500,
+              maxTokens,
               signal: controller.signal,
             },
             (rawText) => {
-              parseCheckResponseJson(rawText);
+              parsedCheck = parseCheckResponseJson(rawText);
             }
           );
+          return {
+            ok: true,
+            batch,
+            managed,
+            parsedCheck: parsedCheck ?? parseCheckResponseJson(managed.rawText),
+          };
         } catch (batchErr) {
-          if (controller.signal.aborted || isAbortError(batchErr)) {
-            throw batchErr;
+          return { ok: false, batch, error: batchErr };
+        }
+      };
+
+      const outcomes: BatchOutcome[] = new Array(batches.length);
+      let nextIdx = 0;
+      let stopScheduling = false;
+
+      const worker = async () => {
+        while (!stopScheduling && !controller.signal.aborted) {
+          const idx = nextIdx++;
+          if (idx >= batches.length) break;
+          const outcome = await runBatch(batches[idx]);
+          outcomes[idx] = outcome;
+          if (!outcome.ok) {
+            const pErr = outcome.error instanceof ProviderError ? outcome.error : null;
+            // On rate limit, auth error, or abort, avoid hammering the provider with remaining batches
+            if (
+              controller.signal.aborted ||
+              isAbortError(outcome.error) ||
+              pErr?.code === 'RATE_LIMIT' ||
+              pErr?.code === 'AUTH_ERROR' ||
+              pErr?.code === 'NO_API_KEY'
+            ) {
+              stopScheduling = true;
+            }
           }
-          // Preserve already-completed batches & cached sentences instead of discarding them!
-          if (freshLlmIssues.length > 0 || cachedLlmIssues.length > 0) {
-            const pErr = batchErr instanceof ProviderError ? batchErr : null;
-            partialError =
-              batchErr instanceof Error
-                ? batchErr.message
-                : 'Часть предложений не удалось проверить через ИИ.';
-            partialErrorCode = pErr?.code ?? 'UNKNOWN';
-            break;
+        }
+      };
+
+      await Promise.all(Array.from({ length: maxBatchConcurrency }, () => worker()));
+
+      let firstBatchErr: unknown = null;
+      for (const outcome of outcomes) {
+        if (!outcome) continue;
+        if (!outcome.ok) {
+          if (controller.signal.aborted || isAbortError(outcome.error)) {
+            throw outcome.error;
           }
-          throw batchErr;
+          if (!firstBatchErr) {
+            firstBatchErr = outcome.error;
+          }
+          continue;
         }
 
+        const { batch, managed, parsedCheck } = outcome;
         providerUsed = managed.providerUsed;
         if (managed.fallbackNotice) {
           fallbackNotice = managed.fallbackNotice;
         }
 
-        const parsedCheck = parseCheckResponseJson(managed.rawText);
         const rawIssues = parsedCheck.issues;
         if (parsedCheck.detectedTone && !detectedTone) {
           detectedTone = parsedCheck.detectedTone;
@@ -549,6 +616,19 @@ async function handleDeepCheck(
             : '';
           const cacheKey = buildSentenceCacheKey(s.hash, tone, effectiveSettings) + tautSig;
           sentenceLruCache.set(cacheKey, bucketedBySentence.get(s.index) ?? []);
+        }
+      }
+
+      if (firstBatchErr) {
+        if (freshLlmIssues.length > 0 || cachedLlmIssues.length > 0 || verifiedSentences.length > 0) {
+          const pErr = firstBatchErr instanceof ProviderError ? firstBatchErr : null;
+          partialError =
+            firstBatchErr instanceof Error
+              ? firstBatchErr.message
+              : 'Часть предложений не удалось проверить через ИИ.';
+          partialErrorCode = pErr?.code ?? 'UNKNOWN';
+        } else {
+          throw firstBatchErr;
         }
       }
     }
@@ -586,15 +666,18 @@ async function handleDeepCheck(
       };
     }
 
-    // Even when LLM fails, keep Level 1 local issues available!
-    const [settings, customDictionary] = await Promise.all([
-      getSettings(),
-      getCustomDictionary(),
-    ]);
-    const localFallbackIssues = await runLocalSpellcheck(
-      text,
-      buildLocalCheckOptions(settings, customDictionary)
-    ).catch(() => []);
+    // Even when LLM fails, keep Level 1 local issues available without running spellcheck twice!
+    let localFallbackIssues = computedLocalIssues;
+    if (localFallbackIssues === null) {
+      const [settings, customDictionary] = await Promise.all([
+        getSettings(),
+        getCustomDictionary(),
+      ]);
+      localFallbackIssues = await runLocalSpellcheck(
+        text,
+        buildLocalCheckOptions(settings, customDictionary)
+      ).catch(() => []);
+    }
 
     const providerErr = err instanceof ProviderError ? err : null;
     return {
@@ -837,6 +920,7 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         sentenceLruCache.clear();
         synonymsLruCache.clear();
         toneLruCache.clear();
+        clearOpenAiCompatHintsCache();
         return { ok: true };
 
       case 'msc:open-options':
@@ -947,9 +1031,10 @@ chrome.runtime.onStartup.addListener(() => {
   registerContextMenu();
 });
 
-// Pre-warm Tier-1 fast offline Russian dictionary (~50 ms) on SW boot
-// so the user's first keystroke responds immediately without parsing heavy nspell.
+// Pre-warm Tier-1 fast offline Russian dictionary + OpenCorpora morph analyzer on SW boot
+// so the user's first keystroke responds immediately without cold-start latency.
 void getFastRussianDictionary().catch(() => {});
+void ensureRussianMorphLoaded().catch(() => {});
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MSC_SIDE_PANEL_MENU_ID && tab?.windowId !== undefined) {

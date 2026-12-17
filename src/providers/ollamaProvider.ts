@@ -6,6 +6,9 @@ function normalizeBaseUrl(url: string): string {
   return (url.trim() || 'http://localhost:11434').replace(/\/+$/, '');
 }
 
+const ollamaNoThinkFlagModels = new Set<string>();
+const OLLAMA_THINKING_MODEL_RE = /(?:qwen3|deepseek-r1|qwq|gpt-oss|glm-4|r1[:_-])/i;
+
 export async function callOllamaJson(
   config: OllamaConfig,
   req: LlmJsonRequest
@@ -22,43 +25,55 @@ export async function callOllamaJson(
   }
   const model = (config.model || 'qwen2.5:7b').trim();
   const endpoint = `${baseUrl}/api/chat`;
+  const cacheKey = `${baseUrl}|${model}`;
+  let useDisableThink =
+    OLLAMA_THINKING_MODEL_RE.test(model) && !ollamaNoThinkFlagModels.has(cacheKey);
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        format: 'json',
-        options: {
-          temperature: req.temperature ?? 0.15,
-          num_predict: req.maxTokens ?? 2048,
-        },
-        messages: [
-          { role: 'system', content: req.systemPrompt },
-          { role: 'user', content: req.userPrompt },
-        ],
-      }),
-      signal: req.signal,
-    });
-  } catch (err) {
-    if (isAbortError(err)) {
+  const doFetch = async (): Promise<Response> => {
+    try {
+      return await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          format: 'json',
+          ...(useDisableThink ? { think: false } : {}),
+          options: {
+            temperature: req.temperature ?? 0.15,
+            num_predict: req.maxTokens ?? 2048,
+          },
+          messages: [
+            { role: 'system', content: req.systemPrompt },
+            { role: 'user', content: req.userPrompt },
+          ],
+        }),
+        signal: req.signal,
+      });
+    } catch (err) {
+      if (isAbortError(err)) {
+        throw new ProviderError({
+          provider: 'ollama',
+          code: 'ABORTED',
+          message: 'Запрос к Ollama отменён.',
+          retryableForFallback: false,
+        });
+      }
       throw new ProviderError({
         provider: 'ollama',
-        code: 'ABORTED',
-        message: 'Запрос к Ollama отменён.',
-        retryableForFallback: false,
+        code: 'OLLAMA_OFFLINE',
+        message: `Локальная Ollama недоступна по адресу ${baseUrl}. Убедитесь, что Ollama запущена (команда «ollama serve»).`,
+        details: err instanceof Error ? err.message : String(err),
+        retryableForFallback: true,
       });
     }
-    throw new ProviderError({
-      provider: 'ollama',
-      code: 'OLLAMA_OFFLINE',
-      message: `Локальная Ollama недоступна по адресу ${baseUrl}. Убедитесь, что Ollama запущена (команда «ollama serve»).`,
-      details: err instanceof Error ? err.message : String(err),
-      retryableForFallback: true,
-    });
+  };
+
+  let response = await doFetch();
+  if (response.status === 400 && useDisableThink && !req.signal?.aborted) {
+    ollamaNoThinkFlagModels.add(cacheKey);
+    useDisableThink = false;
+    response = await doFetch();
   }
 
   if (!response.ok) {

@@ -142,8 +142,14 @@
   border-block-end: 1px solid #85856866;
   font-weight: 500;
 }
-.settings-nav > div { background: transparent; padding-inline: 5px; border-width: 0 0 1px; }
-.settings-nav > div:first-of-type { margin-top: 24px; }
+.settings-info > div { background: transparent; padding-inline: 5px; border-width: 0 0 1px; }
+.settings-info > div:first-of-type { margin-top: 0; }
+@media (min-width: 768px) {
+  .settings-nav { background: #f5f4eb; }
+  .dark .settings-nav { background: #14170e; }
+  .settings-info { position: sticky; top: 304px; }
+  @media (max-height: 580px) { .settings-info, .settings-nav.self-start { position: static; } }
+}
 main section.rounded-xl, main section { border-radius: 3px; }
 main section h2.text-base {
   font-size: 22px;
@@ -198,7 +204,7 @@ main section p.text-xs, .provider-cards .text-xs { font-size: 14px; line-height:
   header [role=status] { position: absolute; right: 12px; top: 100%; }
   .settings-nav { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px; }
   .settings-nav > button { font-size: 12px; padding: 6px; gap: 5px; }
-  .settings-nav > div { grid-column: 1 / -1; margin-top: 4px; }
+
   main, main section { min-width: 0; overflow-wrap: anywhere; }
   main section.p-5, main section.welcome { padding: 14px; }
 }

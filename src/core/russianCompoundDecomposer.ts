@@ -152,5 +152,17 @@ export function isValidProductiveRussianWord(
     }
   }
 
+  // 5. Productive Russian "пол-" + consonant-initial genitive noun ("полстолетия", "полстраны", "полкилометра")
+  // Excludes vowels and "л" because those require a hyphen ("пол-арбуза", "пол-литра").
+  if (
+    wordLower.startsWith('пол') &&
+    wordLower.length >= 9 &&
+    /^[бвгджзйкмнпрстфхцчшщ]/.test(wordLower.slice(3)) &&
+    /[аяиыу]$/.test(wordLower) &&
+    hasExact(wordLower.slice(3))
+  ) {
+    return true;
+  }
+
   return false;
 }

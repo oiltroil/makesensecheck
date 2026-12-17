@@ -31,24 +31,26 @@ export interface DictionaryLike {
  */
 export class FastRussianDictionary implements DictionaryLike {
   private readonly stems: Map<string, string>;
-  private readonly stemBits = new Uint32Array((FILTER_MASK + 1) / 32);
+  private readonly stemBits: Uint32Array;
   private readonly rulesByAdd: Map<string, FastSuffixRule[]>;
   private readonly maxSuffixLen: number;
   private readonly productiveCache = new Map<string, boolean>();
 
   private constructor(
     stems: Map<string, string>,
+    stemBits: Uint32Array,
     rulesByAdd: Map<string, FastSuffixRule[]>,
     maxSuffixLen: number
   ) {
     this.stems = stems;
-    for (const word of stems.keys()) this.indexStem(word);
+    this.stemBits = stemBits;
     this.rulesByAdd = rulesByAdd;
     this.maxSuffixLen = maxSuffixLen;
   }
 
   static parse(affText: string, dicText: string): FastRussianDictionary {
     const stems = new Map<string, string>();
+    const stemBits = new Uint32Array((FILTER_MASK + 1) / 32);
 
     // First line of Hunspell .dic is the entry count; skip it
     const firstNewline = dicText.indexOf('\n');
@@ -64,20 +66,21 @@ export class FastRussianDictionary implements DictionaryLike {
       }
       if (lineEnd > start) {
         const slash = dicText.indexOf('/', start);
-        if (slash !== -1 && slash < lineEnd) {
-          const stem = dicText.slice(start, slash);
-          const flags = dicText.slice(slash + 1, lineEnd);
-          const existing = stems.get(stem);
-          if (existing === undefined) {
-            stems.set(stem, flags);
-          } else if (flags && !existing.includes(flags)) {
-            stems.set(stem, existing + flags);
+        const hasSlash = slash !== -1 && slash < lineEnd;
+        const stemEnd = hasSlash ? slash : lineEnd;
+        const stem = dicText.slice(start, stemEnd);
+        const flags = hasSlash ? dicText.slice(slash + 1, lineEnd) : '';
+        const existing = stems.get(stem);
+        if (existing === undefined) {
+          stems.set(stem, flags);
+          let hash = 0;
+          for (let i = start; i < stemEnd; i++) {
+            hash = (Math.imul(hash, 131) + dicText.charCodeAt(i)) | 0;
           }
-        } else {
-          const stem = dicText.slice(start, lineEnd);
-          if (!stems.has(stem)) {
-            stems.set(stem, '');
-          }
+          const h = hash & FILTER_MASK;
+          stemBits[h >>> 5] |= 1 << (h & 31);
+        } else if (flags && !existing.includes(flags)) {
+          stems.set(stem, existing + flags);
         }
       }
       start = end + 1;
@@ -122,7 +125,7 @@ export class FastRussianDictionary implements DictionaryLike {
       bucket.push({ flag, strip, condRe, multiplier, tailHash: stemHash(strip) });
     }
 
-    return new FastRussianDictionary(stems, rulesByAdd, maxSuffixLen);
+    return new FastRussianDictionary(stems, stemBits, rulesByAdd, maxSuffixLen);
   }
 
   private indexStem(word: string): void {

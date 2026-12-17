@@ -97,19 +97,19 @@
         state: 'open',
         applied: null,
       },
-      { type: 'text', text: ' с заказом семян. Сегодня успеем ' },
+      { type: 'text', text: ' с заказом. Сегодня смогу ' },
       {
         type: 'issue',
         id: 'demo-logic-1',
         category: 'logic',
         source: 'Офлайн',
-        original: 'осуществить проверку статуса',
-        replacements: ['проверить статус'],
+        original: 'осуществить проверку адреса',
+        replacements: ['проверить адрес'],
         explanation: 'Канцеляризм: вместо двух слов лучше использовать один глагол.',
         state: 'open',
         applied: null,
       },
-      { type: 'text', text: ' доставки и написать вам до вечера.' },
+      { type: 'text', text: ' и ответить вам.' },
     ],
     chat: [
       {

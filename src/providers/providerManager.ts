@@ -5,6 +5,7 @@ import type {
   ProviderTestResult,
 } from '../types';
 import { PROVIDER_META } from '../core/constants';
+import { isLocalOnlyProvider } from '../core/urlSafety';
 import { callGeminiJson } from './geminiProvider';
 import { callOllamaJson } from './ollamaProvider';
 import { callOpenAiCompatJson } from './openaiCompatProvider';
@@ -22,17 +23,19 @@ export async function callSingleProvider(
   req: LlmJsonRequest
 ): Promise<string> {
   switch (provider) {
-    case 'pollinations':
+    case 'pollinations': {
+      const apiKey = settings.providers.pollinations.apiKey.trim();
       return callOpenAiCompatJson(
         {
           provider: 'pollinations',
-          baseUrl: 'https://text.pollinations.ai/openai',
-          apiKey: settings.providers.pollinations.apiKey,
-          model: settings.providers.pollinations.model || 'openai-fast',
+          baseUrl: apiKey ? 'https://gen.pollinations.ai/v1' : 'https://text.pollinations.ai/openai',
+          apiKey,
+          model: settings.providers.pollinations.model || (apiKey ? 'openai' : 'openai-fast'),
           requireApiKey: false,
         },
         req
       );
+    }
     case 'zai':
       return callOpenAiCompatJson(
         {
@@ -95,8 +98,10 @@ export async function callSingleProvider(
   }
 }
 
-function getDefaultTimeoutMs(provider: ProviderId): number {
-  return provider === 'ollama' || provider === 'custom' ? 45_000 : 25_000;
+function getDefaultTimeoutMs(provider: ProviderId, settings: MscSettings): number {
+  if (provider === 'ollama') return 35_000;
+  if (provider === 'custom') return isLocalOnlyProvider('custom', settings) ? 30_000 : 20_000;
+  return 20_000;
 }
 
 /**
@@ -108,7 +113,7 @@ async function callSingleProviderWithTimeout(
   settings: MscSettings,
   req: LlmJsonRequest
 ): Promise<string> {
-  const timeoutMs = req.timeoutMs ?? getDefaultTimeoutMs(provider);
+  const timeoutMs = req.timeoutMs ?? getDefaultTimeoutMs(provider, settings);
   const ctrl = new AbortController();
   let timedOut = false;
 

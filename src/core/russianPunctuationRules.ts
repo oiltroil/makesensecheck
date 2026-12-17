@@ -1,5 +1,6 @@
 import type { TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
+import { COMMON_RU_NAMES_SET } from './russianGrammarRules';
 import { dictionaryReadings, nextWordReadings } from './russianMorphAnalyzer';
 
 function ctx(text: string, start: number, end: number): string {
@@ -47,9 +48,35 @@ const PAIRED_CONJ_RULES: Array<{
 const JUNCTION_EXTRA_COMMA_RE =
   /(?<![А-Яа-яЁё])(что|и|но|а),\s+(если|когда|хотя)(?=[^.!?\n]{3,65},\s*(?:то|так|но)(?![А-Яа-яЁё]))/gi;
 
-// Missing comma before "то" in "Если [clause] то [verb/pronoun]"
+// Missing comma before "то" in "Если [clause] то [verb/pronoun]" (supports nested commas inside condition)
 const ESLI_TO_COMMA_RE =
-  /(?:^|(?<=[.!?\n]\s*))(Если|Когда)(\s+(?:[А-Яа-яЁё0-9-]+\s+){1,7}?)то(?=\s+[а-яё]{2,})/g;
+  /(?:^|(?<=[.!?\n]\s*))(Если|Когда)(\s+(?:[А-Яа-яЁё0-9-]+,?\s+){1,13}?)то(?=\s+[а-яё]{2,})/g;
+
+// Causal conjunction "так как" without comma before it
+const TAK_KAK_COMMA_RE =
+  /(?<![А-Яа-яЁё,])([А-Яа-яЁё0-9-]{2,})\s+(так\s+как)(?=\s+[А-Яа-яЁё0-9])/gi;
+const TAK_KAK_PREV_STOP = new Set(['и', 'а', 'но', 'или', 'не', 'ни', 'ведь', 'что', 'если', 'когда', 'потому', 'просто', 'почти', 'точно']);
+
+// Missing opening comma before parenthetical expression that ALREADY has its closing comma
+const UNCLOSED_PARENTHETICAL_RE =
+  /(?<![А-Яа-яЁё,])([А-Яа-яЁё]{2,})\s+(как\s+всегда|как\s+обычно|как\s+правило|как\s+по\s+мне|как\s+говорится|пожалуйста|по-моему|к\s+сожалению|к\s+счастью|наверное|кажется|пожалуй|кстати|видимо|по-видимому|во-первых|во-вторых|в-третьих|короче\s+говоря|честно\s+говоря|собственно\s+говоря|между\s+прочим|одним\s+словом|кроме\s+того|более\s+того|скорее\s+всего|по\s+сути|без\s+сомнения|конечно|разумеется),/gi;
+
+// Prepositional exclusionary phrase at sentence start: "Кроме нас кто-нибудь ещё..." -> "Кроме нас, ..."
+const KROME_START_RE =
+  /(?:^|(?<=[.!?\n]\s*))(Кроме\s+(?:нас|вас|них|меня|тебя|него|неё|нее|того|этого|всего))\s+([а-яё]{2,})/g;
+
+// Colloquial causal conjunction "а то": "... от работы а то ..." -> "... от работы, а то ..."
+const A_TO_COMMA_RE =
+  /(?<![А-Яа-яЁё,])([а-яё]{3,})\s+(а\s+то)(?=\s+[а-яё]{2,})/gi;
+const PARENTHETICAL_PREV_STOP = new Set(['и', 'а', 'но', 'или', 'либо', 'не', 'ни', 'что', 'чтобы', 'если', 'когда', 'где', 'куда', 'как', 'ведь', 'хотя', 'даже', 'лишь', 'только']);
+
+// Direct speech colon before guillemets: «Она тихо спросила «Ты дома?»» -> «Она тихо спросила: «Ты дома?»»
+const DIRECT_SPEECH_COLON_RE =
+  /(?<![А-Яа-яЁё])(сказал[аои]?|спросил[аои]?|ответил[аои]?|крикнул[аои]?|прошептал[аои]?|подумал[аои]?|добавил[аои]?|воскликнул[аои]?|заявил[аои]?|произн[ёе]с(?:л[аои])?|пробормотал[аои]?|заметил[аои]?)\s+(«[А-ЯЁ])/g;
+
+// Superfluous comma after "Давай, обсудим" / "Давайте, проверим"
+const DAVAI_EXTRA_COMMA_RE =
+  /(?:^|(?<=[.!?\n]\s*))(Давай|Давайте),\s+([а-яё]{3,})(?![А-Яа-яЁё-])/g;
 
 // Missing comma before "чем" after comparative adjectives/adverbs
 const COMP_CHEM_RE =
@@ -63,16 +90,25 @@ const SLOVNO_COMMA_RE =
 const TAKOI_ZHE_KAK_RE =
   /(?<![А-Яа-яЁё])(так(?:ой|ая|ое|ие)?\s+же(?:\s+[а-яё]{2,})?)\s+(как)(?=\s+[а-яё]{2,})/gi;
 
-// Unambiguous vocatives (обращения) at start of sentence followed by 1st/2nd person / imperative / greeting
+// Unambiguous vocatives (обращения) at start of sentence followed by 1st/2nd person / imperative / question / greeting
 const VOCATIVE_GROUP_RE =
-  /(?:^|(?<=[.!?\n]\s*))(Коллеги|Друзья|Ребята|Господа|Товарищи)\s+(прошу|подскажите|давайте|смотрите|проверьте|напомните|привет|здравствуйте|добрый|доброе|спасибо|пожалуйста|помогите|обратите|поддержите|не\s+забудьте|расскажите|уточните|посмотрите|отправьте)(?![А-Яа-яЁё])/g;
+  /(?:^|(?<=[.!?\n]\s*))(Коллеги|Друзья|Ребята|Господа|Товарищи)\s+(прошу|подскажите|давайте|смотрите|проверьте|напомните|привет|здравствуйте|добрый|доброе|спасибо|пожалуйста|помогите|обратите|поддержите|не\s+забудьте|расскажите|уточните|посмотрите|отправьте|кому|кто|кого|где|куда|когда|как|почему|зачем|сколько|а|вы|мы)(?![А-Яа-яЁё])/g;
+
+const VOCATIVE_NAME_START_RE =
+  /(?:^|(?<=[.!?\n]\s*))([А-ЯЁ][а-яё]{2,18})\s+(ты|вы|а|где|куда|когда|как|почему|зачем|сколько|пожалуйста|спасибо|привет|здравствуй|здравствуйте|не|подпишите|проверьте|пришлите|отправьте|посмотрите|подскажите|напомните|помогите|посмотри|скажи|помоги|проверь|пришли|отправь)(?![А-Яа-яЁё])/g;
+
+const VOCATIVE_NAME_END_RE =
+  /(?<![А-Яа-яЁё])(Спасибо(?:\s+за\s+[а-яё]+)?|Привет|Здравствуй|Здравствуйте|Доброе\s+утро|Добрый\s+день|Добрый\s+вечер|Извини|Извините|Прости|Простите|Пока|До\s+свидания)\s+([А-ЯЁ][а-яё]{2,18})(?=[!?.\n]|$)/g;
 
 const VOCATIVE_RESPECT_RE =
   /(?:^|(?<=[.!?\n]\s*))(Уважаемый|Уважаемая|Уважаемые|Дорогой|Дорогая|Дорогие)\s+([А-ЯЁ][а-яё]{2,20})\s+(прошу|подскажите|спасибо|добрый|доброе|здравствуйте|мы|я|ваш[аеи]?|благодарим|направляем|информируем|поздравляем|сообщаем|приглашаем)(?![А-Яа-яЁё])/g;
 
-// Sentence-start interjections ("Ой забыл", "Увы не вышло", "Пожалуйста проверьте")
+// Sentence-start interjections & polite discourse markers ("Ой забыл", "О ужас где", "Скажите вы помните")
 const INTERJECTION_START_RE =
-  /(?:^|(?<=[.!?\n]\s*))(Ой|Ах|Увы|Эх|Пожалуйста)\s+([а-яё]{2,})/g;
+  /(?:^|(?<=[.!?\n]\s*))(Ой|Ах|Увы|Эх|Пожалуйста|Океюшки|О\s+ужас|О\s+боже|Господи)\s+([а-яё]{1,})/g;
+
+const SKAZHITE_START_RE =
+  /(?:^|(?<=[.!?\n]\s*))(Скажите|Подскажите)\s+(вы|ты|пожалуйста|а|кто|где|куда|когда|как|почему|зачем|сколько)(?![А-Яа-яЁё])/g;
 
 // Careful sentence-start perfective adverbial participle phrase ("Проверив заказ мы отправили...")
 const GERUND_START_RE =
@@ -184,6 +220,7 @@ export function runRussianPunctuationCheck(
   // 3. Missing comma before "то" in "Если ... то ..." (guarded against demonstrative "то")
   ESLI_TO_COMMA_RE.lastIndex = 0;
   while ((m = ESLI_TO_COMMA_RE.exec(text)) !== null) {
+    if (m[2].trimEnd().endsWith(',')) continue;
     const afterTo = text.slice(m.index + m[0].length);
     if (DEMO_TO_NEXT_RE.test(afterTo) || nextWordReadings(afterTo).some(p => p.tag.GNdr === 'neut' && p.tag.CAse === 'accs')) continue;
     const prevWord = m[2].trim().split(/\s+/).pop()?.toLowerCase() ?? '';
@@ -196,6 +233,102 @@ export function runRussianPunctuationCheck(
       m[0],
       [fixed],
       'Перед второй частью условного союза «если ..., то» ставится запятая.'
+    );
+  }
+
+  // 3b. Causal conjunction "так как" (never misclassify manner "Сделайте так, как я показал")
+  TAK_KAK_COMMA_RE.lastIndex = 0;
+  while ((m = TAK_KAK_COMMA_RE.exec(text)) !== null) {
+    const prevLower = m[1].toLowerCase();
+    if (TAK_KAK_PREV_STOP.has(prevLower)) continue;
+    if (dictionaryReadings(prevLower).some((p) => p.tag.MOod === 'impr')) continue;
+    const afterTakKak = text.slice(m.index + m[0].length, m.index + m[0].length + 40).toLowerCase();
+    if (/^\s+(?:я|ты|вы|мы|он|она|они)\s+(?:показал|просил|сказал|написал|объяснил|хотел|счита|дума|дела)/i.test(afterTakKak)) continue;
+    if (/^\s+(?:нужно|надо|следует|положено|принято|удобно|удобнее|лучше)(?![а-яё])/i.test(afterTakKak)) continue;
+    pushIssue(
+      `msc-local-p2-takkak2-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      'Перед причинным союзом «так как» ставится запятая.'
+    );
+  }
+
+  // 3c. Missing opening comma before parenthetical that already has a closing comma
+  UNCLOSED_PARENTHETICAL_RE.lastIndex = 0;
+  while ((m = UNCLOSED_PARENTHETICAL_RE.exec(text)) !== null) {
+    if (PARENTHETICAL_PREV_STOP.has(m[1].toLowerCase())) continue;
+    pushIssue(
+      `msc-local-p2-paren-open-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]},`],
+      `Вводное выражение «${m[2]}» выделяется запятыми с обеих сторон.`
+    );
+  }
+
+  // 3c2. Sentence-start exclusionary phrase "Кроме нас, ..."
+  KROME_START_RE.lastIndex = 0;
+  while ((m = KROME_START_RE.exec(text)) !== null) {
+    pushIssue(
+      `msc-local-p2-krome-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      `Оборот «${m[1]}» в начале предложения выделяется запятой.`
+    );
+  }
+
+  // 3c3. Causal "а то" ("... от работы, а то ...")
+  A_TO_COMMA_RE.lastIndex = 0;
+  while ((m = A_TO_COMMA_RE.exec(text)) !== null) {
+    const prevLower = m[1].toLowerCase();
+    if (PARENTHETICAL_PREV_STOP.has(prevLower)) continue;
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    if (DEMO_TO_NEXT_RE.test(after)) continue;
+    pushIssue(
+      `msc-local-p2-ato-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      'Перед союзом «а то» ставится запятая.'
+    );
+  }
+
+  // 3d. Direct speech colon before «...»
+  DIRECT_SPEECH_COLON_RE.lastIndex = 0;
+  while ((m = DIRECT_SPEECH_COLON_RE.exec(text)) !== null) {
+    pushIssue(
+      `msc-local-p2-speech-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}: ${m[2]}`],
+      'Перед прямой речью после слов автора ставится двоеточие.'
+    );
+  }
+
+  // 3e. Superfluous comma after "Давай, <1pl verb/inf>"
+  DAVAI_EXTRA_COMMA_RE.lastIndex = 0;
+  while ((m = DAVAI_EXTRA_COMMA_RE.exec(text)) !== null) {
+    const nextReads = dictionaryReadings(m[2].toLowerCase());
+    const isHortativeVerb = nextReads.some(
+      (p) =>
+        p.tag.POS === 'INFN' ||
+        (p.tag.POS === 'VERB' && p.tag.PErs === '1per' && p.tag.NMbr === 'plur')
+    );
+    if (!isHortativeVerb) continue;
+    pushIssue(
+      `msc-local-p2-davai-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]} ${m[2]}`],
+      `После побудительной частицы «${m[1]}» перед глаголом запятая не ставится.`
     );
   }
 
@@ -273,6 +406,49 @@ export function runRussianPunctuationCheck(
     );
   }
 
+  // Ambiguous names that are also everyday common nouns ("вера", "надежда", "любовь", "роман", "лев", "майя", "том")
+  const AMBIGUOUS_COMMON_NAMES = new Set(['вера', 'надежда', 'любовь', 'роман', 'лев', 'том']);
+  const isVocativeFirstName = (raw: string): boolean => {
+    const lower = raw.toLowerCase();
+    if (COMMON_RU_NAMES_SET.has(lower) && !AMBIGUOUS_COMMON_NAMES.has(lower)) return true;
+    const nameReads = dictionaryReadings(lower);
+    return (
+      nameReads.some((p) => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.stat.includes('Name')) &&
+      !nameReads.some(
+        (p) =>
+          !p.tag.stat.some((t) => t === 'Name' || t === 'Geox' || t === 'Surn') &&
+          (p.tag.POS !== 'NOUN' || p.tag.CAse === 'nomn') &&
+          p.score >= 0.15
+      )
+    );
+  };
+
+  VOCATIVE_NAME_START_RE.lastIndex = 0;
+  while ((m = VOCATIVE_NAME_START_RE.exec(text)) !== null) {
+    if (!isVocativeFirstName(m[1])) continue;
+    pushIssue(
+      `msc-local-p2-vocname1-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      `Обращение «${m[1]}» в начале предложения выделяется запятой.`
+    );
+  }
+
+  VOCATIVE_NAME_END_RE.lastIndex = 0;
+  while ((m = VOCATIVE_NAME_END_RE.exec(text)) !== null) {
+    if (!isVocativeFirstName(m[2])) continue;
+    pushIssue(
+      `msc-local-p2-vocname2-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      `Обращение «${m[2]}» выделяется запятой.`
+    );
+  }
+
   VOCATIVE_RESPECT_RE.lastIndex = 0;
   while ((m = VOCATIVE_RESPECT_RE.exec(text)) !== null) {
     pushIssue(
@@ -285,10 +461,14 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // 8. Sentence-start interjections (skip fixed "Ой ли", "Увы и ах")
+  // 8. Sentence-start interjections & polite openers (skip fixed "Ой ли", "Увы и ах")
   INTERJECTION_START_RE.lastIndex = 0;
   while ((m = INTERJECTION_START_RE.exec(text)) !== null) {
-    if (m[1].toLowerCase() === 'ой' && m[2].toLowerCase() === 'ли') continue;
+    const interj = m[1].toLowerCase();
+    const nextW = m[2].toLowerCase();
+    if (interj === 'ой' && nextW === 'ли') continue;
+    if ((interj === 'увы' || interj === 'ах') && nextW === 'и') continue;
+    if (nextW.length === 1 && nextW !== 'а') continue;
     pushIssue(
       `msc-local-p2-interj-${m.index}`,
       m.index,
@@ -296,6 +476,18 @@ export function runRussianPunctuationCheck(
       m[0],
       [`${m[1]}, ${m[2]}`],
       `Междометие или вежливое слово «${m[1]}» в начале предложения отделяется запятой.`
+    );
+  }
+
+  SKAZHITE_START_RE.lastIndex = 0;
+  while ((m = SKAZHITE_START_RE.exec(text)) !== null) {
+    pushIssue(
+      `msc-local-p2-skazhite-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      `Вводное слово «${m[1]}» в начале вопроса отделяется запятой.`
     );
   }
 

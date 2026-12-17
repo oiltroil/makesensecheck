@@ -200,7 +200,8 @@ const LITERAL_POMOEMU_PREV = new Set([
 ]);
 
 // Common Russian first names after "зовут/завут/имя" written in lowercase ("зовут соня" -> "Соня")
-const COMMON_RU_NAMES_SET = new Set([
+// Also shared with vocative punctuation rules.
+export const COMMON_RU_NAMES_SET = new Set([
   'соня', 'софья', 'софия', 'аня', 'анна', 'маша', 'мария', 'саша', 'александр', 'александра',
   'дима', 'дмитрий', 'катя', 'екатерина', 'оля', 'ольга', 'лена', 'елена', 'наташа', 'наталья',
   'наталия', 'иван', 'ваня', 'сергей', 'серёжа', 'сережа', 'максим', 'макс', 'артём', 'артем',
@@ -214,7 +215,11 @@ const COMMON_RU_NAMES_SET = new Set([
   'юра', 'борис', 'глеб', 'степан', 'стёпа', 'фёдор', 'федор', 'константин', 'костя', 'стас',
   'станислав', 'ярослав', 'руслан', 'тимур', 'артур', 'георгий', 'гоша', 'марк', 'лев',
   'маргарита', 'рита', 'галина', 'галя', 'людмила', 'люда', 'вера', 'надежда', 'надя', 'любовь',
-  'люба', 'карина', 'диана', 'яна', 'алла', 'инна', 'элина', 'арина', 'кира', 'майя', 'таисия',
+  'люба', 'карина', 'яна', 'алла', 'инна', 'элина', 'арина', 'кира', 'майя', 'таисия',
+  'василий', 'вася', 'пётр', 'петр', 'петя', 'вадим', 'вячеслав', 'григорий', 'гриша', 'виталий',
+  'геннадий', 'гена', 'анатолий', 'толя', 'богдан', 'давид', 'эдуард', 'филипп', 'семён', 'семен',
+  'захар', 'арсений', 'сеня', 'нина', 'лариса', 'тамара', 'лидия', 'лида', 'зоя', 'жанна',
+  'мэри', 'джон', 'майкл', 'алекс', 'том', 'анна-мария',
 ]);
 
 const NAME_AFTER_ZOVUT_RE =
@@ -716,6 +721,52 @@ export function runRussianGrammarCheck(
         nameRaw,
         [fixed],
         `Имена собственные пишутся с заглавной буквы: «${fixed}».`
+      );
+    }
+
+    // 6. High-frequency homograph typos that exist in Hunspell only as rare/niche noun forms:
+    // "патом" (chess stalemate instrumental) -> "потом"; "магу" (mage dative) -> "могу" in verbal context
+    const PATOM_RE = /(?<![А-Яа-яЁёA-Za-z0-9-])(патом)(?![А-Яа-яЁёA-Za-z0-9-])/gi;
+    while ((m = PATOM_RE.exec(text)) !== null) {
+      const sentenceWindow = text
+        .slice(Math.max(0, m.index - 80), Math.min(text.length, m.index + 85))
+        .toLowerCase();
+      if (/(?:шахмат|парти[яиюей]|ничь[яеюи]|ферз|корол|доск|закончил|свел[аои]?|свести|обернул|мат(?![а-яё]))/.test(sentenceWindow)) {
+        continue;
+      }
+      const orig = m[1];
+      const fixed = matchInitialCase(orig, 'потом');
+      pushIssue(
+        `msc-local-gram-homograph-patom-${m.index}`,
+        'spelling',
+        m.index,
+        m.index + orig.length,
+        orig,
+        [fixed],
+        `Возможная опечатка: наречие «${fixed}» пишется через «о».`
+      );
+    }
+
+    const MAGU_RE = /(?<![А-Яа-яЁёA-Za-z0-9-])(магу)(?![А-Яа-яЁёA-Za-z0-9-])/gi;
+    while ((m = MAGU_RE.exec(text)) !== null) {
+      const left = text.slice(Math.max(0, m.index - 40), m.index).toLowerCase();
+      const right = text.slice(m.index + m[0].length, m.index + m[0].length + 40).toLowerCase();
+      const prevAdjOrPrep = /(?:великому|тёмному|темному|белому|чёрному|черному|верховному|старому|молодому|доброму|злому|могучему|к|по)\s+$/.test(left);
+      if (prevAdjOrPrep) continue;
+      const verbalLeft = /(?:^|[.!?,;\n]\s*|(?:я|не|ничем|сам|сама|как|разве|чем|уже|ещ[ёе]|пока|тоже)\s+)$/.test(left);
+      const verbalRight = /^\s+(?:ли(?![а-яё])|[а-яё]{3,}(?:ть|ться|ти|чь)(?![а-яё]))/.test(right) ||
+        nextWordReadings(right).some((p) => p.tag.POS === 'INFN');
+      if (!verbalLeft && !verbalRight) continue;
+      const orig = m[1];
+      const fixed = matchInitialCase(orig, 'могу');
+      pushIssue(
+        `msc-local-gram-homograph-magu-${m.index}`,
+        'spelling',
+        m.index,
+        m.index + orig.length,
+        orig,
+        [fixed],
+        `Возможная опечатка: глагол «${fixed}» пишется через «о».`
       );
     }
   }

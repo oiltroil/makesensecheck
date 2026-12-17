@@ -150,8 +150,13 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
     if (provider === 'custom' && settings.providers.custom.baseUrl.trim()) {
       await requestCustomOriginPermission(settings.providers.custom.baseUrl.trim());
     }
+    const rawConfig = settings.providers[provider] as unknown as Record<string, string>;
     try {
-      const result = await sendMsg<ProviderTestResult>({ type: 'msc:test-provider', provider });
+      const result = await sendMsg<ProviderTestResult>({
+        type: 'msc:test-provider',
+        provider,
+        overrideConfig: { ...rawConfig },
+      });
       setTestResults((prev) => ({ ...prev, [provider]: result }));
     } catch (err) {
       setTestResults((prev) => ({
@@ -481,6 +486,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
                         onClick={() => {
                           setModelsList((prev) => ({ ...prev, custom: [] }));
                           setModelsErr((prev) => ({ ...prev, custom: null }));
+                          void requestCustomOriginPermission(preset.url);
                           void onPersist({
                             ...settings,
                             providers: {

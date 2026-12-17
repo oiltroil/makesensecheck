@@ -27,6 +27,9 @@ const COMMON_RU_PHONETIC_TYPOS: Record<string, string[]> = {
   спасиба: ['спасибо'],
   спосибо: ['спасибо'],
   пажалуйста: ['пожалуйста'],
+  пажалуста: ['пожалуйста'],
+  пажалуйсто: ['пожалуйста'],
+  пажалуйта: ['пожалуйста'],
   пожалуста: ['пожалуйста'],
   пожалуйта: ['пожалуйста'],
   пожалуйсто: ['пожалуйста'],
@@ -153,7 +156,52 @@ const COMMON_RU_PHONETIC_TYPOS: Record<string, string[]> = {
   немагу: ['не могу'],
   нехочу: ['не хочу'],
   небуду: ['не буду'],
+  помоему: ['по-моему'],
+  потвоему: ['по-твоему'],
+  понашему: ['по-нашему'],
+  повашему: ['по-вашему'],
+  посвоему: ['по-своему'],
+  кагбудто: ['как будто'],
+  врятли: ['вряд ли'],
+  врядли: ['вряд ли'],
+  кстате: ['кстати'],
+  патамушта: ['потому что'],
+  што: ['что'],
+  штобы: ['чтобы'],
+  штоб: ['чтоб'],
+  прийдёт: ['придёт'],
+  прийдет: ['придёт'],
+  прийдти: ['прийти'],
+  прийду: ['приду'],
+  прийдешь: ['придёшь'],
+  прийдёшь: ['придёшь'],
+  прийдем: ['придём'],
+  прийдём: ['придём'],
+  прийдут: ['придут'],
+  выйграть: ['выиграть'],
+  выйграл: ['выиграл'],
+  выйграла: ['выиграла'],
+  выйграли: ['выиграли'],
+  выйграю: ['выиграю'],
+  выйграем: ['выиграем'],
+  выйграешь: ['выиграешь'],
+  выйграет: ['выиграет'],
+  выйграют: ['выиграют'],
+  выйгрыш: ['выигрыш'],
+  выйгрыша: ['выигрыша'],
+  емае: ['ё-моё'],
+  ёмае: ['ё-моё'],
+  ёмаё: ['ё-моё'],
+  хочут: ['хотят'],
+  бегит: ['бежит'],
+  бегишь: ['бежишь'],
+  покласть: ['положить'],
+  полотенцев: ['полотенец'],
 };
+
+export function isCommonRussianTypo(lower: string): boolean {
+  return Object.prototype.hasOwnProperty.call(COMMON_RU_PHONETIC_TYPOS, lower);
+}
 
 const PHONETIC_SWAPS: Record<string, string[]> = {
   а: ['о', 'я'],
@@ -259,11 +307,18 @@ export function russianPhoneticDistance(a: string, b: string): number {
       }
 
       // Doubled-letter insertion/deletion discount ("суботу" -> "субботу", "бизнесс" -> "бизнес")
+      // plus silent Russian consonant omission discount ("позно" -> "поздно", "слакого" -> "сладкого", "чесно" -> "честно")
       const delCost = i > 1 && s[i - 1] === s[i - 2] ? 0.20 : 1.15;
+      const isSilentConsonantInsert =
+        (cb === 'д' && j > 1 && j < n && ((t[j - 2] === 'з' && t[j] === 'н') || (t[j - 2] === 'а' && t[j] === 'к') || (t[j - 2] === 'р' && t[j] === 'ц'))) ||
+        (cb === 'т' && j > 1 && j < n && t[j - 2] === 'с' && t[j] === 'н') ||
+        (cb === 'л' && j > 1 && j < n && t[j - 2] === 'о' && t[j] === 'н') ||
+        (cb === 'в' && j > 1 && j < n && t[j - 2] === 'у' && t[j] === 'с');
       // An omitted letter inside a word is likelier than a changed ending.
       const insCost = j > 1 && cb === t[j - 2] ? 0.12 :
+        isSilentConsonantInsert ? 0.18 :
         m >= 5 && j > 1 && (cb === 'ь' || cb === 'ъ') ? 0.39 :
-        j > 1 && j < n && m >= 5 ? 0.72 : 1.15;
+        j > 1 && j < n && m >= 5 ? 0.58 : 1.15;
 
       let best = Math.min(
         prev[j] + delCost,
@@ -302,7 +357,8 @@ export function russianPhoneticDistance(a: string, b: string): number {
 export function suggestRussianWord(
   lower: string,
   isValidWord: (candidate: string) => boolean,
-  rawHunspellSuggestions: string[]
+  rawHunspellSuggestions: string[],
+  limit = 3
 ): string[] {
   // Avoid quadratic work on pasted IDs or runaway key repeats.
   if (lower.length > 40) return [];
@@ -312,6 +368,18 @@ export function suggestRussianWord(
       (s) => !direct.some((d) => d.toLowerCase() === s.toLowerCase())
     );
     return [...direct, ...rest].slice(0, 3);
+  }
+
+  // 0. Stretched / repeated-letter typos ("привеееет" -> "привет", "фииигня" -> "фигня", "ошибкааа" -> "ошибка")
+  if (/(.)\1{2,}/.test(lower)) {
+    const collapsed1 = lower.replace(/(.)\1{2,}/g, '$1');
+    const collapsed2 = lower.replace(/(.)\1{2,}/g, '$1$1');
+    if (collapsed1 !== lower && isValidWord(collapsed1)) {
+      return [collapsed1, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== collapsed1)].slice(0, 3);
+    }
+    if (collapsed2 !== lower && isValidWord(collapsed2)) {
+      return [collapsed2, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== collapsed2)].slice(0, 3);
+    }
   }
 
   // Deterministic -тся <-> -ться rescue for non-dictionary words (e.g. "разобратся" -> "разобраться"
@@ -412,6 +480,33 @@ export function suggestRussianWord(
   if (lower.includes('щю')) tryAdd(lower.replace(/щю/g, 'щу'));
   if (lower.includes('сн')) tryAdd(lower.replace('сн', 'стн'));
   if (lower.includes('зн')) tryAdd(lower.replace('зн', 'здн'));
+  // Genitive plural hypercorrection: "полотенцев" -> "полотенец", "яблоков" -> "яблок"
+  if (lower.length >= 6 && lower.endsWith('цев')) {
+    tryAdd(`${lower.slice(0, -3)}ец`);
+  }
+  if (lower.length >= 6 && lower.endsWith('ов')) {
+    tryAdd(lower.slice(0, -2));
+  }
+
+  // 4b. Missing hyphen in standard Russian hyphenated forms ("порусски" -> "по-русски", "ктото" -> "кто-то")
+  if (!lower.includes('-') && lower.length >= 5) {
+    for (const prefix of ['по', 'из', 'кое']) {
+      if (lower.startsWith(prefix) && lower.length > prefix.length + 2) {
+        const hyp = `${prefix}-${lower.slice(prefix.length)}`;
+        if (isValidWord(hyp)) {
+          return [hyp, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== hyp)].slice(0, 3);
+        }
+      }
+    }
+    for (const suffix of ['то', 'либо', 'нибудь', 'таки']) {
+      if (lower.endsWith(suffix) && lower.length > suffix.length + 2) {
+        const hyp = `${lower.slice(0, -suffix.length)}-${suffix}`;
+        if (isValidWord(hyp)) {
+          return [hyp, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== hyp)].slice(0, 3);
+        }
+      }
+    }
+  }
 
   // 5. Fast 1-edit Damerau-Levenshtein candidates (transpositions, deletions, substitutions, insertions)
   // so 95%+ of typos resolve in ~1 ms via FastRussianDictionary without ever loading heavy nspell!
@@ -465,6 +560,7 @@ export function suggestRussianWord(
           seedVariants.push(lower.slice(0, i) + lower[i + 1] + lower[i] + lower.slice(i + 2));
         }
       }
+      const COMMON_OMITTED = 'йьътдвлоеаиснр';
       for (const seed of seedVariants) {
         for (let i = 0; i < seed.length; i++) {
           const swaps = PHONETIC_SWAPS[seed[i]];
@@ -477,6 +573,14 @@ export function suggestRussianWord(
           tryAdd(seed.slice(0, i) + seed.slice(i + 1));
           if (i < seed.length - 1 && seed[i] !== seed[i + 1]) {
             tryAdd(seed.slice(0, i) + seed[i + 1] + seed[i] + seed.slice(i + 2));
+          }
+          // Single omitted letter insertion on phonetic-swap seed ("пажалуста" -> "пожалуйста")
+          if (i > 0 && candidates.size < 2) {
+            const before = seed.slice(0, i);
+            const after = seed.slice(i);
+            for (let k = 0; k < COMMON_OMITTED.length; k++) {
+              tryAdd(before + COMMON_OMITTED[k] + after);
+            }
           }
         }
         if (candidates.size >= 3) break;
@@ -511,5 +615,5 @@ export function suggestRussianWord(
     })
     .sort((a, b) => a.score - b.score || a.cand.length - b.cand.length);
 
-  return ranked.slice(0, 3).map((r) => r.cand);
+  return ranked.slice(0, limit).map((r) => r.cand);
 }

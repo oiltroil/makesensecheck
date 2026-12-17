@@ -453,9 +453,20 @@ html.dark .icon-moon { display: none; }
 .proof .demo-scenarios { background: transparent; border: 0; gap: 10px; padding: 0; }
 .proof .scenario-tab { border-color: var(--border-strong); }
 .proof .scenario-tab.is-active { color: var(--accent-ink); background: var(--accent); }
-.proof .demo-issue { border-radius: 0; }
+.proof .demo-issue {
+  border-radius: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color .15s, box-shadow .15s;
+}
+.proof .demo-issue:is(:hover, :focus-visible, .is-active) {
+  background: #ffffff20;
+  box-shadow: inset 0 -2px var(--accent);
+}
+.proof .demo-editor { text-wrap: pretty; }
+.proof .demo-editor:has(.demo-issue) .demo-fixed { color: var(--text-muted); background: transparent; }
 .mascot-bar h2 { margin: 0; font-weight: 500; text-transform: uppercase; font-size: clamp(32px, 3.5vw, 54px); letter-spacing: -.055em; }
-.proof .workbench-caption { color: var(--accent); font-size: 12px; }
+.proof .workbench-caption { color: var(--accent); font: 400 15px/1.4 "Golos Text", sans-serif; text-transform: none; letter-spacing: 0; }
 .proof .workbench-head { margin: 0 0 24px; }
 .proof .demo-fixed { color: var(--clean); }
 .proof .demo-popover { background: var(--surface); }
@@ -619,11 +630,6 @@ html.dark .icon-moon { display: none; }
   background: rgba(124, 58, 237, 0.11);
 }
 
-.demo-issue:focus-visible,
-.demo-issue:hover,
-.demo-issue.is-active {
-  filter: brightness(0.94);
-}
 
 .demo-fixed {
   border-radius: 4px;
