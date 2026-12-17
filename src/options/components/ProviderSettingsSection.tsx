@@ -107,7 +107,7 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
 
   const selectMode = (mode: AiModeSelection) => {
     if (mode === 'offline') {
-      void onPersist({ ...settings, offlineOnly: true, mode: 'manual' });
+      void onPersist({ ...settings, offlineOnly: true });
       return;
     }
     void onPersist({

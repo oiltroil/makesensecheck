@@ -286,7 +286,7 @@ async function handleDeepCheck(
   }
   const controller = new AbortController();
   activeFieldControllers.set(tabKey, controller);
-  let computedLocalIssues: TextIssue[] | null = null;
+  let localIssuesPromise: Promise<TextIssue[]> | null = null;
 
   try {
     await Promise.all([
@@ -299,17 +299,16 @@ async function handleDeepCheck(
     ]);
     const tone = toneOverride ?? settings.tone;
 
-    // Run Level 1 offline check first (fast, 0 API requests)
-    const localIssues = await runLocalSpellcheck(
+    // Start Level 1 offline check in parallel with LLM request so it doesn't delay TTFT
+    localIssuesPromise = runLocalSpellcheck(
       text,
       buildLocalCheckOptions(settings, customDictionary, tone)
     );
-    computedLocalIssues = localIssues;
 
     const trimmed = text.trim();
     if (trimmed.length < 3) {
       return {
-        issues: localIssues,
+        issues: await localIssuesPromise,
         cachedSentences: 0,
         analyzedSentences: 0,
         durationMs: Math.round(performance.now() - startedAt),
@@ -336,7 +335,7 @@ async function handleDeepCheck(
     if (!privacyGate.allowed) {
       const providerName = PROVIDER_META[settings.primaryProvider].shortName;
       return {
-        issues: localIssues,
+        issues: await localIssuesPromise,
         cachedSentences: 0,
         analyzedSentences: 0,
         durationMs: Math.round(performance.now() - startedAt),
@@ -507,7 +506,7 @@ async function handleDeepCheck(
           tautologyHints
         );
         const batchChars = batch.reduce((sum, s) => sum + s.text.length, 0);
-        const maxTokens = Math.min(2400, Math.max(450, Math.ceil(batchChars * 2.5) + 350));
+        const maxTokens = Math.min(1800, Math.max(350, Math.ceil(batchChars * 2) + 250));
 
         try {
           let parsedCheck: ReturnType<typeof parseCheckResponseJson> | undefined;
@@ -638,6 +637,7 @@ async function handleDeepCheck(
       s.endOffset,
     ]);
 
+    const localIssues = await localIssuesPromise;
     const merged = mergeAndFilterIssues(
       text,
       localIssues,
@@ -667,8 +667,10 @@ async function handleDeepCheck(
     }
 
     // Even when LLM fails, keep Level 1 local issues available without running spellcheck twice!
-    let localFallbackIssues = computedLocalIssues;
-    if (localFallbackIssues === null) {
+    let localFallbackIssues: TextIssue[];
+    if (localIssuesPromise !== null) {
+      localFallbackIssues = await localIssuesPromise.catch(() => []);
+    } else {
       const [settings, customDictionary] = await Promise.all([
         getSettings(),
         getCustomDictionary(),

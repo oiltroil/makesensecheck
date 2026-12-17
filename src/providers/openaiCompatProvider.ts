@@ -33,10 +33,11 @@ function getProviderDisplayName(provider: OpenAiCompatConfig['provider']): strin
 interface EndpointCompatHints {
   noJsonFormat?: boolean;
   noTemperature?: boolean;
-  noReasoningEffort?: boolean;
+  reasoningEffort?: 'low' | 'off';
   noThinking?: boolean;
   noPrivate?: boolean;
   useMaxCompletionTokens?: boolean;
+  fallbackModel?: string;
 }
 
 const endpointCompatCache = new Map<string, EndpointCompatHints>();
@@ -185,17 +186,20 @@ export async function callOpenAiCompatJson(
     !supportsZaiThinking &&
     (isPollinationsWithKey || REASONING_EFFORT_MODEL_RE.test(model));
 
+  let activeModel = cached.fallbackModel ?? model;
   let useJsonFormat = !cached.noJsonFormat;
-  let useTemperature = !cached.noTemperature && !(isPollinationsWithKey && /^openai(?:\/gpt-5\.4-nano)?$/i.test(model));
+  let useTemperature = !cached.noTemperature && !(isPollinationsWithKey && /^openai(?:\/gpt-5\.4-nano)?$/i.test(activeModel));
   let useDisableThinking = supportsZaiThinking && !cached.noThinking;
-  let useReasoningEffort = supportsReasoningEffort && !cached.noReasoningEffort;
+  let reasoningEffortMode: 'none' | 'low' | 'off' = !supportsReasoningEffort
+    ? 'off'
+    : cached.reasoningEffort ?? 'none';
   let usePrivate = config.provider === 'pollinations' && !isPollinationsWithKey && !cached.noPrivate;
   let useMaxCompletionTokens = Boolean(cached.useMaxCompletionTokens);
 
   const buildBody = () => {
     const tokenLimit = req.maxTokens ?? 2048;
     const payload: Record<string, unknown> = {
-      model,
+      model: activeModel,
       ...(useMaxCompletionTokens ? { max_completion_tokens: tokenLimit } : { max_tokens: tokenLimit }),
       messages: [
         { role: 'system', content: req.systemPrompt },
@@ -214,8 +218,8 @@ export async function callOpenAiCompatJson(
     if (useDisableThinking) {
       payload.thinking = { type: 'disabled' };
     }
-    if (useReasoningEffort) {
-      payload.reasoning_effort = 'none';
+    if (reasoningEffortMode !== 'off') {
+      payload.reasoning_effort = reasoningEffortMode;
     }
     return JSON.stringify(payload);
   };
@@ -268,11 +272,34 @@ export async function callOpenAiCompatJson(
   let response = await doFetch();
 
   // Some free / custom models reject optional parameters (response_format, temperature,
-  // reasoning_effort, thinking, max_tokens, private) -> strip them cleanly and remember per model.
-  for (let attempt = 0; attempt < 2 && response.status === 400 && !req.signal?.aborted; attempt++) {
+  // reasoning_effort, thinking, max_tokens, private) -> strip/adjust cleanly and remember per model.
+  for (let attempt = 0; attempt < 3 && response.status === 400 && !req.signal?.aborted; attempt++) {
     const preview = await response.clone().text().catch(() => '');
+    const isInvalidModel = /invalid model|unknown model|model.*not found|does not exist/i.test(preview);
+
+    // Pollinations anonymous endpoint occasionally breaks the "openai-fast" alias -> fall back once to "openai"
+    if (
+      isInvalidModel &&
+      config.provider === 'pollinations' &&
+      !isPollinationsWithKey &&
+      activeModel !== 'openai'
+    ) {
+      activeModel = 'openai';
+      useJsonFormat = false;
+      useTemperature = false;
+      usePrivate = false;
+      saveCompatHints(cacheKey, {
+        fallbackModel: 'openai',
+        noJsonFormat: true,
+        noTemperature: true,
+        noPrivate: true,
+      });
+      response = await doFetch();
+      continue;
+    }
+
     // Invalid model/alias cannot be fixed by stripping optional parameters.
-    if (/invalid model|unknown model|model.*not found|does not exist/i.test(preview)) {
+    if (isInvalidModel) {
       break;
     }
 
@@ -289,9 +316,18 @@ export async function callOpenAiCompatJson(
       patch.noTemperature = true;
       changed = true;
     }
-    if (useReasoningEffort && /reasoning_effort|reasoning/i.test(preview)) {
-      useReasoningEffort = false;
-      patch.noReasoningEffort = true;
+    if (reasoningEffortMode !== 'off' && /reasoning_effort|reasoning/i.test(preview)) {
+      const valueOnlyRejected =
+        reasoningEffortMode === 'none' &&
+        /invalid|allowed|must be|one of|enum|minimal|low/i.test(preview) &&
+        !/unsupported parameter|unknown parameter|unrecognized/i.test(preview);
+      if (valueOnlyRejected) {
+        reasoningEffortMode = 'low';
+        patch.reasoningEffort = 'low';
+      } else {
+        reasoningEffortMode = 'off';
+        patch.reasoningEffort = 'off';
+      }
       changed = true;
     }
     if (useDisableThinking && /thinking/i.test(preview)) {
@@ -311,10 +347,10 @@ export async function callOpenAiCompatJson(
     }
 
     // If the proxy returned a generic 400 without naming the field, fall back once to minimal body
-    if (!changed && (useJsonFormat || useTemperature || useReasoningEffort || useDisableThinking || usePrivate)) {
+    if (!changed && (useJsonFormat || useTemperature || reasoningEffortMode !== 'off' || useDisableThinking || usePrivate)) {
       if (useJsonFormat) { useJsonFormat = false; patch.noJsonFormat = true; }
       if (useTemperature) { useTemperature = false; patch.noTemperature = true; }
-      if (useReasoningEffort) { useReasoningEffort = false; patch.noReasoningEffort = true; }
+      if (reasoningEffortMode !== 'off') { reasoningEffortMode = 'off'; patch.reasoningEffort = 'off'; }
       if (useDisableThinking) { useDisableThinking = false; patch.noThinking = true; }
       if (usePrivate) { usePrivate = false; patch.noPrivate = true; }
       changed = true;

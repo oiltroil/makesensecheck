@@ -99,9 +99,9 @@ export async function callSingleProvider(
 }
 
 function getDefaultTimeoutMs(provider: ProviderId, settings: MscSettings): number {
-  if (provider === 'ollama') return 35_000;
-  if (provider === 'custom') return isLocalOnlyProvider('custom', settings) ? 30_000 : 20_000;
-  return 20_000;
+  if (provider === 'ollama') return 45_000;
+  if (provider === 'custom') return isLocalOnlyProvider('custom', settings) ? 40_000 : 35_000;
+  return 35_000;
 }
 
 /**
@@ -308,7 +308,7 @@ export async function testProviderConnection(
       ok: true,
       provider,
       latencyMs,
-      message: `Подключение успешно (${latencyMs} мс).`,
+      message: 'Подключение успешно.',
       details: raw.slice(0, 120),
     };
   } catch (err) {

@@ -204,7 +204,7 @@ export const PopupApp: React.FC = () => {
     value: 'offline' | 'ollama' | 'pollinations' | 'custom' | 'gemini'
   ) => {
     if (value === 'offline') {
-      const next = await updateSettings({ offlineOnly: true, mode: 'manual' });
+      const next = await updateSettings({ offlineOnly: true });
       setSettings(next);
       return;
     }

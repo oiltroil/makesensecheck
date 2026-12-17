@@ -31,6 +31,7 @@ import {
   removeWordFromCustomDictionary,
   saveSettings,
   setDomainDisabled,
+  subscribeStorageChanges,
 } from '../core/storage';
 import { decodeTeamRulesPack, encodeTeamRulesPack } from '../core/teamPack';
 import { BrandLogo } from '../shared/BrandLogo';
@@ -102,6 +103,16 @@ export const OptionsApp: React.FC = () => {
       const onboardingDone = Boolean(onboardingData[MSC_STORAGE_KEYS.ONBOARDING_DONE]);
       setShowWelcome(isWelcomeUrl || (!onboardingDone && !hasAnyKey));
       setLoaded(true);
+    });
+
+    return subscribeStorageChanges({
+      onSettingsChange: (nextSettings) => {
+        if (pendingSettingsRef.current === null) {
+          setSettings(nextSettings);
+        }
+      },
+      onDictionaryChange: setDictionary,
+      onDisabledDomainsChange: setDisabledDomains,
     });
   }, []);
 
