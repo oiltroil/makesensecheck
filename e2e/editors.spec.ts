@@ -228,15 +228,11 @@ test.describe('MakeSenseCheck Chromium E2E: редакторы и UI расши�
     await expect(optPage.locator('html')).not.toHaveClass(/dark/);
     await optPage.close();
 
-    // 2. Popup (compact: Quick Check collapsed)
+    // 2. Popup (Quick Check open immediately)
     const popupPage = await context.newPage();
     popupPage.setViewportSize({ width: 390, height: 520 });
     popupPage.on('pageerror', (err) => consoleErrors.push(`popup pageerror: ${err.message}`));
     await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
-    const quickToggle = popupPage.getByRole('button', { name: 'Быстрая проверка текста' });
-    await expect(quickToggle).toHaveAttribute('aria-expanded', 'false');
-    await quickToggle.click();
-    await expect(quickToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(popupPage.locator('#msc-quick-check-input')).toBeVisible();
     await popupPage.close();
 
