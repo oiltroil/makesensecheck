@@ -41,13 +41,13 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css?v=layout-4" />
+  <link rel="stylesheet" href="./assets/styles.css?v=layout-5" />
 </head>
 <body>
   <a href="#main-content" class="skip-link">Перейти к содержимому</a>
 
   <!-- Header (translucent frosted bar, sole blur element per R-10) -->
-  <header class="site-header">
+  <header class="site-header landing-header">
     <div class="container header-inner">
       <a href="#top" class="brand" aria-label="MakeSenseCheck, к началу страницы">
         <span class="brand-name">MakeSense<span>/</span>Check</span>
@@ -55,8 +55,8 @@
 
       <nav class="nav" aria-label="Основная навигация">
         <a href="#demo" class="nav-link">Пример</a>
-        <a href="#mascot" class="nav-link">Маскот</a>
         <a href="#features" class="nav-link">Возможности</a>
+        <a href="#mascot" class="nav-link">Маскот</a>
         <a href="#install" class="nav-link">Установка</a>
         <a href="#faq" class="nav-link">Вопросы</a>
       </nav>
@@ -96,8 +96,8 @@
     <nav class="nav-mobile" aria-label="Мобильная навигация">
       <div class="container nav-mobile-inner">
         <a href="#demo" class="nav-mobile-link">Пример</a>
-        <a href="#mascot" class="nav-mobile-link">Маскот</a>
         <a href="#features" class="nav-mobile-link">Возможности</a>
+        <a href="#mascot" class="nav-mobile-link">Маскот</a>
         <a href="#install" class="nav-mobile-link">Установка</a>
         <a href="#faq" class="nav-mobile-link">Вопросы</a>
       </div>
@@ -129,6 +129,7 @@
             </a>
           </div>
 
+          <p class="desktop-note">ZIP для установки на компьютере</p>
           <div class="hero-meta">
             <svg class="mesh" aria-hidden="true" viewBox="0 0 130 62"></svg>
             <dl>
@@ -294,243 +295,8 @@
       </div>
     </section>
 
-    <!-- Band 2: Interactive Guinea Pig Mood Showcase -->
-    <section class="section section-alt reveal-section" id="mascot">
-      <div class="container">
-        <div class="section-head-split">
-          <div class="section-head-left">
-            <h2 class="section-title">Да, я люблю морских свинок...</h2>
-            <p class="section-desc">
-              Цифра рядом со свинкой показывает, сколько замечаний осталось. Нажмите на свинку, чтобы открыть весь список, принять правки или отменить последнюю.
-            </p>
-          </div>
-          <div class="mascot-head-action">
-            <button type="button" class="btn btn-secondary" id="mood-next-btn">
-              Следующее состояние →
-            </button>
-          </div>
-        </div>
-
-        <div class="mood-showcase">
-          <!-- Active Live Stage -->
-          <div class="mood-stage" id="mood-stage-panel" role="tabpanel" aria-labelledby="mood-tab-thinking" data-mood="thinking">
-            <div class="mood-stage-art">
-              <div class="mood-mascot-large" id="mood-mascot-svg" data-mood="thinking" aria-hidden="true">
-                <svg viewBox="0 0 128 128" width="168" height="168" fill="none">
-                  <defs>
-                    <clipPath id="stage-gp-head">
-                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
-                    </clipPath>
-                  </defs>
-                  <!-- Left ear -->
-                  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
-                  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
-                  <!-- Right ear (lifts on alert) -->
-                  <g class="gp-ear-right-group">
-                    <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
-                    <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
-                  </g>
-                  <!-- Plump cream head -->
-                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
-                  <!-- Ginger-and-white coat patches -->
-                  <g clip-path="url(#stage-gp-head)">
-                    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                    <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
-                  </g>
-                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-                  <!-- Rosy cheeks -->
-                  <ellipse cx="37" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
-                  <ellipse cx="91" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
-                  <!-- Eyes: default open -->
-                  <g class="gp-eyes-open">
-                    <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
-                    <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                    <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
-                    <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                  </g>
-                  <!-- Eyes: happy smiling arcs -->
-                  <g class="gp-eyes-happy">
-                    <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                    <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                  </g>
-                  <!-- Editorial glasses (thinking) -->
-                  <g class="gp-glasses" stroke="#535E32" stroke-width="3.2" fill="none">
-                    <circle cx="45.5" cy="61" r="11.5"/>
-                    <circle cx="82.5" cy="61" r="11.5"/>
-                    <path d="M57 61H71" stroke-linecap="round"/>
-                  </g>
-                  <!-- Puzzled eyebrows (error) -->
-                  <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.2" stroke-linecap="round">
-                    <path d="M39 50L50 53"/>
-                    <path d="M89 50L78 53"/>
-                  </g>
-                  <!-- Nose -->
-                  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
-                  <!-- Mouth: smile vs frown -->
-                  <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
-                  <!-- Tiny cream paws -->
-                  <g>
-                    <ellipse cx="42" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                    <ellipse cx="86" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                    <path d="M38.5 103V109M45.5 103V109M82.5 103V109M89.5 103V109" stroke="#C8B9A6" stroke-width="2" stroke-linecap="round"/>
-                  </g>
-                </svg>
-              </div>
-            </div>
-
-            <div class="mood-stage-info">
-              <div class="mood-stage-meta">
-                <span class="mood-code-tag" id="mood-stage-code">thinking</span>
-                <span class="mood-trigger-label" id="mood-stage-trigger">Глубокая проверка ИИ</span>
-              </div>
-              <h3 class="mood-stage-title" id="mood-stage-title">ИИ проверяет текст</h3>
-              <p class="mood-stage-desc" id="mood-stage-desc">
-                Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка.
-              </p>
-
-              <!-- Live replica of the in-field FloatingBadge pill -->
-              <div class="mood-badge-preview-row">
-                <span class="mood-preview-caption">Так выглядит плашка в поле ввода:</span>
-                <div class="live-pill-preview" id="mood-live-pill" data-mood="thinking" aria-live="polite">
-                  <svg viewBox="10 16 108 96" width="26" height="24" fill="none" aria-hidden="true">
-                    <defs>
-                      <clipPath id="preview-pill-gp">
-                        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
-                      </clipPath>
-                    </defs>
-                    <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
-                    <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
-                    <g class="gp-ear-right-group">
-                      <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
-                      <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
-                    </g>
-                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
-                    <g clip-path="url(#preview-pill-gp)">
-                      <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                      <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                      <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
-                    </g>
-                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-                    <g class="gp-eyes-open">
-                      <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
-                      <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                      <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
-                      <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                    </g>
-                    <g class="gp-eyes-happy">
-                      <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                      <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                    </g>
-                    <g class="gp-glasses" stroke="#535E32" stroke-width="3.6" fill="none">
-                      <circle cx="45.5" cy="61" r="11.5"/>
-                      <circle cx="82.5" cy="61" r="11.5"/>
-                      <path d="M57 61H71" stroke-linecap="round"/>
-                    </g>
-                    <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.6" stroke-linecap="round">
-                      <path d="M39 50L50 53"/>
-                      <path d="M89 50L78 53"/>
-                    </g>
-                    <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
-                    <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
-                  </svg>
-                  <span class="live-pill-indicator" id="mood-pill-indicator">...</span>
-                  <span class="live-pill-text" id="mood-pill-text">Проверяю</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 5 Interactive Mood Tabs -->
-          <div class="mood-list" role="tablist" aria-label="Выберите эмоцию морской свинки">
-            <button
-              type="button"
-              role="tab"
-              class="mood-tab"
-              id="mood-tab-idle"
-              data-mood-select="idle"
-              aria-selected="false"
-              aria-controls="mood-stage-panel"
-            >
-              <span class="mood-thumb" data-mood="idle" aria-hidden="true"></span>
-              <span class="mood-tab-body">
-                <span class="mood-tab-title">Спокойно ждёт</span>
-                <span class="mood-tab-sub">Поле пустое или пауза при наборе</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              class="mood-tab is-active"
-              id="mood-tab-thinking"
-              data-mood-select="thinking"
-              aria-selected="true"
-              aria-controls="mood-stage-panel"
-            >
-              <span class="mood-thumb" data-mood="thinking" aria-hidden="true"></span>
-              <span class="mood-tab-body">
-                <span class="mood-tab-title">Проверяет в очках</span>
-                <span class="mood-tab-sub">ИИ разбирает запятые, логику и стиль</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              class="mood-tab"
-              id="mood-tab-alert"
-              data-mood-select="alert"
-              aria-selected="false"
-              aria-controls="mood-stage-panel"
-            >
-              <span class="mood-thumb" data-mood="alert" aria-hidden="true"></span>
-              <span class="mood-tab-body">
-                <span class="mood-tab-title">Нашла замечания</span>
-                <span class="mood-tab-sub">Приподнимает ушко и показывает счётчик</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              class="mood-tab"
-              id="mood-tab-happy"
-              data-mood-select="happy"
-              aria-selected="false"
-              aria-controls="mood-stage-panel"
-            >
-              <span class="mood-thumb" data-mood="happy" aria-hidden="true"></span>
-              <span class="mood-tab-body">
-                <span class="mood-tab-title">Текст чист</span>
-                <span class="mood-tab-sub">Улыбается, когда всё исправлено</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              class="mood-tab"
-              id="mood-tab-error"
-              data-mood-select="error"
-              aria-selected="false"
-              aria-controls="mood-stage-panel"
-            >
-              <span class="mood-thumb" data-mood="error" aria-hidden="true"></span>
-              <span class="mood-tab-body">
-                <span class="mood-tab-title">Нет связи с ИИ</span>
-                <span class="mood-tab-sub">Хмурится и предлагает резервный провайдер</span>
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Band 3: Capabilities (Sticky Editorial Two-Column Index) -->
-    <section class="section section-ruled reveal-section" id="features">
+    <!-- Band 2: Capabilities (Sticky Editorial Two-Column Index) -->
+    <section class="section section-alt reveal-section" id="features">
       <div class="container capabilities-grid">
         <div class="capabilities-lead">
           <h2 class="section-title">Что можно проверить</h2>
@@ -614,6 +380,241 @@
             </div>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <!-- Band 3: Interactive Guinea Pig Mood Showcase -->
+    <section class="section section-ruled reveal-section" id="mascot">
+      <div class="container">
+        <div class="section-head-split">
+          <div class="section-head-left">
+            <h2 class="section-title">Да, я люблю морских свинок...</h2>
+            <p class="section-desc">
+              Цифра рядом со свинкой показывает, сколько замечаний осталось. Нажмите на свинку, чтобы открыть весь список, принять правки или отменить последнюю.
+            </p>
+          </div>
+          <div class="mascot-head-action">
+            <button type="button" class="btn btn-secondary" id="mood-next-btn">
+              Следующее состояние →
+            </button>
+          </div>
+        </div>
+
+        <div class="mood-showcase">
+          <!-- 5 Interactive Mood Tabs -->
+          <div class="mood-list" role="tablist" aria-label="Выберите эмоцию морской свинки">
+            <button
+              type="button"
+              role="tab"
+              class="mood-tab"
+              id="mood-tab-idle"
+              data-mood-select="idle"
+              aria-selected="false"
+              aria-controls="mood-stage-panel"
+            >
+              <span class="mood-thumb" data-mood="idle" aria-hidden="true"></span>
+              <span class="mood-tab-body">
+                <span class="mood-tab-title">Спокойно ждёт</span>
+                <span class="mood-tab-sub">Поле пустое или пауза при наборе</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="mood-tab is-active"
+              id="mood-tab-thinking"
+              data-mood-select="thinking"
+              aria-selected="true"
+              aria-controls="mood-stage-panel"
+            >
+              <span class="mood-thumb" data-mood="thinking" aria-hidden="true"></span>
+              <span class="mood-tab-body">
+                <span class="mood-tab-title">Проверяет в очках</span>
+                <span class="mood-tab-sub">ИИ разбирает запятые, логику и стиль</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="mood-tab"
+              id="mood-tab-alert"
+              data-mood-select="alert"
+              aria-selected="false"
+              aria-controls="mood-stage-panel"
+            >
+              <span class="mood-thumb" data-mood="alert" aria-hidden="true"></span>
+              <span class="mood-tab-body">
+                <span class="mood-tab-title">Нашла замечания</span>
+                <span class="mood-tab-sub">Приподнимает ушко и показывает счётчик</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="mood-tab"
+              id="mood-tab-happy"
+              data-mood-select="happy"
+              aria-selected="false"
+              aria-controls="mood-stage-panel"
+            >
+              <span class="mood-thumb" data-mood="happy" aria-hidden="true"></span>
+              <span class="mood-tab-body">
+                <span class="mood-tab-title">Текст чист</span>
+                <span class="mood-tab-sub">Улыбается, когда всё исправлено</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="mood-tab"
+              id="mood-tab-error"
+              data-mood-select="error"
+              aria-selected="false"
+              aria-controls="mood-stage-panel"
+            >
+              <span class="mood-thumb" data-mood="error" aria-hidden="true"></span>
+              <span class="mood-tab-body">
+                <span class="mood-tab-title">Нет связи с ИИ</span>
+                <span class="mood-tab-sub">Хмурится и предлагает резервный провайдер</span>
+              </span>
+            </button>
+          </div>
+
+          <!-- Active Live Stage -->
+          <div class="mood-stage" id="mood-stage-panel" role="tabpanel" aria-labelledby="mood-tab-thinking" data-mood="thinking">
+            <div class="mood-stage-art">
+              <div class="mood-mascot-large" id="mood-mascot-svg" data-mood="thinking" aria-hidden="true">
+                <svg viewBox="0 0 128 128" width="168" height="168" fill="none">
+                  <defs>
+                    <clipPath id="stage-gp-head">
+                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
+                    </clipPath>
+                  </defs>
+                  <!-- Left ear -->
+                  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+                  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
+                  <!-- Right ear (lifts on alert) -->
+                  <g class="gp-ear-right-group">
+                    <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+                    <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
+                  </g>
+                  <!-- Plump cream head -->
+                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
+                  <!-- Ginger-and-white coat patches -->
+                  <g clip-path="url(#stage-gp-head)">
+                    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                    <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
+                  </g>
+                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
+                  <!-- Rosy cheeks -->
+                  <ellipse cx="37" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
+                  <ellipse cx="91" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
+                  <!-- Eyes: default open -->
+                  <g class="gp-eyes-open">
+                    <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
+                    <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
+                    <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
+                    <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
+                  </g>
+                  <!-- Eyes: happy smiling arcs -->
+                  <g class="gp-eyes-happy">
+                    <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
+                    <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
+                  </g>
+                  <!-- Editorial glasses (thinking) -->
+                  <g class="gp-glasses" stroke="#535E32" stroke-width="3.2" fill="none">
+                    <circle cx="45.5" cy="61" r="11.5"/>
+                    <circle cx="82.5" cy="61" r="11.5"/>
+                    <path d="M57 61H71" stroke-linecap="round"/>
+                  </g>
+                  <!-- Puzzled eyebrows (error) -->
+                  <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.2" stroke-linecap="round">
+                    <path d="M39 50L50 53"/>
+                    <path d="M89 50L78 53"/>
+                  </g>
+                  <!-- Nose -->
+                  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
+                  <!-- Mouth: smile vs frown -->
+                  <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
+                  <!-- Tiny cream paws -->
+                  <g>
+                    <ellipse cx="42" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
+                    <ellipse cx="86" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
+                    <path d="M38.5 103V109M45.5 103V109M82.5 103V109M89.5 103V109" stroke="#C8B9A6" stroke-width="2" stroke-linecap="round"/>
+                  </g>
+                </svg>
+              </div>
+            </div>
+
+            <div class="mood-stage-info">
+              <div class="mood-stage-meta">
+                <span class="mood-trigger-label" id="mood-stage-trigger">Глубокая проверка ИИ</span>
+              </div>
+              <h3 class="mood-stage-title" id="mood-stage-title">ИИ проверяет текст</h3>
+              <p class="mood-stage-desc" id="mood-stage-desc">
+                Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка.
+              </p>
+
+              <!-- Live replica of the in-field FloatingBadge pill -->
+              <div class="mood-badge-preview-row">
+                <span class="mood-preview-caption">Так выглядит плашка в поле ввода:</span>
+                <div class="live-pill-preview" id="mood-live-pill" data-mood="thinking" aria-live="polite">
+                  <svg viewBox="10 16 108 96" width="26" height="24" fill="none" aria-hidden="true">
+                    <defs>
+                      <clipPath id="preview-pill-gp">
+                        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
+                      </clipPath>
+                    </defs>
+                    <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
+                    <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
+                    <g class="gp-ear-right-group">
+                      <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
+                      <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
+                    </g>
+                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
+                    <g clip-path="url(#preview-pill-gp)">
+                      <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                      <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
+                      <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
+                    </g>
+                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
+                    <g class="gp-eyes-open">
+                      <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
+                      <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
+                      <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
+                      <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
+                    </g>
+                    <g class="gp-eyes-happy">
+                      <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
+                      <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
+                    </g>
+                    <g class="gp-glasses" stroke="#535E32" stroke-width="3.6" fill="none">
+                      <circle cx="45.5" cy="61" r="11.5"/>
+                      <circle cx="82.5" cy="61" r="11.5"/>
+                      <path d="M57 61H71" stroke-linecap="round"/>
+                    </g>
+                    <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.6" stroke-linecap="round">
+                      <path d="M39 50L50 53"/>
+                      <path d="M89 50L78 53"/>
+                    </g>
+                    <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
+                    <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
+                  </svg>
+                  <span class="live-pill-indicator" id="mood-pill-indicator">...</span>
+                  <span class="live-pill-text" id="mood-pill-text">Проверяю</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
       </div>
     </section>
 
@@ -767,6 +768,6 @@
     </div>
   </footer>
 
-  <script src="./assets/app.js?v=field-2" defer></script>
+  <script src="./assets/app.js?v=field-3" defer></script>
 </body>
 </html>

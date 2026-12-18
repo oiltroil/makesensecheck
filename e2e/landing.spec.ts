@@ -2,6 +2,49 @@ import { test, expect } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
+test('На телефоне правка не закрывает кнопки, а свинка видна при смене состояния', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({width, height:568});
+    await page.locator('.nav-mobile-link[href="#demo"]').click();
+    await page.locator('#demo-badge').click();
+    const card = page.locator('#demo-popover');
+    await expect(card).toBeVisible();
+    expect(await card.evaluate(el => el.getBoundingClientRect().top >=
+      document.querySelector('.demo-composer-footer')!.getBoundingClientRect().bottom)).toBe(true);
+    await expect(page.locator('#popover-close')).toBeInViewport({ratio:1});
+    await page.locator('#popover-close').click();
+    const nav = page.locator('.nav-mobile-link[href="#mascot"]');
+    await nav.click();
+    await expect(nav).toHaveAttribute('aria-current','location');
+    for (const mood of ['alert','happy','error','idle','thinking']) {
+      await page.locator('#mood-tab-' + mood).click();
+      const svg = page.locator('#mood-mascot-svg');
+      await expect(svg).toHaveAttribute('data-mood',mood);
+      await expect(svg).toBeInViewport({ratio:1});
+      expect(await svg.evaluate(el => el.getBoundingClientRect().top >=
+        document.querySelector('header')!.getBoundingClientRect().bottom)).toBe(true);
+    }
+  }
+});
+
+test('Скачивания по версиям читаются без горизонтальной прокрутки', async ({page}) => {
+  await page.route('https://api.github.com/**', route => route.fulfill({
+    json: route.request().url().includes('/releases') ? [{
+      tag_name:'v2.7.0', published_at:'2026-12-18T00:00:00Z',
+      assets:[{name:'makesensecheck.zip', download_count:17, size:8100832}],
+    }] : {stargazers_count:0, forks_count:0},
+  }));
+  await page.goto(pathToFileURL(path.resolve('docs/stats.html')).href);
+  for (const width of [320,390,768,821,1440]) {
+    await page.setViewportSize({width, height:720});
+    const table = page.locator('#stats-table-wrap');
+    await expect(table.locator('td:nth-child(2)')).toHaveText('17');
+    expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth), String(width)).toBe(true);
+  }
+});
+
 test('При прокрутке список функций не перекрывает вводный текст', async ({page}) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
   await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);

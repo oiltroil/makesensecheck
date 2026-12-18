@@ -236,6 +236,17 @@
         padding: 10px 14px;
       }
     }
+    .stats-archive { display: none; }
+    @media (max-width: 820px) {
+      .stats-archive { display: table-caption; padding: 10px 12px; text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+      .stats-table :is(th, td):nth-child(4),
+      .stats-table :is(th, td):nth-child(5) { display: none; }
+      .stats-table :is(th, td) { padding: 12px 6px; font-size: 13px; }
+      .stats-table th { font-size: 11px; letter-spacing: 0; }
+      .stats-table .stats-badge-latest { display: none; }
+      .stats-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
+      .stats-table tr:has(.stats-badge-latest) { background: var(--surface-soft); }
+    }
   </style>
 </head>
 <body>
@@ -334,12 +345,13 @@
 
         <div class="stats-table-wrap" id="stats-table-wrap" hidden>
           <table class="stats-table">
+            <caption class="stats-archive"></caption>
             <thead>
               <tr>
                 <th>Версия</th>
+                <th>Скачивания</th>
                 <th>Дата выхода</th>
                 <th>Файл</th>
-                <th>Скачивания</th>
                 <th>Размер</th>
               </tr>
             </thead>
@@ -546,6 +558,9 @@
             statsStatus.textContent = 'Опубликованных релизов пока нет.';
             statsTableWrap.hidden = true;
           } else {
+            var archives = new Set(rows.map(function (row) { return row.assetName; }));
+            document.querySelector('.stats-archive').textContent =
+              archives.size === 1 ? rows[0].assetName : 'Файлы доступны по ссылкам на версии';
             rows.forEach(function (row) {
               var tr = document.createElement('tr');
 
@@ -566,6 +581,11 @@
               }
               tr.appendChild(tdTag);
 
+              var tdDl = document.createElement('td');
+              tdDl.className = 'stats-num';
+              tdDl.textContent = nf.format(row.downloads);
+              tr.appendChild(tdDl);
+
               var tdDate = document.createElement('td');
               tdDate.textContent = formatDate(row.publishedAt);
               tr.appendChild(tdDate);
@@ -575,11 +595,6 @@
               code.textContent = row.assetName;
               tdFile.appendChild(code);
               tr.appendChild(tdFile);
-
-              var tdDl = document.createElement('td');
-              tdDl.className = 'stats-num';
-              tdDl.textContent = nf.format(row.downloads);
-              tr.appendChild(tdDl);
 
               var tdSize = document.createElement('td');
               tdSize.textContent = formatBytes(row.size);

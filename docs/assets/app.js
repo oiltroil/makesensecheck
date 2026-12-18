@@ -27,6 +27,25 @@
       {duration: 210, easing: 'ease-out'});
   }
 
+  // Match both navigation bars to the section below the sticky header.
+  const navigation = [...document.querySelectorAll('.nav-link, .nav-mobile-link')];
+  const sections = [...document.querySelectorAll('main section[id]')];
+  let currentSection;
+  function markSection() {
+    const edge = Math.min(innerHeight * 0.35, 200);
+    const current = sections.filter(section => section.getBoundingClientRect().top <= edge).pop();
+    if (current === currentSection) return;
+    currentSection = current;
+    for (const link of navigation) {
+      if (current && link.hash === '#' + current.id) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  window.addEventListener('scroll', markSection, { passive: true });
+  window.addEventListener('resize', markSection);
+  window.addEventListener('load', markSection);
+  markSection();
+
   // --- 1. Theme Toggle (auto system preference by default, persisted in localStorage) ---
   const themeToggle = document.getElementById('theme-toggle');
   if (themeToggle) {
@@ -262,6 +281,22 @@
 
     popoverEl.hidden = false;
 
+    positionPopover(anchorEl);
+    popChips.firstElementChild?.focus({ preventScroll: true });
+    popoverEl.scrollIntoView({ block: "nearest" });
+  }
+
+  window.addEventListener('resize', () => {
+    const anchor = editorEl?.querySelector('.demo-issue.is-active');
+    if (anchor && !popoverEl.hidden) positionPopover(anchor);
+  });
+
+  function positionPopover(anchorEl) {
+    if (matchMedia('(max-width: 900px)').matches) {
+      popoverEl.style.removeProperty('left');
+      popoverEl.style.removeProperty('top');
+      return;
+    }
     const shellRect = shellEl.getBoundingClientRect();
     const anchorRect = anchorEl.getBoundingClientRect();
     const popWidth = popoverEl.offsetWidth || 340;
@@ -274,8 +309,6 @@
 
     popoverEl.style.left = `${Math.round(left)}px`;
     popoverEl.style.top = `${Math.round(top)}px`;
-    popChips.firstElementChild?.focus({ preventScroll: true });
-    popoverEl.scrollIntoView({ block: "nearest" });
   }
 
   function renderDemo() {
@@ -463,7 +496,6 @@
   const MOOD_ORDER = ['idle', 'thinking', 'alert', 'happy', 'error'];
   const MOOD_DATA = {
     idle: {
-      code: 'idle',
       trigger: 'Поле пустое или пауза',
       title: 'Ждёт ввода',
       desc: 'Когда поле пустое, свинка остаётся в углу без счётчика.',
@@ -471,7 +503,6 @@
       pillText: 'Готова',
     },
     thinking: {
-      code: 'thinking',
       trigger: 'Глубокая проверка ИИ',
       title: 'ИИ проверяет текст',
       desc: 'Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка.',
@@ -479,7 +510,6 @@
       pillText: 'Проверяю',
     },
     alert: {
-      code: 'alert',
       trigger: 'Найдены ошибки или правки',
       title: 'Есть замечания',
       desc: 'Нажмите на счётчик, чтобы посмотреть все замечания. Выберите одно из них, и расширение покажет его в тексте.',
@@ -487,7 +517,6 @@
       pillText: '6 замечаний',
     },
     happy: {
-      code: 'happy',
       trigger: 'Ошибок нет',
       title: 'Замечаний нет',
       desc: 'Зелёная галочка означает, что включённые проверки не нашли ошибок.',
@@ -495,7 +524,6 @@
       pillText: 'Текст чист',
     },
     error: {
-      code: 'error',
       trigger: 'Провайдер ИИ недоступен',
       title: 'Нет связи с ИИ',
       desc: 'Офлайн-проверка продолжает работать. Если вы настроили запасную модель, можно переключиться на неё.',
@@ -561,7 +589,6 @@
   const moodStagePanel = document.getElementById('mood-stage-panel');
   const moodMascotSvg = document.getElementById('mood-mascot-svg');
   const moodLivePill = document.getElementById('mood-live-pill');
-  const moodStageCode = document.getElementById('mood-stage-code');
   const moodStageTrigger = document.getElementById('mood-stage-trigger');
   const moodStageTitle = document.getElementById('mood-stage-title');
   const moodStageDesc = document.getElementById('mood-stage-desc');
@@ -584,7 +611,6 @@
     }
     if (moodMascotSvg) moodMascotSvg.setAttribute('data-mood', mood);
     if (moodLivePill) moodLivePill.setAttribute('data-mood', mood);
-    if (moodStageCode) moodStageCode.textContent = info.code;
     if (moodStageTrigger) moodStageTrigger.textContent = info.trigger;
     if (moodStageTitle) moodStageTitle.textContent = info.title;
     if (moodStageDesc) moodStageDesc.textContent = info.desc;
@@ -597,15 +623,25 @@
       tab.setAttribute('aria-selected', String(isSelected));
       tab.setAttribute('tabindex', isSelected ? '0' : '-1');
       if (isSelected && focusTab) {
-        tab.focus();
+        tab.focus({ preventScroll: true });
+        revealMood();
       }
     });
+  }
+
+  function revealMood() {
+    if (!matchMedia('(max-width: 960px)').matches) return;
+    const rect = moodStagePanel.querySelector('.mood-stage-art').getBoundingClientRect();
+    if (rect.top < 78 || rect.bottom > innerHeight - 16) {
+      moodStagePanel.closest('.mood-showcase').scrollIntoView({ block: 'start' });
+    }
   }
 
   moodTabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       const mood = tab.getAttribute('data-mood-select');
       if (mood) selectMood(mood);
+      revealMood();
     });
 
     tab.addEventListener('keydown', (e) => {
@@ -630,6 +666,7 @@
     moodNextBtn.addEventListener('click', () => {
       const idx = MOOD_ORDER.indexOf(activeMood);
       selectMood(MOOD_ORDER[(idx + 1) % MOOD_ORDER.length]);
+      revealMood();
     });
   }
 
