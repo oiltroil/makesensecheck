@@ -916,6 +916,10 @@ html.dark .icon-moon { display: none; }
   margin-bottom: 36px;
 }
 
+.section-head-split .section-title {
+  text-wrap: balance;
+}
+
 .section-head-split .section-head-left {
   margin-bottom: 0;
 }
@@ -1344,6 +1348,7 @@ html.dark .icon-moon { display: none; }
 }
 
 .install-step p {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 14px;
   color: var(--text-muted);
