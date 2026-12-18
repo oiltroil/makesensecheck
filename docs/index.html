@@ -110,10 +110,10 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <p class="browser-line">Бесплатный редактор русского текста</p>
-          <h1 class="hero-title">Пишите<br />смело<svg class="bloom" viewBox="0 0 64 64" aria-hidden="true">
+          <h1 class="hero-title">Поле<svg class="bloom" viewBox="0 0 64 64" aria-hidden="true">
             <path d="M32 0v64M0 32h64M9 9l46 46M9 55 55 9" stroke="currentColor" stroke-width="9"/>
-          </svg></h1>
-          <p class="hero-subtitle">Опечатки бросаются в глаза сразу после отправки? MakeSenseCheck подсветит их и пропущенные запятые, пока вы пишете письмо или сообщение. Исправьте явные ошибки одним нажатием прямо в браузере. Даже без интернета.</p>
+          </svg><br />правок</h1>
+          <p class="hero-subtitle">MakeSenseCheck проверяет письма, сообщения и документы прямо в браузере. Одним нажатием можно исправить «Я незнаю что делать» на «Я не знаю, что делать». Для этого не нужны интернет и регистрация.</p>
           <div class="hero-cta">
             <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary" id="download-btn">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -161,10 +161,6 @@
       <div class="container">
         <div class="hero-workbench">
           <div class="workbench-head">
-            <div class="mascot-bar">
-              <h2>Попробуйте без установки</h2>
-              <p class="workbench-caption" id="demo-mascot-note" aria-live="polite">Нажмите на подчёркнутую фразу и выберите правку</p>
-            </div>
             <div class="legend" aria-label="Цвета категорий проверок">
               <span class="legend-item"><i class="dot dot-spelling" aria-hidden="true"></i>Орфография</span>
               <span class="legend-item"><i class="dot dot-punctuation" aria-hidden="true"></i>Пунктуация</span>
@@ -303,9 +299,9 @@
       <div class="container">
         <div class="section-head-split">
           <div class="section-head-left">
-            <h2 class="section-title">Редактор с характером</h2>
+            <h2 class="section-title">Свинка в поле ввода</h2>
             <p class="section-desc">
-              Морская свинка в углу поля подскажет, когда стоит перечитать текст. Выберите настроение, чтобы узнать, что значит каждый сигнал.
+              Цифра рядом со свинкой показывает, сколько замечаний осталось. Нажмите на свинку, чтобы открыть весь список, принять правки или отменить последнюю.
             </p>
           </div>
           <div class="mascot-head-action">
@@ -389,10 +385,9 @@
                 <span class="mood-code-tag" id="mood-stage-code">thinking</span>
                 <span class="mood-trigger-label" id="mood-stage-trigger">Глубокая проверка ИИ</span>
               </div>
-              <h3 class="mood-stage-title" id="mood-stage-title">Надевает редакционные очки</h3>
+              <h3 class="mood-stage-title" id="mood-stage-title">ИИ проверяет текст</h3>
               <p class="mood-stage-desc" id="mood-stage-desc">
-                Пока нейросеть разбирает запятые по Розенталю, логику и стиль абзаца, свинка в очках
-                показывает, что проверка уже идёт.
+                Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка.
               </p>
 
               <!-- Live replica of the in-field FloatingBadge pill -->
@@ -538,59 +533,82 @@
     <section class="section section-ruled reveal-section" id="features">
       <div class="container capabilities-grid">
         <div class="capabilities-lead">
-          <h2 class="section-title">От «Ghbdtn» до «Привет»</h2>
-          <p class="section-desc">Набрали полсообщения в английской раскладке? Нажмите Alt+L. Расширение переключит раскладку всей фразы, и вам не придётся печатать её заново.</p>
+          <h2 class="section-title">Что можно проверить</h2>
+          <p class="section-desc">Кнопка «Исправить явные» исправляет опечатки и пропущенные запятые. Спорные варианты, советы по стилю и предложения ИИ остаются в списке с пометкой «Вручную».</p>
 
           <div class="tier-spec">
             <div class="tier-spec-col">
-              <span class="tier-label">Бесплатно и офлайн</span>
-              <p>«Я незнаю что делать» → «Я не знаю, что делать». Исправьте явные ошибки разом, а спорные варианты рассмотрите по одному.</p>
+              <span class="tier-label">В браузере</span>
+              <p>Орфография и базовая пунктуация работают сразу. Фильтры стиля и проверку перед отправкой можно включить по отдельности.</p>
             </div>
             <div class="tier-spec-col">
-              <span class="tier-label">С ИИ по желанию</span>
-              <p>Сложно подобрать слова? Выделите фразу и попросите ИИ упростить её, сделать тон дружелюбнее или переписать в деловом стиле.</p>
+              <span class="tier-label">С ИИ</span>
+              <p>Для работы с личными документами можно запустить Ollama на компьютере. Облачные модели получают текст только с вашего согласия.</p>
             </div>
           </div>
         </div>
 
-        <ol class="capabilities-list">
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">01</span>
             <div class="row-body">
-              <h3>Поймайте опечатку до отправки</h3>
-              <p>
-                Включите проверку перед отправкой. Если в сообщении осталась опечатка, при первом нажатии Enter вы увидите подсказку и успеете поправить текст.
-              </p>
+              <h3>Орфография и грамматика</h3>
+              <p>«Програмист» → «программист». «Он хочет учится» → «Он хочет учиться». В карточке правки можно прочитать объяснение, выбрать замену или пропустить замечание.</p>
             </div>
           </li>
-
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">02</span>
             <div class="row-body">
-              <h3>Пишите в одном стиле всей командой</h3>
-              <p>
-                Соберите названия продуктов, стоп-слова и правила стиля в один набор. Поделитесь им с коллегами, чтобы каждый раз не объяснять, как писать название бренда.
-              </p>
+              <h3>Запятые и оформление</h3>
+              <p>«Мы сообщили о том что приедем» → «Мы сообщили о том, что приедем». В настройках можно включить подсказки для буквы «ё», замену прямых кавычек на «ёлочки» и дефиса на тире между словами.</p>
             </div>
           </li>
-
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">03</span>
             <div class="row-body">
-              <h3>Меньше штампов, больше смысла</h3>
-              <p>
-                «На сегодняшний день» можно заменить на «сегодня», а «основную суть» — на «суть». Включите фильтры стиля, чтобы замечать канцелярит, повторы и шаблонные обороты ИИ.
-              </p>
+              <h3>Проверка перед отправкой</h3>
+              <p>Выберите сайты, где переписываетесь. Если в сообщении осталась опечатка, при первом нажатии Enter расширение задержит отправку и покажет замечание.</p>
             </div>
           </li>
-
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">04</span>
             <div class="row-body">
-              <h3>Личные письма остаются у вас</h3>
-              <p>
-                По умолчанию проверка идёт прямо в браузере. Хотите использовать ИИ без отправки текста в облако? Подключите Ollama на своём компьютере.
-              </p>
+              <h3>Канцелярит и лишние слова</h3>
+              <p>Фильтр «Главред» предлагает заменить «на сегодняшний день» на «сегодня», а «основная суть» — на «суть». Отдельно можно подсветить слова-паразиты вроде «как бы» и «в принципе».</p>
+            </div>
+          </li>
+          <li class="capability-row">
+            <span class="row-index" aria-hidden="true">05</span>
+            <div class="row-body">
+              <h3>Повторы и длинные фразы</h3>
+              <p>Можно выбрать, насколько строго проверять повторы слов в соседних фразах, и включить подсветку предложений длиннее 30 слов. Проверка благозвучия отмечает трудные для произношения сочетания звуков.</p>
+            </div>
+          </li>
+          <li class="capability-row">
+            <span class="row-index" aria-hidden="true">06</span>
+            <div class="row-body">
+              <h3>Штампы в ответах ИИ</h3>
+              <p>Включите Humanizer, если редактируете черновики нейросети. Фильтр отметит фразы вроде «Надеюсь, это поможет!» и обороты, за которыми теряется автор действия. Например, из «было принято решение» непонятно, кто его принял.</p>
+            </div>
+          </li>
+          <li class="capability-row">
+            <span class="row-index" aria-hidden="true">07</span>
+            <div class="row-body">
+              <h3>Словарь и правила команды</h3>
+              <p>Добавьте в словарь фамилии и названия продуктов. Проверка терминов заметит разные написания в одном тексте. Словарь, стоп-слова и правила стиля можно передать коллегам одним пакетом. Ключи API в него не попадут.</p>
+            </div>
+          </li>
+          <li class="capability-row">
+            <span class="row-index" aria-hidden="true">08</span>
+            <div class="row-body">
+              <h3>Проверка смысла с ИИ</h3>
+              <p>Нажмите Ctrl + Shift + E в поле ввода. Модель проверит сложную пунктуацию, порядок слов и логику текста. Для проверки выделенного фрагмента на странице, где нельзя печатать, нажмите Ctrl + Shift + Y. На Mac вместо Ctrl используйте Cmd.</p>
+            </div>
+          </li>
+          <li class="capability-row">
+            <span class="row-index" aria-hidden="true">09</span>
+            <div class="row-body">
+              <h3>Синонимы и переписывание с ИИ</h3>
+              <p>Включите панель выделения. Выделите слово, чтобы подобрать синонимы, или целую фразу, чтобы сократить её. Например, просьбу «Пришлите отчёт немедленно» можно смягчить до «Пришлите, пожалуйста, отчёт как можно скорее».</p>
             </div>
           </li>
         </ol>
@@ -601,9 +619,9 @@
     <section class="section section-alt reveal-section" id="install">
       <div class="container">
         <div class="section-head-left">
-          <h2 class="section-title">Начните за три шага</h2>
+          <h2 class="section-title">Установка в Chrome</h2>
           <p class="section-desc">
-            Для Chrome понадобится только архив с расширением. Регистрация и ключи API для офлайн-проверки не нужны.
+            Скачайте архив, распакуйте его и укажите браузеру папку с расширением.
           </p>
         </div>
 
@@ -643,8 +661,7 @@
             <span class="step-index" aria-hidden="true">04</span>
             <h3>Подключите ИИ <span class="opt-tag">по желанию</span></h3>
             <p>
-              В настройках можно подключить локальную Ollama, бесплатный Pollinations, Google Gemini
-              или свой OpenAI-совместимый API (DeepSeek, OpenRouter, Groq, Z.AI, VseGPT, ProxyAPI).
+              Для проверки на компьютере выберите Ollama. Для облачной проверки доступны Gemini, Pollinations, GitHub Models, Groq, OpenRouter, Z.AI и сервисы с API, совместимым с OpenAI.
             </p>
           </li>
         </ol>
@@ -656,9 +673,6 @@
       <div class="container faq-grid">
         <div class="faq-lead">
           <h2 class="section-title">Частые вопросы</h2>
-          <p class="section-desc">
-            Что стоит знать перед установкой
-          </p>
         </div>
 
         <div class="faq-list">
@@ -669,6 +683,26 @@
             </div>
           </details>
 
+          <details class="faq-item">
+            <summary>Где ещё можно проверить текст?</summary>
+            <div class="faq-body">Нажмите значок расширения и вставьте текст в окно быстрой проверки. Для работы с документом откройте боковую панель. На отдельных сайтах проверку можно отключить.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Как принять правки с клавиатуры?</summary>
+            <div class="faq-body">Нажимайте Alt + ← и Alt + →, чтобы переходить между замечаниями. Alt + Enter принимает первый вариант, Esc закрывает карточку. В списке замечаний можно отменить правку.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Как настроить тон текста для разных сайтов?</summary>
+            <div class="faq-body">Для рабочей почты выберите деловой тон, для чата с друзьями — дружелюбный. Есть ещё нейтральный, научный и публицистический. Расширение запоминает выбор для каждого сайта.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Что умеет команда «Перефразировать»?</summary>
+            <div class="faq-body">У неё семь вариантов. Можно сократить текст, упростить формулировку, смягчить тон, исправить логику, убрать шаблонные обороты, сделать текст деловым или дружелюбным. Для этого нужен ИИ.</div>
+          </details>
+          <details class="faq-item">
+            <summary>Как перенести настройки?</summary>
+            <div class="faq-body">Экспортируйте настройки в файл и импортируйте его в другом браузере. Если хотите поделиться только редакционными правилами, используйте командный пакет.</div>
+          </details>
           <details class="faq-item">
             <summary>Куда уходят мои тексты?</summary>
             <div class="faq-body">
@@ -702,7 +736,7 @@
 
     <section class="endplate" aria-label="Скачать MakeSenseCheck">
       <div class="container">
-        <h2>Ваш ход<span>.</span></h2>
+        <h2>Поле правок<span>.</span></h2>
         <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary">Скачать бесплатно ↓</a>
       </div>
       <img src="./assets/hills.webp" width="2172" height="724" alt="" loading="lazy" decoding="async" />
@@ -731,6 +765,6 @@
     </div>
   </footer>
 
-  <script src="./assets/app.js" defer></script>
+  <script src="./assets/app.js?v=field-2" defer></script>
 </body>
 </html>

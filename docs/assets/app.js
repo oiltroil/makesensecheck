@@ -172,7 +172,6 @@
   const editorEl = document.getElementById('demo-editor');
   const counterEl = document.getElementById('demo-badge-counter');
   const statsEl = document.getElementById('demo-stats');
-  const mascotNoteEl = document.getElementById('demo-mascot-note');
   const fixAllBtn = document.getElementById('demo-fix-all');
   const undoBtn = document.getElementById('demo-undo');
   const resetBtn = document.getElementById('demo-reset');
@@ -359,15 +358,6 @@
       statsEl.textContent = count ? 'Осталось ' + count + ' из ' + segments.filter(s => s.type === 'issue').length : '';
       statsEl.classList.toggle('is-clean', count === 0);
     }
-
-
-    if (mascotNoteEl) {
-      if (count === 0) {
-        mascotNoteEl.textContent = 'Больше подсказок нет.';
-      } else {
-        mascotNoteEl.textContent = 'Нажмите на подчёркнутый текст';
-      }
-    }
   }
 
   scenarioTabs.forEach((tab, index) => {
@@ -475,40 +465,40 @@
     idle: {
       code: 'idle',
       trigger: 'Поле пустое или пауза',
-      title: 'Спокойно ждёт ваш текст',
-      desc: 'Когда вы ещё не начали печатать или поставили паузу, морская свинка тихо сидит в углу поля ввода и не отвлекает от работы.',
+      title: 'Ждёт ввода',
+      desc: 'Когда поле пустое, свинка остаётся в углу без счётчика.',
       indicator: '•',
       pillText: 'Готова',
     },
     thinking: {
       code: 'thinking',
       trigger: 'Глубокая проверка ИИ',
-      title: 'Надевает редакционные очки',
-      desc: 'Пока нейросеть разбирает запятые по Розенталю, логику и стиль абзаца, свинка в очках показывает, что проверка уже идёт.',
+      title: 'ИИ проверяет текст',
+      desc: 'Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка.',
       indicator: '...',
       pillText: 'Проверяю',
     },
     alert: {
       code: 'alert',
       trigger: 'Найдены ошибки или правки',
-      title: 'Насторожила правое ушко',
-      desc: 'Если в тексте нашлись опечатки, канцелярит или страдательный залог, свинка приподнимает ушко, а рядом появляется счётчик замечаний.',
+      title: 'Есть замечания',
+      desc: 'Нажмите на счётчик, чтобы посмотреть все замечания. Выберите одно из них, и расширение покажет его в тексте.',
       indicator: '6',
       pillText: '6 замечаний',
     },
     happy: {
       code: 'happy',
       trigger: 'Ошибок нет',
-      title: 'Жмурится от чистого текста',
-      desc: 'После исправления всех замечаний глаза складываются в довольные дуги, а на плашке загорается зелёная галочка.',
+      title: 'Замечаний нет',
+      desc: 'Зелёная галочка означает, что включённые проверки не нашли ошибок.',
       indicator: '✓',
       pillText: 'Текст чист',
     },
     error: {
       code: 'error',
       trigger: 'Провайдер ИИ недоступен',
-      title: 'Хмурит бровки при сбое сети',
-      desc: 'Если у основного провайдера закончился лимит или пропала сеть, свинка предупредит о сбое и предложит переключиться на резерв. Офлайн-проверка продолжает работать.',
+      title: 'Нет связи с ИИ',
+      desc: 'Офлайн-проверка продолжает работать. Если вы настроили запасную модель, можно переключиться на неё.',
       indicator: '!',
       pillText: 'Нет связи с ИИ',
     },
