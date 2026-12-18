@@ -27,7 +27,7 @@ import type {
   UpdateCheckResult,
 } from '../types';
 import { applyBatchIssuesToText, applySingleIssueToText } from '../core/issueApplier';
-import { chooseEdits } from '../core/issueRanges';
+import { chooseEdits, isBatchFixable } from '../core/issueRanges';
 import { captureEditorSelection, mapEditorSelection, restoreEditorSelection, type EditorSelection } from '../content/dom/fieldAdapter';
 import type { MscMessage } from '../types/messages';
 import {
@@ -360,7 +360,7 @@ export const PopupApp: React.FC = () => {
     if (res.appliedCount === 0) return;
     const before = snapshot();
     let selection = before.selection;
-    for (const edit of chooseEdits(sandboxText, issue ? [issue] : sandboxIssues, replacement).keys()) {
+    for (const edit of chooseEdits(sandboxText, issue ? [issue] : sandboxIssues.filter(isBatchFixable), replacement).keys()) {
       if (selection) selection = mapEditorSelection(selection, edit.start,
         edit.start + edit.originalFragment.length, edit.replacement.length);
     }
@@ -734,14 +734,14 @@ export const PopupApp: React.FC = () => {
                   Найдено: {sandboxIssues.length}
                   {sandboxMeta ? ` · ${sandboxMeta}` : ''}
                 </span>
-                {sandboxIssues.some((i) => i.replacements.length > 0) && (
+                {sandboxIssues.some(isBatchFixable) && (
                   <button
                     type="button"
                     onClick={() => applySandboxFix()}
                     className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-[3px] border border-brand-600 px-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:border-brand-400 dark:text-brand-400 dark:hover:bg-brand-950"
                   >
                     <CheckCheck className="h-3 w-3" aria-hidden="true" />
-                    Принять все
+                    {sandboxIssues.every(isBatchFixable) ? 'Принять все' : 'Исправить явные'}
                   </button>
                 )}
               </div>
@@ -781,6 +781,7 @@ export const PopupApp: React.FC = () => {
                         </button>
                       </div>
                       <p className="mb-1.5 text-xs leading-normal text-slate-600 dark:text-slate-300">
+                        {issue.replacements.length > 0 && !isBatchFixable(issue) && <strong>Вручную · </strong>}
                         {issue.explanation}
                       </p>
                       {issue.replacements.length > 0 && (

@@ -92,7 +92,7 @@ const TAKOI_ZHE_KAK_RE =
 
 // Unambiguous vocatives (обращения) at start of sentence followed by 1st/2nd person / imperative / question / greeting
 const VOCATIVE_GROUP_RE =
-  /(?:^|(?<=[.!?\n]\s*))(Коллеги|Друзья|Ребята|Господа|Товарищи)\s+(прошу|подскажите|давайте|смотрите|проверьте|напомните|привет|здравствуйте|добрый|доброе|спасибо|пожалуйста|помогите|обратите|поддержите|не\s+забудьте|расскажите|уточните|посмотрите|отправьте|кому|кто|кого|где|куда|когда|как|почему|зачем|сколько|а|вы|мы)(?![А-Яа-яЁё])/g;
+  /(?:^|(?<=[.!?\n]\s*))(Коллеги|Друзья|Ребята|Господа|Товарищи)\s+(прошу|подскажите|пришлите|приходите|сообщите|напишите|передайте|давайте|смотрите|проверьте|напомните|привет|здравствуйте|добрый|доброе|спасибо|пожалуйста|помогите|обратите|поддержите|не\s+забудьте|расскажите|уточните|посмотрите|отправьте|кому|кто|кого|где|куда|когда|как|почему|зачем|сколько|а|вы|мы)(?![А-Яа-яЁё])/g;
 
 const VOCATIVE_NAME_START_RE =
   /(?:^|(?<=[.!?\n]\s*))([А-ЯЁ][а-яё]{2,18})\s+(ты|вы|а|где|куда|когда|как|почему|зачем|сколько|пожалуйста|спасибо|привет|здравствуй|здравствуйте|не|подпишите|проверьте|пришлите|отправьте|посмотрите|подскажите|напомните|помогите|посмотри|скажи|помоги|проверь|пришли|отправь)(?![А-Яа-яЁё])/g;
@@ -105,7 +105,7 @@ const VOCATIVE_RESPECT_RE =
 
 // Sentence-start interjections & polite discourse markers ("Ой забыл", "О ужас где", "Скажите вы помните")
 const INTERJECTION_START_RE =
-  /(?:^|(?<=[.!?\n]\s*))(Ой|Ах|Увы|Эх|Пожалуйста|Океюшки|О\s+ужас|О\s+боже|Господи)\s+([а-яё]{1,})/g;
+  /(?:^|(?<=[.!?\n]\s*))(Ой|Ах|Увы|Эх|Пожалуй|Пожалуйста|Океюшки|О\s+ужас|О\s+боже|Господи)\s+([а-яё]{1,})/g;
 
 const SKAZHITE_START_RE =
   /(?:^|(?<=[.!?\n]\s*))(Скажите|Подскажите)\s+(вы|ты|пожалуйста|а|кто|где|куда|когда|как|почему|зачем|сколько)(?![А-Яа-яЁё])/g;
@@ -240,6 +240,11 @@ export function runRussianPunctuationCheck(
   TAK_KAK_COMMA_RE.lastIndex = 0;
   while ((m = TAK_KAK_COMMA_RE.exec(text)) !== null) {
     const prevLower = m[1].toLowerCase();
+    if (prevLower === 'чем') {
+      pushIssue('msc-local-p2-comparison-' + m.index, m.index, m.index + m[0].length, m[0],
+        [m[0].replace(/так(?=[ \t]+как)/i, '$&,')], 'В сравнении «чем так, как …» запятая ставится после «так».');
+      continue;
+    }
     if (TAK_KAK_PREV_STOP.has(prevLower)) continue;
     if (dictionaryReadings(prevLower).some((p) => p.tag.MOod === 'impr')) continue;
     const afterTakKak = text.slice(m.index + m[0].length, m.index + m[0].length + 40).toLowerCase();
@@ -259,6 +264,11 @@ export function runRussianPunctuationCheck(
   UNCLOSED_PARENTHETICAL_RE.lastIndex = 0;
   while ((m = UNCLOSED_PARENTHETICAL_RE.exec(text)) !== null) {
     if (PARENTHETICAL_PREV_STOP.has(m[1].toLowerCase())) continue;
+    if (/^ну$/i.test(m[1]) && /^пожалуйста$/i.test(m[2])) continue;
+    // «Мне кажется, …» is a predicate, unlike «Я, кажется, …».
+    if (m[2].toLowerCase() === 'кажется' &&
+        (dictionaryReadings(m[1].toLowerCase()).some(p => p.tag.CAse === 'datv') ||
+          /^[ \t]+что(?![а-яё])/i.test(text.slice(m.index + m[0].length)))) continue;
     pushIssue(
       `msc-local-p2-paren-open-${m.index}`,
       m.index,
@@ -423,9 +433,17 @@ export function runRussianPunctuationCheck(
     );
   };
 
+  // A full first name and patronymic are a vocative only before a request.
+  for (const m of text.matchAll(/(?:^|(?<=[.!?\n][ \t]*))([А-ЯЁ][а-яё]{1,20}[ \t]+[А-ЯЁ][а-яё]{2,20}(?:ич|на))(?=[ \t]+(?:можно|будьте|прошу|пожалуйста|подскажите|помогите|скажите|проверьте|здравствуйте|добрый)(?![а-яё]))/g)) {
+    if (!isVocativeFirstName(m[1].split(/[ \t]/)[0])) continue;
+    pushIssue('msc-local-p2-vocname2-' + m.index, m.index, m.index + m[0].length,
+      m[0], [m[0] + ','], 'Имя и отчество в обращении отделяются запятой.');
+  }
+
   VOCATIVE_NAME_START_RE.lastIndex = 0;
   while ((m = VOCATIVE_NAME_START_RE.exec(text)) !== null) {
     if (!isVocativeFirstName(m[1])) continue;
+    if (m[2] === 'не' && !nextWordReadings(text.slice(m.index + m[0].length)).some(p => p.tag.MOod === 'impr')) continue;
     pushIssue(
       `msc-local-p2-vocname1-${m.index}`,
       m.index,
@@ -467,6 +485,7 @@ export function runRussianPunctuationCheck(
     const interj = m[1].toLowerCase();
     const nextW = m[2].toLowerCase();
     if (interj === 'ой' && nextW === 'ли') continue;
+    if (['ах', 'ох'].includes(interj) && ['ты', 'вы'].includes(nextW)) continue;
     if ((interj === 'увы' || interj === 'ах') && nextW === 'и') continue;
     if (nextW.length === 1 && nextW !== 'а') continue;
     pushIssue(
@@ -481,6 +500,8 @@ export function runRussianPunctuationCheck(
 
   SKAZHITE_START_RE.lastIndex = 0;
   while ((m = SKAZHITE_START_RE.exec(text)) !== null) {
+    // Let the imperative rule handle both commas in one correction.
+    if (m[2] === 'пожалуйста') continue;
     pushIssue(
       `msc-local-p2-skazhite-${m.index}`,
       m.index,

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/constants';
 import { runLocalSpellcheck } from '../src/core/localSpellcheck';
 import { chooseEdits, issueEdit, issueMark } from '../src/core/issueRanges';
-import { applyBatchIssuesToText, applySingleIssueToText } from '../src/core/issueApplier';
+import { applyBatchIssuesToText, applySingleIssueToText, replayFirstSuggestions } from '../src/core/issueApplier';
 import { replayEdits } from '../src/content/hooks/useUndoStack';
 
 beforeAll(() => {
@@ -65,7 +65,14 @@ it.each([
   ['📨 Ошыбка,текст.', '📨 Ошибка, текст.'],
 ])('исправления сохраняют остальное содержимое — %s', async (text, expected) => {
   const issues = await check(text);
-  expect(applyBatchIssuesToText(text, issues).text).toBe(expected);
+  expect(replayFirstSuggestions(text, issues).text).toBe(expected);
+  const batch = applyBatchIssuesToText(text, issues);
+  // Complete a mixed edit using the actions available on the remaining cards.
+  let reviewed = batch;
+  for (const issue of [...batch.remainingIssues].reverse()) {
+    reviewed = applySingleIssueToText(reviewed.text, reviewed.remainingIssues, issue, issue.replacements[0]);
+  }
+  expect(reviewed.text).toBe(expected);
   expect(replayEdits(text, [...chooseEdits(text, issues).keys()])).toBe(expected);
 });
 

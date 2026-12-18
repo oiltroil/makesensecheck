@@ -55,6 +55,27 @@ test('Исправление последнего замечания одной 
   await expect(drawer).not.toContainText('Замечаний нет');
 });
 
+test('пакетная правка оставляет совет по стилю открытым до ручного подтверждения', async () => {
+  const { input, badge } = await openDraft('Ошыбка в письме. В июле месяце запустим проект.');
+  await badge.click();
+  const drawer = page.getByRole('dialog', { name: 'Замечания MakeSenseCheck' });
+  await drawer.getByRole('button', { name: 'Исправить явные (1)' }).click();
+  await expect(input).toHaveValue('Ошибка в письме. В июле месяце запустим проект.');
+  await expect(drawer).toContainText('Вручную');
+  await expect(drawer.getByRole('button', { name: /Исправить (явные|всё)/ })).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'В июле', exact: true }).click();
+  await expect(input).toHaveValue('Ошибка в письме. В июле запустим проект.');
+});
+
+test('пакет исправляет опечатку и зависимую запятую одной транзакцией', async () => {
+  const { input, badge } = await openDraft('Я незнаю что делать.');
+  await badge.click();
+  await page.getByRole('button', { name: 'Исправить всё (2)' }).click();
+  await expect(input).toHaveValue('Я не знаю, что делать.');
+  await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(input).toHaveValue('Я незнаю что делать.');
+});
+
 test('Во время композиции и последующего быстрого ввода нельзя принять устаревшие правки', async () => {
   const { input, badge } = await openDraft(original);
   await badge.click();

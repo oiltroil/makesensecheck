@@ -1,4 +1,4 @@
-import { chooseEdits } from './issueRanges';
+import { chooseEdits, isBatchFixable } from './issueRanges';
 import type { IssueCategory, TextIssue } from '../types';
 import { collectCleanFixedSentences, type EditedRange } from './acceptedFixes';
 
@@ -67,8 +67,14 @@ export function applyBatchIssuesToText(
   issues: TextIssue[],
   category?: IssueCategory
 ): ApplyIssuesResult {
-  const candidates = category ? issues.filter(i => i.category === category) : issues;
+  const candidates = issues.filter(i => (!category || i.category === category) && isBatchFixable(i));
   return applyChosen(text, issues, chooseEdits(text, candidates));
+}
+
+// For benchmark replay of the first suggestions, including manual-only ones.
+// UI actions must use the guarded batch or apply an explicit single choice.
+export function replayFirstSuggestions(text: string, issues: TextIssue[]): ApplyIssuesResult {
+  return applyChosen(text, issues, chooseEdits(text, issues));
 }
 
 function applyChosen(text: string, issues: TextIssue[], chosen: ReturnType<typeof chooseEdits>): ApplyIssuesResult {

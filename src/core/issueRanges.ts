@@ -35,6 +35,52 @@ export function conflict(a: { start: number; end: number }, b: { start: number; 
   return a.start === b.start && a.end === b.end || a.start < b.end && b.start < a.end;
 }
 
+// Manual decisions stay on their cards. Only local, reversible edits from
+// known rule families may enter a batch, including a category-filtered one.
+export function isBatchFixable(issue: TextIssue): boolean {
+  const fix = issue.replacements[0];
+  const from = issue.originalFragment;
+  if (issue.source !== 'local' || !issue.id.startsWith('msc-local-') || !fix || fix === from || /[\r\n\uFFFC]/.test(from + fix)) return false;
+  if (issue.category === 'punctuation') {
+    // Don't rewrite words, reorder tokens or remove punctuation in a bulk action.
+    const normalize = (s: string) => s.replace(/[,\p{Zs}\t]/gu, '');
+    return issue.replacements.length === 1 && normalize(from) === normalize(fix) &&
+      !/-(?:vocname\d|takkak2|grnd)-/.test(issue.id) &&
+      (!issue.id.includes('-interj-') || /^пожалуй(?:ста)? /i.test(from)) &&
+      (!issue.id.includes('-paren-open-') || /пожалуйста,/i.test(from)) &&
+      (from.match(/,/g)?.length ?? 0) <= (fix.match(/,/g)?.length ?? 0);
+  }
+  if (issue.category !== 'spelling') return false;
+  if (/^msc-local-(?:layout-|mix-|dup-|gram-|morph-|word-break-|sp-known-)/.test(issue.id)) {
+    return issue.replacements.length === 1;
+  }
+  if (/^msc-local-syn-(?:gov|sv|prep-agr|coord-subj|abbr)-/.test(issue.id)) return issue.replacements.length === 1;
+  if (issue.id.startsWith('msc-local-syn-tsya-')) {
+    return issue.replacements.length === 1 && from.replace(/ть?ся$/i, '') === fix.replace(/ть?ся$/i, '');
+  }
+  if (!issue.id.startsWith('msc-local-sp-')) return false;
+  const a = from.toLowerCase(), b = fix.toLowerCase();
+  if (!/^[а-яё]{4,}$/u.test(a) || !/^[а-яё]+$/u.test(b)) return false;
+  // A swap or a repeated key is stronger evidence than a fuzzy dictionary guess.
+  let k = 0;
+  while (k < a.length && a[k] === b[k]) k++;
+  if (a.length === b.length && k + 1 < a.length &&
+      a[k] === b[k + 1] && a[k + 1] === b[k] && a.slice(k + 2) === b.slice(k + 2)) return true;
+  if (k > 0 && a[k - 1] === a[k] && a.slice(k + 1) === b.slice(k)) {
+    return !b.endsWith('ись') || issue.replacements.length === 1;
+  }
+  if (b.endsWith('те') && a === b.replace(/(?:и|ь)те$/, 'те')) return true;
+  if (a.length >= 5 && b.length === a.length + 1 && a.slice(k) === b.slice(k + 1) &&
+      (b[k] === b[k - 1] || issue.replacements.slice(1).every(other => other.length !== b.length))) return true;
+  if (/[лм]ься$/.test(a) && b === a.replace(/ься$/, 'ся')) return true;
+  if (a.length >= 7 && a.slice(k + 1) === b.slice(k + 1) && a.length === b.length &&
+      issue.replacements.slice(1).every(other => other.length !== a.length ||
+        other.toLowerCase().split('').filter((c,i) => c !== a[i]).length > 1)) return true;
+  if (issue.replacements.length !== 1 || (a.length < 6 && b.length <= a.length)) return false;
+  return a.slice(k + 1) === b.slice(k + 1) || a.slice(k) === b.slice(k + 1) ||
+    (a.length >= 8 && a.slice(k + 1) === b.slice(k));
+}
+
 export function chooseEdits(text: string, issues: TextIssue[], singleReplacement?: string) {
   const candidates: { issue: TextIssue; edit: IssueEdit }[] = [];
   for (const issue of issues) {

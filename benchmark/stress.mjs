@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const name = process.argv[2] ?? 'refined';
-assert(['current', 'baseline', 'next', 'refined'].includes(name));
+assert(/^[\w-]+$/.test(name));
 if (!global.gc) throw Error('Run with --expose-gc');
 const engine = await import('../tmp/engine-' + name + '.mjs');
 globalThis.chrome = {runtime:{ getURL: p => p }};
@@ -48,4 +48,4 @@ for (let cycle=0; cycle<4; cycle++) {
 }
 const result = {name, node:process.version, samples, rowsPerCycle:dev.length, heapMiB};
 console.log(result);
-writeFileSync('benchmark/results/' + name + '-stress.json', JSON.stringify(result,null,2)+'\n');
+writeFileSync((process.argv.includes('--tmp') ? 'tmp/' : 'benchmark/results/') + name + '-stress.json', JSON.stringify(result,null,2)+'\n');

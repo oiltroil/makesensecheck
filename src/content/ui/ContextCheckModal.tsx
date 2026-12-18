@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { CheckResult, DetectedTone, TextIssue, TextTone } from '../../types';
 import { CATEGORY_META } from '../../core/constants';
+import { isBatchFixable } from '../../core/issueRanges';
 import { applyBatchIssuesToText, applySingleIssueToText } from '../../core/issueApplier';
 import { computeTextStatistics } from '../../core/textStats';
 import { BrandLogo } from '../../shared/BrandLogo';
@@ -84,7 +85,7 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
 
   const stats = useMemo(() => computeTextStatistics(text, issues), [text, issues]);
   const fixableCount = useMemo(
-    () => issues.filter((i) => i.replacements.length > 0).length,
+    () => issues.filter(isBatchFixable).length,
     [issues]
   );
 
@@ -182,7 +183,7 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
                 className="inline-flex items-center gap-[5px] rounded-[6px] bg-brand-600 px-[11px] py-[5px] text-[12.5px] font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
               >
                 <CheckCheck className="h-[14px] w-[14px]" aria-hidden="true" />
-                Исправить всё ({fixableCount})
+                Исправить {fixableCount === issues.length ? 'всё' : 'явные'} ({fixableCount})
               </button>
             )}
             {history.length > 0 && (
@@ -289,7 +290,7 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
                     {meta.shortLabel}
                   </span>
                   <span className="ml-auto text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
-                    {issue.source === 'llm' ? 'ИИ' : 'Офлайн'}
+                    {issue.source === 'llm' ? 'ИИ' : 'Офлайн'}{issue.replacements.length > 0 && !isBatchFixable(issue) && ' · Вручную'}
                   </span>
                 </div>
 

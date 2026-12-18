@@ -1,3 +1,4 @@
+import { nextWordReadings } from './russianMorphAnalyzer';
 import type { TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
 
@@ -472,6 +473,11 @@ export function runHumanizerCheck(text: string, mask: MaskMatcher): TextIssue[] 
       const end = start + m[0].length;
       if (isIgnored(start, end)) continue;
 
+      // A named agent («банком», «оператором», «партнёрами») is already
+      // present. Replacing the passive with «мы» would change responsibility.
+      if (item.rule.replacements.some(r => /^мы /.test(r)) &&
+          nextWordReadings(text.slice(end, end + 50)).some(p =>
+            p.tag.CAse === 'ablt' && ['NOUN', 'NPRO', 'ADJF'].includes(p.tag.POS ?? ''))) continue;
       const original = m[0];
       const replacements = item.rule.replacements.map((r) => matchInitialCase(original, r));
 

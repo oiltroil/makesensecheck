@@ -9,7 +9,7 @@ import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck, convertTextLayout } from './layoutDetector';
 import { LruCache } from './lruCache';
-import { conflict, editBounds } from './issueRanges';
+import { conflict, editBounds, isBatchFixable } from './issueRanges';
 import { runRussianGrammarCheck } from './russianGrammarRules';
 import { runRussianMorphologyCheck } from './russianMorphologyRules';
 import {
@@ -131,6 +131,8 @@ function isObviousCyrillicTypoWithoutSuggestion(lower: string): boolean {
 }
 // Recognition only. Adding these forms to the suggestion dictionary would
 // introduce slang as a replacement in otherwise formal correspondence.
+// Accept colloquial or technical forms without proposing them as fixes.
+const ACCEPT_ONLY = /^(?:штроб(?:а|у|ы|ой|е|ам|ами|ах)?|оборонк(?:а|е|и|у|ой)|репит(?:е|а|у|ом)?|родаки|родаков|магаз(?:а|у|е|ом)?|спасиб|боись|пёрл(?:ы|ов|ам|ами|ах)|прог(?:а|у|е|ой|и|ами|ах)|могёт|ути|еба(?:ть|л[аои]?)(?:ся|сь)?|еби(?:сь|тесь)|ноунейм(?:а|ов|ам|ы|е|ом|ами|ах)?|заспидранить|пкшн(?:ая|ой|ый|ые|ом|ых)|шавух(?:а|е|у|и|ой)|фурри)$/i;
 const INFORMAL_WORD = /^(?:(?:скуф|думер|бумер|зумер|хилер|дамагер|читер|чит|диз|бутер|толкан|спавн|респавн|баф|дебаф|лут|гринд|крафт)(?:а|у|ом|е|ы|ов|ам|ами|ах)?|(?:хил|сидуш|бутыля)к(?:а|и|е|у|ой|ою|ам|ами|ах)|няшн(?:ый|ая|ое|ые|ого|ой|ому|ым|ую|ых|ыми|ом)|(?:скип|лут)а(?:ть|ю|ешь|ет|ем|ете|ют|л[аои]?|й|йте)|спавн(?:иться|ится|ятся|имся|итесь|ился|илась|ились)|фильм(?:ец|ца|цу|цем|це|цы|цев)|исекай|ребзь|нехило|впадлу|чё|малёх|малёха)$/i;
 
 function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: Set<string>): boolean {
@@ -413,6 +415,7 @@ export async function runLocalSpellcheck(
 
       const adjacent = prevEnd >= 0 && /^[ \t]+$/.test(text.slice(prevEnd, start));
       const preceding = adjacent ? prevWord : '';
+      const precedingEnd = prevEnd;
       // 2a. Accidental immediate word repetition ("и и", "на на", "в в")
       if (
         prevWord &&
@@ -453,7 +456,9 @@ export async function runLocalSpellcheck(
         continue;
       }
 
-      if (customSet.has(lower) || grammarCovers(start, end) || INFORMAL_WORD.test(lower)) continue;
+      if (lower === 'гига' && /(?:^|\s)(?:два|три|четыре)(?:[ \t]+[а-яё]+)?[ \t]+$/i.test(text.slice(Math.max(0, start - 34), start))) continue;
+      if (lower === 'мана' && /^(?:какого|этого|того|моего|нашего)$/.test(preceding.toLowerCase())) continue;
+      if (customSet.has(lower) || grammarCovers(start, end) || INFORMAL_WORD.test(lower) || ACCEPT_ONLY.test(lower)) continue;
 
       // Optional unambiguous yoification
       if (options.enableYoification && UNAMBIGUOUS_YO_MAP[lower]) {
@@ -610,8 +615,24 @@ export async function runLocalSpellcheck(
           new Set(rankedSuggestions.map((s) => matchWordCase(word, s)))
         ).slice(0, 3);
 
+        // Keep a mistyped «пожалуйста» and the commas around it together.
+        // Consume only the word and its leading space, never the verb's markup.
+        if (options.enablePunctuation && options.enableLocalPunctuation &&
+            suggestions[0] === 'пожалуйста' && preceding &&
+            dictionaryReadings(preceding).some(p => p.tag.MOod === 'impr')) {
+          const left = precedingEnd;
+          const suffix = /^[ \t]+[а-яё]/i.test(text.slice(end, end + 32)) ? ',' : '';
+          issues.push({
+            id: 'msc-local-sp-known-please-' + start, source: 'local', category: 'spelling',
+            originalFragment: text.slice(left, end), startOffset: left, endOffset: end,
+            replacements: [',' + text.slice(left, start) + 'пожалуйста' + suffix],
+            contextSnippet: getContextSnippet(text, left, end),
+            explanation: 'В просьбе «пожалуйста» пишется с «й» и выделяется запятыми.',
+          });
+          continue;
+        }
         issues.push({
-          id: `msc-local-sp-${start}`,
+          id: `msc-local-sp-${isCommonRussianTypo(lower) ? 'known-' : ''}${start}`,
           category: 'spelling',
           originalFragment: word,
           contextSnippet: getContextSnippet(text, start, end),
@@ -623,6 +644,40 @@ export async function runLocalSpellcheck(
         });
       }
     }
+    }
+  }
+
+  // A corrected predicate can expose a missing comma. Re-evaluate only
+  // adjacent conjunctions, without feeding any other fixes back into spelling.
+  // Anchor the insertion at the space so both edits survive a single undo step.
+  if (options.enableLocalPunctuation && options.enablePunctuation &&
+      /[ \t](?:что|если|когда|где|почему)[ \t]/i.test(text)) {
+    const commaOffsets = new Set(issues.filter(i => i.category === 'punctuation').map(i => editBounds(i).start));
+    for (const issue of issues.slice()) {
+      if (issue.category !== 'spelling' || loadedCustomSet.has(issue.originalFragment.toLowerCase()) ||
+          !isBatchFixable(issue)) continue;
+      const start = issue.endOffset;
+      const after = text.slice(start, start + 96);
+      const match = /^([ \t]+)(что|если|когда|где|почему)(?![\p{L}\d_-])[ \t]+([а-яё]+)(?![\p{L}\d_-])/iu.exec(after);
+      if (!match || /^(?:угодно|попало|бы|то|ли|нибудь|либо|за|только)$/i.test(match[3])) continue;
+      const head = issue.replacements[0].toLowerCase();
+      const marker = match[2].toLowerCase();
+      const asks = /^(?:не )?(?:знаю|знаем|знаете|знает|понимаю|понимаем|помню|помним|скажите|подскажите|уточните)$/.test(head);
+      if (!(asks && marker !== 'если') &&
+          !(marker === 'что' && /^(?:уверен[аы]?|казалось|кажется|верить|думаю|считаю|сказал[аои]?|сообщил[аои]?)$/.test(head)) &&
+          !(marker === 'если' && /^(?:против|изменить|нравится|понравилось)$/.test(head))) continue;
+      const tail = after.slice(match[1].length + marker.length).split(/[.,;:!?\n]/, 1)[0].trim();
+      if (!/^уверен[аы]?$/.test(head) && !tail.split(/\s+/).slice(0, 5).some(w => dictionaryReadings(w.toLowerCase())
+        .some(p => ['VERB', 'INFN', 'PRTS', 'PRED'].includes(p.tag.POS ?? '')))) continue;
+      const fragment = match[1] + match[2], end = start + fragment.length;
+      if (isMasked(start, end) || commaOffsets.has(start)) continue;
+      commaOffsets.add(start);
+      issues.push({
+        id: 'msc-local-dependent-' + start, source: 'local', category: 'punctuation',
+        originalFragment: fragment, startOffset: start, endOffset: end, replacements: [',' + fragment],
+        contextSnippet: getContextSnippet(text, start, end),
+        explanation: 'Перед придаточной частью нужна запятая.',
+      });
     }
   }
 

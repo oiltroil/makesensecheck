@@ -108,6 +108,27 @@ export function rankInContext(
     }
   }
 
+  // Preserve the ending of nouns like «станцыя» instead of ranking
+  // a different case higher. Require a real dictionary form.
+  if (/цы(?:я|ю|ей|ями|ям|ях)$/.test(typo)) {
+    const fixed = typo.replace(/цы(?=я|ю|ей|ями|ям|ях)/, 'ци');
+    if (dictParses(morph, fixed).some(p => p.tag.POS === 'NOUN')) return [fixed];
+  }
+  // A stray soft sign before -ся can make a past or personal form
+  // resemble an infinitive. Keep the tense/person of the verb when possible.
+  if (/[лм]ься$/.test(typo)) {
+    const finite = typo.replace(/ься$/, 'ся');
+    if (dictParses(morph, finite).some(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc')) {
+      return [finite, ...words.filter(w => w !== finite)].slice(0, 3);
+    }
+  }
+  if (/ат$/.test(typo) && nextLower === 'при' && prevLower &&
+      dictParses(morph, prevLower).some(p => p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing')) {
+    const present = typo.slice(0, -1) + 'ет';
+    if (dictParses(morph, present).some(p => p.tag.TEns === 'pres' && p.tag.PErs === '3per')) {
+      return [present, ...words.filter(w => w !== present)].slice(0, 3);
+    }
+  }
   if (words.length < 2) return words.slice(0, 3);
 
   const prevParses = prevLower ? dictParses(morph, prevLower) : [];
@@ -148,6 +169,26 @@ export function rankInContext(
         hasProper,
         Boolean(context.isCapitalized)
       );
+
+    // Match the preceding singular subject before a verb, and the neuter
+    // subject after a past-tense verb («пришло подтверждение»).
+    if (prevIsNoun && prevParses.some(p => p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing') &&
+        parses.some(p => p.tag.POS === 'VERB' && p.tag.PErs === '3per' && p.tag.NMbr === 'sing')) score -= 0.32;
+    if (prevParses.some(p => p.tag.TEns === 'past' && p.tag.GNdr === 'neut') &&
+        parses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.GNdr === 'neut')) score -= 0.42;
+    if (nextParses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'gent' && p.tag.NMbr === 'plur') &&
+        parses.some(p => p.tag.POS === 'NUMR')) score -= 0.5;
+    if (prevLower === 'за' && parses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'ablt') &&
+        /м$/.test(typo)) score -= 0.36;
+
+    // A plural nominative immediately following a sentence-initial verb
+    // favours a matching predicate over a singular imperative («появись»).
+    if (!prevLower && nextParses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.NMbr === 'plur') &&
+        parses.some(p => p.tag.POS === 'VERB' && p.tag.TEns === 'past' && p.tag.NMbr === 'plur')) score -= 0.45;
+    if (prevIsNoun && prevParses.some(p => p.tag.CAse === 'nomn' && p.tag.GNdr === 'neut') &&
+        parses.some(p => p.tag.POS === 'VERB' && p.tag.TEns === 'past' && p.tag.GNdr === 'neut')) score -= 0.3;
+    if (/^(?:потеря|спутанность|состояние|потерял|лишился|лишилась|без)$/.test(prevLower) &&
+        word === 'сознания') score -= 0.7;
 
     // 1. Imperative request at sentence start
     if (

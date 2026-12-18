@@ -176,7 +176,7 @@ const INDEFINITE_RE =
 
 // Emphatic particle "-то" after adverbs/pronouns ("этом то" -> "этом-то", "так то" -> "так-то", "вообще то" -> "вообще-то")
 const EMPHATIC_TO_RE =
-  /(?<![\p{L}\d_-])(вообще|так|теперь|этом|этого|сам|сама|само|сами|самого|самой|самих|тут|там|здесь|сейчас|потом|тогда)[^\S\r\n]+(то)(?![\p{L}\d_-])/giu;
+  /(?<![\p{L}\d_-])(вообще|так|теперь|этом|этого|наконец|я|ты|он|она|мы|вы|они|сам|сама|само|сами|самого|самой|самих|тут|там|здесь|сейчас|потом|тогда)[^\S\r\n]+(то)(?![\p{L}\d_-])/giu;
 
 // "тоже" + neuter singular noun ("тоже блюдо" -> "то же блюдо")
 const TOZHE_NEUT_NOUN_RE =
@@ -594,6 +594,11 @@ export function runRussianMorphologyCheck(
     const after = text.slice(m.index + m[0].length);
     if (isDemonstrativeTo(after) || /^\s*:/.test(after)) continue;
     const clauseLeft = text.slice(Math.max(0, m.index - 80), m.index).split(/[.!?;\n]/).pop()!.toLowerCase();
+    if (/^(?:я|ты|он|она|мы|вы|они)$/i.test(m[1])) {
+      const next = nextWordReadings(after);
+      if (!next.some(p => p.tag.MOod === 'indc') && !/^[ \t]+(?:себе|же|ведь|уж)(?![а-яё])/i.test(after)) continue;
+      if (/(?:^|[^а-яё])то[ \t]+$/i.test(clauseLeft) || /^[^.!?\n]{1,60},\s*то\s/i.test(after)) continue;
+    }
     // Never turn conditional correlative "если ... так то ..." / "когда ... то ..." into "-то"
     if (/(?:^|[^а-яё])(?:если|когда|раз|коль|ежели)(?![а-яё])/.test(clauseLeft)) continue;
     if (m[1].toLowerCase() === 'так' && /(?:^|[^а-яё])(?:и|а|не)\s+$/.test(clauseLeft)) continue;

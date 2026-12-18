@@ -1,3 +1,4 @@
+import { isBatchFixable } from '../../core/issueRanges';
 import React, { useMemo, useState } from 'react';
 import {
   CheckCheck,
@@ -94,12 +95,12 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   );
 
   const fixableCount = useMemo(
-    () => filteredIssues.filter((i) => i.replacements.length > 0).length,
+    () => filteredIssues.filter(isBatchFixable).length,
     [filteredIssues]
   );
 
   const spellingFixableCount = useMemo(
-    () => issues.filter((i) => i.category === 'spelling' && i.replacements.length > 0).length,
+    () => issues.filter((i) => i.category === 'spelling' && isBatchFixable(i)).length,
     [issues]
   );
 
@@ -273,7 +274,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
           >
             <CheckCheck className="h-[15px] w-[15px]" aria-hidden="true" />
             {filter === 'all'
-              ? `Исправить всё (${fixableCount})`
+              ? `Исправить ${fixableCount === filteredIssues.length ? 'всё' : 'явные'} (${fixableCount})`
               : `Исправить выбранные (${fixableCount})`}
           </button>
 
@@ -383,6 +384,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
                 </div>
 
                 <p className="mb-[7px] text-[13px] leading-[1.4] text-slate-600 dark:text-slate-300">
+                  {issue.replacements.length > 0 && !isBatchFixable(issue) && <strong>Вручную · </strong>}
                   {issue.explanation}
                 </p>
 

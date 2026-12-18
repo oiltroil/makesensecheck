@@ -135,7 +135,7 @@ const REDUNDANT_PHRASE_RE =
   /(?<![\p{L}\d_-])(?:(в[ \t\u00a0]+(?:январе|феврале|марте|апреле|мае|июне|июле|августе|сентябре|октябре|ноябре|декабре))[ \t\u00a0]+месяце|(прейскурант(?:а|у|ом|е|ы|ов|ам|ами|ах)?)[ \t\u00a0]+цен|перв(?:ый|ого|ому|ым|ом)[ \t\u00a0]+(дебют(?:а|у|ом|е)?)|(объедин(?:ить|ил[аио]?|им|ите|яют|яет|ять))[ \t\u00a0]+вместе(?!\s+со?(?!\p{L})))(?![\p{L}\d_-])/giu;
 
 const ODET_CLOTHES_RE =
-  /(?<![\p{L}\p{N}_-])(оде(?:ть|л[аои]?|ну|нешь|нет|нем|нете|нут|нь(?:те)?|вать|вай(?:те)?|ваю|ваешь|вает|ваем|ваете|вают|вал[аои]?))[ \t\u00a0]+((?:[а-яё-]+[ \t\u00a0]+){0,2}?)(куртку|пальто|шапку|обувь|платье|рубашку|футболку|свитер|джинсы|брюки|костюм|перчатки|очки|маску|наушники|кроссовки|туфли|ботинки|носки|кофту|пиджак|худи|свитшот|кепку|шляпу|шарф|юбку|плащ|шубу|сапоги|каску|ремень|кольцо|жилет|пуховик|тапочки|варежки|шорты|шлем|галстук|сандалии|бельё|белье|одежду)(?![\p{L}\p{N}_-])/giu;
+  /(?<![\p{L}\p{N}_-])(оде(?:ть|л[аои]?|ну|нешь|нет|нем|нете|нут|нь(?:те)?|вать|вай(?:те)?|ваю|ваешь|вает|ваем|ваете|вают|вал[аои]?))[ \t\u00a0]+(?:на[ \t]+себя[ \t]+)?((?:[а-яё-]+[ \t\u00a0]+){0,2}?)(куртку|пальто|шапку|обувь|платье|рубашку|футболку|свитер|джинсы|брюки|костюм|перчатки|очки|маску|наушники|кроссовки|туфли|ботинки|носки|кофту|пиджак|худи|свитшот|кепку|шляпу|шарф|юбку|плащ|шубу|сапоги|каску|ремень|кольцо|жилет|пуховик|тапочки|варежки|шорты|шлем|галстук|сандалии|бельё|белье|одежду)(?![\p{L}\p{N}_-])/giu;
 
 // Conjugated government errors: "оплатил(и/им/ит) за ..." and "игра(ет/ют/л) [adj] значение"
 const OPLATIT_ZA_RE =
@@ -277,6 +277,44 @@ export function runRussianGrammarCheck(
   };
 
   let m: RegExpExecArray | null;
+
+  // Context matters: «привести в соответствие с» is correct, as is
+  // «вмешаться в следствие». Don't replace those phrases unconditionally.
+  if (options.enableSpelling) {
+    for (const m of text.matchAll(/(?<![\p{L}\d_-])(в[ \t]+соответствие[ \t]+с|в[ \t]+следствие|на[ \t]+столько)(?![\p{L}\d_-])/giu)) {
+      const prefix = text.slice(Math.max(0, m.index - 65), m.index);
+      const tail = text.slice(m.index + m[0].length, m.index + m[0].length + 60);
+      let replacement: string;
+      if (/соответствие/i.test(m[0])) {
+        if (/(?:приве|приво|привё)[а-яё]*(?:[ \t]+[а-яё]+){0,5}[ \t]+$/i.test(prefix)) continue;
+        if (!/(?:^|[.!?]\s*|(?:нужно|следует|надо|действ[а-яё]*|работа[а-яё]*|выполн[а-яё]*)[ \t]+)$/i.test(prefix)) continue;
+        replacement = 'в соответствии с';
+      } else if (/следствие/i.test(m[0])) {
+        if (!/^[ \t]+(?:засухи|аварии|ошибки|дождя|урагана|наводнения|поломки|сбоя|болезни|задержки|отмены|ремонта)(?![а-яё])/i.test(tail)) continue;
+        replacement = 'вследствие';
+      } else {
+        if (!/^[ \t]+[а-яё]+,[ \t]+что(?![а-яё])/i.test(tail) ||
+            !nextWordReadings(tail).some(p => ['ADJS', 'ADVB', 'PRED'].includes(p.tag.POS ?? ''))) continue;
+        replacement = 'настолько';
+      }
+      pushIssue('msc-local-gram-context-' + m.index, 'spelling', m.index, m.index + m[0].length,
+        m[0], [matchInitialCase(m[0], replacement)], 'В этом значении пишется «' + replacement + '».');
+    }
+    for (const m of text.matchAll(/(?<![\p{L}\d_-])(?:нет[ \t]+возможности|есть[ \t]+возможность|нужно|необходимо|хочу|можно|просим)[ \t]+([а-яё]{3,}ит)(?![\p{L}\d_-])/giu)) {
+      const verb = m[1].toLowerCase();
+      const readings = dictionaryReadings(verb).filter(p => p.tag.POS === 'VERB' && p.tag.PErs === '3per');
+      if (!readings.length || !dictionaryReadings(verb + 'ь').some(p =>
+        p.tag.POS === 'INFN' && readings.some(v => v.normalize().word === p.word))) continue;
+      const end = m.index + m[0].length;
+      pushIssue('msc-local-gram-inf-' + end, 'spelling', end - verb.length, end, m[1],
+        [matchInitialCase(m[1], verb + 'ь')], 'Здесь нужна неопределённая форма глагола с мягким знаком.');
+    }
+    for (const m of text.matchAll(/(?<![\p{L}\d_-])(?:чей|чь(?:я|[её]|и|его|ему|ей|ю|им|[её]м|их|ими))(то|либо|нибудь)(?![\p{L}\d_-])/giu)) {
+      const stem = m[0].slice(0, -m[1].length);
+      pushIssue('msc-local-morph-pronoun-' + m.index, 'spelling', m.index, m.index + m[0].length,
+        m[0], [stem + '-' + m[1]], 'Неопределённое местоимение с этой частицей пишется через дефис.');
+    }
+  }
 
   // 1. -тся / -ться after unambiguous infinitive triggers
   if (options.enableSpelling) {

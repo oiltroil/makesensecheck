@@ -24,7 +24,7 @@ import {
   computeFinalEditedRanges,
   shiftIssuesAfterEdits,
 } from '../../core/issueApplier';
-import { chooseEdits } from '../../core/issueRanges';
+import { chooseEdits, isBatchFixable } from '../../core/issueRanges';
 import { getSentenceAtOffset, splitIntoSentences } from '../../core/sentenceSplitter';
 import { convertTextLayout } from '../../core/layoutDetector';
 import { stemRussianWord } from '../../core/tautologyDetector';
@@ -883,8 +883,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
   }, [applyIssues]);
 
   const handleFixAll = useCallback((category?: IssueCategory) => {
-    const candidates = issuesRef.current.filter(i => !category || i.category === category);
-    if (applyIssues(candidates) && !category) setIsDrawerOpen(false);
+    const candidates = issuesRef.current.filter(i => (!category || i.category === category) && isBatchFixable(i));
+    if (applyIssues(candidates) && !category && !issuesRef.current.length) setIsDrawerOpen(false);
   }, [applyIssues]);
 
   const replaceSelection = useCallback((

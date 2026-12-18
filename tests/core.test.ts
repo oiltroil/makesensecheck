@@ -796,7 +796,7 @@ describe('14. Надёжность ядра v2.3.0 (скорость кэша, �
   it('единый issueApplier корректно сдвигает оффсеты при одиночной и пакетной замене', () => {
     const text = 'Привет програмист и ошыбка!';
     const iss1: TextIssue = {
-      id: 'i1',
+      id: 'msc-local-sp-7', source: 'local',
       category: 'spelling',
       startOffset: 7,
       endOffset: 17,
@@ -805,7 +805,7 @@ describe('14. Надёжность ядра v2.3.0 (скорость кэша, �
       explanation: 'Опечатка',
     };
     const iss2: TextIssue = {
-      id: 'i2',
+      id: 'msc-local-sp-20', source: 'local',
       category: 'spelling',
       startOffset: 20,
       endOffset: 26,

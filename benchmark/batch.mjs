@@ -1,4 +1,4 @@
-// Replay saved suggestions through the extension's actual "Fix all" code.
+// Replay all saved first suggestions, including those now reserved for review.
 // Run from the project root. Only fully corrected texts count as successes.
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -10,7 +10,7 @@ await build({
   entryPoints: ['src/core/issueApplier.ts'], bundle: true, platform: 'node',
   format: 'esm', outfile: 'tmp/batch-applier.mjs',
 });
-const { applyBatchIssuesToText } = await import('../tmp/batch-applier.mjs');
+const { replayFirstSuggestions } = await import('../tmp/batch-applier.mjs');
 const read = file => JSON.parse(readFileSync('benchmark/' + file + '.json', 'utf8'));
 
 function acceptable({ text, errors }) {
@@ -37,7 +37,7 @@ for (const split of ['holdout', 'blind']) {
         ({ id, category, startOffset, endOffset, replacements, source: 'local',
           originalFragment: text.slice(startOffset, endOffset) }));
       predictions.delete(id);
-      const result = applyBatchIssuesToText(text, issues);
+      const result = replayFirstSuggestions(text, issues);
       if (errors.length) {
         erroneous++;
         if (acceptable(row).has(result.text)) corrected++;
