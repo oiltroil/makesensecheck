@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MakeSenseCheck: проверка русского текста в браузере</title>
-  <meta name="description" content="Расширение для Chrome, Edge и Яндекс.Браузера: быстрая офлайн-орфография без сети, запятые по Розенталю, Pre-Send Guard, командные пакеты правил и локальная Ollama прямо в полях ввода." />
+  <title>MakeSenseCheck — бесплатная проверка русского текста в браузере</title>
+  <meta name="description" content="Исправляйте опечатки и запятые прямо в письмах и чатах. Меняйте раскладку целой фразы и проверяйте текст перед отправкой. Бесплатно, офлайн, без регистрации." />
 
 
   <!-- Favicon (relative paths with version param so Chrome drops cached icons) -->
@@ -18,15 +18,15 @@
   <meta property="og:url" content="https://oiltroil.github.io/makesensecheck/" />
   <meta property="og:site_name" content="MakeSenseCheck" />
   <meta property="og:locale" content="ru_RU" />
-  <meta property="og:title" content="MakeSenseCheck: проверка русского текста в браузере" />
-  <meta property="og:description" content="Проверяйте орфографию и пунктуацию в браузере без отправки текста в сеть. Принимайте исправления по одному или вместе. ИИ подключается по желанию." />
+  <meta property="og:title" content="MakeSenseCheck — бесплатная проверка русского текста в браузере" />
+  <meta property="og:description" content="Исправляйте опечатки и запятые прямо в письмах и чатах. Меняйте раскладку целой фразы и проверяйте текст перед отправкой. Бесплатно, офлайн, без регистрации." />
   <meta property="og:image" content="https://oiltroil.github.io/makesensecheck/assets/og-preview.png" />
   <meta property="og:image:width" content="1280" />
   <meta property="og:image:height" content="640" />
   <meta property="og:image:alt" content="Поле правок — морская свинка на стопке рукописей с красным карандашом" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="MakeSenseCheck: проверка русского текста в браузере" />
-  <meta name="twitter:description" content="Офлайн-орфография, пунктуация, Pre-Send Guard и стиль прямо в браузере. Без своего сервера и подписок." />
+  <meta name="twitter:title" content="MakeSenseCheck — бесплатная проверка русского текста в браузере" />
+  <meta name="twitter:description" content="Исправляйте опечатки и запятые прямо в письмах и чатах. Меняйте раскладку целой фразы и проверяйте текст перед отправкой. Бесплатно, офлайн, без регистрации." />
   <meta name="twitter:image" content="https://oiltroil.github.io/makesensecheck/assets/og-preview.png" />
 
   <script>
@@ -109,11 +109,11 @@
     <section class="hero" id="top">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="browser-line">Проверка русского текста</p>
-          <h1 class="hero-title">Поле<svg class="bloom" viewBox="0 0 64 64" aria-hidden="true">
+          <p class="browser-line">Бесплатный редактор русского текста</p>
+          <h1 class="hero-title">Пишите<br />смело<svg class="bloom" viewBox="0 0 64 64" aria-hidden="true">
             <path d="M32 0v64M0 32h64M9 9l46 46M9 55 55 9" stroke="currentColor" stroke-width="9"/>
-          </svg><br />правок</h1>
-          <p class="hero-subtitle">MakeSenseCheck находит опечатки, пропущенные запятые и ошибки раскладки прямо в поле ввода. Явные ошибки можно исправить одним нажатием, спорные — проверить вручную. Всё это работает офлайн.</p>
+          </svg></h1>
+          <p class="hero-subtitle">Опечатки бросаются в глаза сразу после отправки? MakeSenseCheck подсветит их и пропущенные запятые, пока вы пишете письмо или сообщение. Исправьте явные ошибки одним нажатием прямо в браузере. Даже без интернета.</p>
           <div class="hero-cta">
             <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary" id="download-btn">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -121,7 +121,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span>Скачать .zip</span>
+              <span>Скачать бесплатно</span>
             </a>
 
             <a href="#install" class="btn btn-secondary">
@@ -162,8 +162,8 @@
         <div class="hero-workbench">
           <div class="workbench-head">
             <div class="mascot-bar">
-              <h2>Проба пера</h2>
-              <p class="workbench-caption" id="demo-mascot-note" aria-live="polite">Нажмите на подчёркнутый текст</p>
+              <h2>Попробуйте без установки</h2>
+              <p class="workbench-caption" id="demo-mascot-note" aria-live="polite">Нажмите на подчёркнутую фразу и выберите правку</p>
             </div>
             <div class="legend" aria-label="Цвета категорий проверок">
               <span class="legend-item"><i class="dot dot-spelling" aria-hidden="true"></i>Орфография</span>
@@ -303,9 +303,9 @@
       <div class="container">
         <div class="section-head-split">
           <div class="section-head-left">
-            <h2 class="section-title">Язык свинки</h2>
+            <h2 class="section-title">Редактор с характером</h2>
             <p class="section-desc">
-              Свинка живёт в углу поля ввода. Выберите настроение и посмотрите, как она сообщает о ходе проверки.
+              Морская свинка в углу поля подскажет, когда стоит перечитать текст. Выберите настроение, чтобы узнать, что значит каждый сигнал.
             </p>
           </div>
           <div class="mascot-head-action">
@@ -538,17 +538,17 @@
     <section class="section section-ruled reveal-section" id="features">
       <div class="container capabilities-grid">
         <div class="capabilities-lead">
-          <h2 class="section-title">Что умеет расширение</h2>
-          <p class="section-desc">Начните с офлайн-проверки. Если понадобится помощь со смыслом или стилем, подключите локальную Ollama или облачную модель.</p>
+          <h2 class="section-title">От «Ghbdtn» до «Привет»</h2>
+          <p class="section-desc">Набрали полсообщения в английской раскладке? Нажмите Alt+L. Расширение переключит раскладку всей фразы, и вам не придётся печатать её заново.</p>
 
           <div class="tier-spec">
             <div class="tier-spec-col">
-              <span class="tier-label">Офлайн</span>
-              <p>Опечатки, пропущенные запятые, окончания «-тся» и «-ться». Чтобы сменить раскладку целой фразы, нажмите Alt+L.</p>
+              <span class="tier-label">Бесплатно и офлайн</span>
+              <p>«Я незнаю что делать» → «Я не знаю, что делать». Исправьте явные ошибки разом, а спорные варианты рассмотрите по одному.</p>
             </div>
             <div class="tier-spec-col">
-              <span class="tier-label">С ИИ</span>
-              <p>Проверка логики и сложной пунктуации. Модель предложит синонимы или переформулирует фразу.</p>
+              <span class="tier-label">С ИИ по желанию</span>
+              <p>Сложно подобрать слова? Выделите фразу и попросите ИИ упростить её, сделать тон дружелюбнее или переписать в деловом стиле.</p>
             </div>
           </div>
         </div>
@@ -557,9 +557,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">01</span>
             <div class="row-body">
-              <h3>Проверка перед отправкой</h3>
+              <h3>Поймайте опечатку до отправки</h3>
               <p>
-                Включите предупреждения в настройках. Если в сообщении осталась опечатка, при первом нажатии Enter вы увидите подсказку.
+                Включите проверку перед отправкой. Если в сообщении осталась опечатка, при первом нажатии Enter вы увидите подсказку и успеете поправить текст.
               </p>
             </div>
           </li>
@@ -567,9 +567,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">02</span>
             <div class="row-body">
-              <h3>Общие правила для команды</h3>
+              <h3>Пишите в одном стиле всей командой</h3>
               <p>
-                Поделитесь словарём, списком стоп-слов и правилами стиля с коллегами. Ключи API останутся у вас.
+                Соберите названия продуктов, стоп-слова и правила стиля в один набор. Поделитесь им с коллегами, чтобы каждый раз не объяснять, как писать название бренда.
               </p>
             </div>
           </li>
@@ -577,9 +577,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">03</span>
             <div class="row-body">
-              <h3>Подсказки по стилю</h3>
+              <h3>Меньше штампов, больше смысла</h3>
               <p>
-                Включите редактуру в настройках, чтобы находить повторы, упрощать обороты и следить за кавычками и тире.
+                «На сегодняшний день» можно заменить на «сегодня», а «основную суть» — на «суть». Включите фильтры стиля, чтобы замечать канцелярит, повторы и шаблонные обороты ИИ.
               </p>
             </div>
           </li>
@@ -587,9 +587,9 @@
           <li class="capability-row">
             <span class="row-index" aria-hidden="true">04</span>
             <div class="row-body">
-              <h3>Вы решаете, куда отправлять текст</h3>
+              <h3>Личные письма остаются у вас</h3>
               <p>
-                По умолчанию текст проверяется в браузере. Вы можете подключить Ollama на своём компьютере или разрешить отправку текста облачному сервису.
+                По умолчанию проверка идёт прямо в браузере. Хотите использовать ИИ без отправки текста в облако? Подключите Ollama на своём компьютере.
               </p>
             </div>
           </li>
@@ -601,9 +601,9 @@
     <section class="section section-alt reveal-section" id="install">
       <div class="container">
         <div class="section-head-left">
-          <h2 class="section-title">Установка из архива</h2>
+          <h2 class="section-title">Начните за три шага</h2>
           <p class="section-desc">
-            Три шага для запуска в Chrome. ИИ можно подключить позже.
+            Для Chrome понадобится только архив с расширением. Регистрация и ключи API для офлайн-проверки не нужны.
           </p>
         </div>
 
@@ -657,7 +657,7 @@
         <div class="faq-lead">
           <h2 class="section-title">Частые вопросы</h2>
           <p class="section-desc">
-            О стоимости, приватности и обновлениях.
+            Что стоит знать перед установкой
           </p>
         </div>
 
@@ -702,8 +702,8 @@
 
     <section class="endplate" aria-label="Скачать MakeSenseCheck">
       <div class="container">
-        <h2>Пора писать<span>.</span></h2>
-        <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary">Скачать расширение ↓</a>
+        <h2>Ваш ход<span>.</span></h2>
+        <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary">Скачать бесплатно ↓</a>
       </div>
       <img src="./assets/hills.webp" width="2172" height="724" alt="" loading="lazy" decoding="async" />
     </section>
