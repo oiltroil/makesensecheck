@@ -1466,7 +1466,8 @@ html.dark .icon-moon { display: none; }
 .endplate { position: relative; padding-top: 40px; }
 .endplate .container { position: relative; z-index: 1; }
 .endplate h2 {
-  font-size: clamp(42px,8.5vw,120px);
+  font-size: clamp(26px, 5vw, 72px);
+  text-wrap: balance;
   text-transform: uppercase;
   letter-spacing: -.08em;
   color: var(--accent);
