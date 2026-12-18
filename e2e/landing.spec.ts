@@ -2,6 +2,35 @@ import { test, expect } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
+test('При прокрутке список функций не перекрывает вводный текст', async ({page}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
+  const grid = page.locator('#features .capabilities-grid');
+  await expect(grid.locator('ol.capabilities-list > li.capability-row')).toHaveCount(9);
+  for (const [width, height] of [[320,720], [390,844], [768,900], [960,800], [961,700], [1024,600], [1280,800], [1776,1120]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => document.fonts.ready);
+    const problems = await grid.evaluate(el => {
+      const intro = el.querySelector('.capabilities-lead')!;
+      const list = el.querySelector('ol')!;
+      const errors: string[] = [];
+      for (const row of list.children) {
+        row.scrollIntoView({block: 'center', behavior: 'instant'});
+        const a = intro.getBoundingClientRect();
+        const b = row.getBoundingClientRect();
+        if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
+          errors.push('overlap: ' + row.querySelector('h3')?.textContent);
+        }
+        if (b.right > innerWidth || b.left < 0 || row.scrollWidth > row.clientWidth + 1) {
+          errors.push('overflow: ' + row.querySelector('h3')?.textContent);
+        }
+      }
+      return errors;
+    });
+    expect(problems, String(width)).toEqual([]);
+  }
+});
+
 test('Сайт работает с локальными шрифтами без сети на телефоне и компьютере', async ({page}) => {
   const fonts: string[] = [];
   await page.route(/^https?:/, route => {

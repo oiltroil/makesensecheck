@@ -1245,9 +1245,9 @@ html.dark .icon-moon { display: none; }
 
 .capability-row {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 16px;
-  padding: 24px 12px;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 24px);
+  padding: 22px 4px;
   border-bottom: 1px solid var(--border);
   border-radius: var(--radius-control);
   transition: background-color 0.15s ease;
@@ -1280,6 +1280,10 @@ html.dark .icon-moon { display: none; }
   line-height: 1.6;
 }
 
+.row-body p + p { margin-top: 10px; }
+.row-body kbd { white-space: nowrap; }
+
+.row-body kbd,
 .tier-spec code,
 .row-body code,
 .install-step code,
@@ -1542,6 +1546,12 @@ html.dark .icon-moon { display: none; }
   color: var(--accent);
 }
 
+@media (max-width: 960px), (max-height: 640px) {
+  .capabilities-lead {
+    position: static;
+  }
+}
+
 /* Tablet Breakpoint (640-960px) */
 @media (max-width: 960px) {
 
@@ -1565,10 +1575,6 @@ html.dark .icon-moon { display: none; }
 
   .mood-tab:last-child {
     grid-column: 1 / -1;
-  }
-
-  .capabilities-lead {
-    position: static;
   }
 
   .install-strip {
