@@ -1,33 +1,21 @@
-/* The original graph corner marks, annotations and links stay above the specimen. */
+/* Keep the specimen free to drag; annotations stay above the model. */
 .specimen{isolation:isolate;}
 .specimen .spec3{position:absolute;inset:1% -2% 5%;outline-offset:-6px;min-width:0;cursor:grab;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;}
-.specimen .spec3:focus-visible,.specimen .spec3-button:focus-visible{outline:2px solid var(--poppy);}
+.specimen .spec3:focus-visible{outline:2px solid var(--poppy);}
 .specimen .spec3[data-grabbing]{cursor:grabbing;}
 .specimen .spec3 .spec3-poster,.specimen .spec3-canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;object-fit:contain;pointer-events:none;}
-.specimen .spec3 [hidden],.specimen .spec3-tools[hidden]{display:none!important;}
+.specimen .spec3 [hidden]{display:none!important;}
 .specimen .callout,.specimen .pointers{z-index:2;}
 .specimen .pointers{pointer-events:none;inset:0;}
-.specimen .spec3-tools{position:absolute;z-index:3;right:2%;bottom:-1%;display:flex;gap:2px;align-items:center;color:var(--text-muted);font:500 12px/1.2 var(--mono);}
-.spec3-help{margin-right:5px;text-align:right;max-width:15ch;}
-.spec3-button{box-sizing:border-box;appearance:none;background:var(--bg);color:var(--accent);border:1px solid var(--border);width:38px;height:38px;border-radius:4px;display:grid;place-items:center;cursor:pointer;padding:7px;}
-.spec3-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
-.spec3-button:hover{background:var(--surface-soft);border-color:var(--accent);}
-@media (pointer:coarse){.spec3-button{width:44px;height:44px;}}
-@media (max-width:620px){.specimen .spec3-tools{right:1%;bottom:-4%;}.spec3-help{font-size:.72rem;max-width:12ch;}}
-
-/* Nickname follows the specimen and its controls, without covering the drag surface. */
-.hero-grid > .specimen { margin-block-end: 32px; }
 .spec3-caption {
   position: absolute;
-  inset: calc(100% + 8px) 0 auto;
+  inset-block-start: 2.5%;
+  inset-inline-start: 3.5%;
+  z-index: 3;
   margin: 0;
   color: var(--accent);
-  font: 600 .875rem/1.35 var(--mono);
+  font: 600 .75rem/1.35 var(--mono);
   letter-spacing: .025em;
-  text-align: center;
   text-transform: none;
-}
-@media (max-width: 620px) {
-  .hero-grid > .specimen { margin-block-end: 38px; }
-  .spec3-caption { inset-block-start: calc(100% + 15px); }
+  pointer-events: none;
 }

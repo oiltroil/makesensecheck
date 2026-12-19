@@ -1,10 +1,10 @@
-const host=document.querySelector('.spec3');const ui=host.parentElement.querySelector('.spec3-tools'),img=host.querySelector('img'),canvas=host.querySelector('canvas'),help=document.getElementById('spec3-help');
+const host=document.querySelector('.spec3');const img=host.querySelector('img'),canvas=host.querySelector('canvas');
 const TAU=Math.PI*2, STEP=TAU/16, reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let angle=0, goal=0, tilt=0, tiltGoal=0, active=null, prev=0, af=0, frame=0, paint3d=null, inView=true, lastTime=0;
 const cache=new Map();const path=n=>new URL('./turn/'+String((n+16)%16).padStart(2,'0')+'.webp',import.meta.url).href;
 function prime(n){n=(n+16)%16;if(!cache.has(n)){const im=new Image();im.src=path(n);cache.set(n,im);}return cache.get(n);}
 function showFrame(){const idx=((Math.round(angle/STEP)%16)+16)%16;frame=idx;const wanted=prime(idx);const use=()=>{if(!paint3d&&idx===frame)img.src=wanted.src;};if(wanted.complete&&wanted.naturalWidth)use();else wanted.onload=use;prime(idx-1);prime(idx+1);}
-function setMode(mode){host.dataset.mode=mode;help.textContent=mode==='frames'?'Ракурсы модели':mode==='live'?'Потяните, чтобы повернуть':'Загружаем 3D…';}
+function setMode(mode){host.dataset.mode=mode;}
 function offline(){paint3d=null;canvas.hidden=true;img.hidden=false;setMode('frames');showFrame();}
 function tick(t){af=0;if(!inView||document.hidden)return;const dt=Math.min(.06,(t-(lastTime||t-16))/1000);lastTime=t;
  const k=reduced||active?1:1-Math.exp(-dt*17);
@@ -14,7 +14,6 @@ function tick(t){af=0;if(!inView||document.hidden)return;const dt=Math.min(.06,(
 function requestDraw(){if(!af&&inView&&!document.hidden)af=requestAnimationFrame(tick);}
 function move(dir){goal+=dir*STEP;requestDraw();}
 function reset(){goal=Math.round(angle/TAU)*TAU;tiltGoal=0;requestDraw();}
-ui.hidden=false;ui.querySelectorAll('button').forEach(b=>b.onclick=()=>b.dataset.specAction==='reset'?reset():move(b.dataset.specAction==='left'?-1:1));
 host.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Home'].includes(e.key)){e.preventDefault();e.key==='Home'?reset():move(e.key==='ArrowLeft'?-1:1);}});
 host.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;active={id:e.pointerId,x:e.clientX,y:e.clientY,a:goal,b:tiltGoal,drag:false};if(e.pointerType==='mouse')host.setPointerCapture(e.pointerId);});
 host.addEventListener('pointermove',e=>{if(!active||active.id!==e.pointerId)return;const dx=e.clientX-active.x,dy=e.clientY-active.y;
