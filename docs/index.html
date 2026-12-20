@@ -165,7 +165,7 @@
     <section class="msc-proof-section" id="demo" aria-labelledby="demo-heading">
       <header class="field-intro">
         <h2 class="section-title" id="demo-heading">Проба пера</h2>
-        <p>Выберите пример и нажмите на подчёркнутую фразу.</p>
+        <p>Выберите пример и нажмите на подчёркнутую фразу. Спорные правки вы принимаете сами.</p>
       </header>
 <style>
 .msc-proof-section{--demo-width:min(100%,clamp(760px,70vw,1184px));--demo-inset:clamp(13px,3vw,34px);background:var(--proof-band,#f6f5eb);color:#252b19;padding:clamp(36px,6vw,78px) max(16px,5vw);scroll-margin-top:76px}
@@ -1106,18 +1106,6 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
       <div class="container capabilities-grid">
         <div class="capabilities-lead">
           <h2 class="section-title">А что проверяем‑то?</h2>
-          <p class="section-desc">«Исправить всё» или «Исправить явные» применяют однозначные правки. Советы по смыслу, стилю и правки ИИ вы принимаете сами.</p>
-
-          <div class="tier-spec">
-            <div class="tier-spec-col">
-              <span class="tier-label">В браузере</span>
-              <p>Орфография и пунктуация работают сразу, без регистрации. Поиск повторов, штампов и слов-паразитов включается отдельно.</p>
-            </div>
-            <div class="tier-spec-col">
-              <span class="tier-label">С ИИ</span>
-              <p>Для локальной проверки с ИИ можно подключить Ollama. Облачная проверка отправляет текст выбранному провайдеру, если вы разрешили её в настройках.</p>
-            </div>
-          </div>
         </div>
 
         <div class="capabilities-groups">
@@ -1455,7 +1443,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
       <div>
         <h2>Установка на компьютер</h2>
         <a class="button" href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg> Скачать .zip</a>
-        <p class="version"><span data-msc-version>v2.7.0</span> · <span data-msc-size>7,73 MB</span> · Бесплатно</p>
+        <p class="version"><span data-msc-version>v2.7.0</span> · <span data-msc-size>7,73 MB</span> · Бесплатно<br />Орфография и пунктуация без регистрации</p>
       </div>
       <div>
         <div class="browser-picker">
@@ -1510,8 +1498,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           <details class="faq-item">
             <summary>Куда уходят мои тексты?<span class="faq-marker" aria-hidden="true"></span></summary>
             <div class="faq-body">
-              По умолчанию текст не уходит из браузера. Если включить «Разрешить облако» в настройках ИИ, текст получит выбранный провайдер. В автоматическом режиме проверка запускается после паузы в наборе.
-              Для локальной проверки с ИИ можно подключить Ollama. Запрос на проверку обновлений не содержит вашего текста.
+              При обычной проверке текст не уходит из браузера. При проверке через Ollama на вашем компьютере текст остаётся на нём. Если включить «Разрешить облако» в настройках ИИ, при облачной проверке текст отправляется выбранному провайдеру. В автоматическом режиме проверка запускается после паузы в наборе. Запрос на проверку обновлений не содержит вашего текста.
             </div>
           </details>
 
