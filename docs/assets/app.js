@@ -481,7 +481,7 @@
       }
       if (meta.sizeFormatted || meta.zipSizeKb) {
         document.querySelectorAll('[data-msc-size]').forEach((el) => {
-          el.textContent = meta.sizeFormatted || `${meta.zipSizeKb} КБ`;
+          el.textContent = (meta.sizeFormatted || `${meta.zipSizeKb} КБ`).replace(/МБ/g, 'MB');
         });
       }
     })
