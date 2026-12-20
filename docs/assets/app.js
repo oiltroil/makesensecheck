@@ -49,9 +49,11 @@
   // --- 1. Theme Toggle (auto system preference by default, persisted in localStorage) ---
   const themeToggle = document.getElementById('theme-toggle');
   if (themeToggle) {
+    themeToggle.setAttribute('aria-pressed', String(document.documentElement.classList.contains('dark')));
     themeToggle.addEventListener('click', () => {
       const nextDark = !document.documentElement.classList.contains('dark');
       document.documentElement.classList.toggle('dark', nextDark);
+      themeToggle.setAttribute('aria-pressed', String(nextDark));
       try {
         localStorage.setItem('msc_site_theme', nextDark ? 'dark' : 'light');
       } catch (_) {}
@@ -60,437 +62,200 @@
 
   // --- 2. Copy chrome://extensions button ---
   const copyBtn = document.getElementById('copy-ext-url');
-  if (copyBtn) {
+  const browserPicker = document.getElementById('browser');
+  const extensionsAddress = document.getElementById('ext-url-code');
+  if (browserPicker && extensionsAddress) {
+    const ua = navigator.userAgent;
+    browserPicker.selectedIndex = /Edg[A-Za-z]*\//.test(ua) ? 1 : /YaBrowser\//.test(ua) ? 2 : 0;
+    const syncAddress = () => { extensionsAddress.textContent = browserPicker.value; };
+    browserPicker.addEventListener('change', syncAddress);
+    syncAddress();
+
+    // Keep the select as the source of truth and expose it when scripting is unavailable.
+    const pickerLabel = browserPicker.parentElement.querySelector('label');
+    const choices = [...browserPicker.options];
+    if (pickerLabel && choices.length) {
+      const picker = document.createElement('div');
+      picker.className = 'install-picker';
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.id = 'install-browser-select';
+      trigger.className = 'install-picker-trigger';
+      trigger.setAttribute('role', 'combobox');
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-controls', 'install-browser-list');
+      trigger.setAttribute('aria-expanded', 'false');
+      const value = document.createElement('span');
+      value.className = 'install-picker-value';
+      const chevron = document.createElement('span');
+      chevron.className = 'install-picker-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+      trigger.append(value, chevron);
+      const list = document.createElement('div');
+      list.id = 'install-browser-list';
+      list.className = 'install-picker-list';
+      list.setAttribute('role', 'listbox');
+      list.hidden = true;
+      pickerLabel.id = 'install-browser-label';
+      trigger.setAttribute('aria-labelledby', pickerLabel.id);
+      list.setAttribute('aria-labelledby', pickerLabel.id);
+
+      const rows = choices.map((choice, index) => {
+        const row = document.createElement('div');
+        row.className = 'install-picker-option';
+        row.id = 'install-browser-option-' + index;
+        row.setAttribute('role', 'option');
+        row.textContent = choice.label;
+        list.append(row);
+        return row;
+      });
+      let active = -1;
+      function syncPicker() {
+        value.textContent = choices[browserPicker.selectedIndex].label;
+        rows.forEach((row, i) => row.setAttribute('aria-selected', String(i === browserPicker.selectedIndex)));
+      }
+      function focusOption(index) {
+        active = Math.max(0, Math.min(rows.length - 1, index));
+        rows.forEach((row, i) => row.classList.toggle('is-active', i === active));
+        trigger.setAttribute('aria-activedescendant', rows[active].id);
+      }
+      function openPicker() {
+        list.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        focusOption(browserPicker.selectedIndex);
+      }
+      function closePicker() {
+        if (list.hidden) return;
+        list.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.removeAttribute('aria-activedescendant');
+      }
+      function choose(index) {
+        if (index !== browserPicker.selectedIndex) {
+          browserPicker.selectedIndex = index;
+          browserPicker.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        closePicker();
+      }
+
+      trigger.addEventListener('click', () => list.hidden ? openPicker() : closePicker());
+      trigger.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const { key } = event;
+        if (key === 'Tab') {
+          closePicker();
+          return;
+        }
+        if (key === 'Escape') {
+          if (!list.hidden) {
+            event.preventDefault();
+            event.stopPropagation();
+            closePicker();
+          }
+          return;
+        }
+        if (key === 'Enter' || key === ' ') {
+          event.preventDefault();
+          if (list.hidden) openPicker();
+          else choose(active);
+          return;
+        }
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+          event.preventDefault();
+          if (list.hidden) {
+            openPicker();
+            if (key === 'Home') focusOption(0);
+            if (key === 'End') focusOption(rows.length - 1);
+            return;
+          }
+          focusOption(key === 'Home' ? 0 : key === 'End' ? rows.length - 1 :
+            active + (key === 'ArrowDown' ? 1 : -1));
+          return;
+        }
+        if (key.length === 1) {
+          const index = choices.findIndex(item => item.label.toLowerCase().startsWith(key.toLowerCase()));
+          if (index < 0) return;
+          event.preventDefault();
+          if (list.hidden) openPicker();
+          focusOption(index);
+        }
+      });
+      rows.forEach((row, i) => {
+        // Retain focus on the combobox; the highlighted option is announced separately.
+        row.addEventListener('mousedown', event => event.preventDefault());
+        row.addEventListener('click', () => {
+          choose(i);
+          trigger.focus({ preventScroll: true });
+        });
+      });
+      document.addEventListener('pointerdown', event => {
+        if (!picker.contains(event.target) && event.target !== pickerLabel) closePicker();
+      });
+      trigger.addEventListener('blur', closePicker);
+      browserPicker.addEventListener('change', syncPicker);
+      syncPicker();
+      picker.append(trigger, list);
+      browserPicker.after(picker);
+      browserPicker.hidden = true;
+      pickerLabel.htmlFor = trigger.id;
+    }
+  }
+  if (copyBtn && extensionsAddress) {
+    const status = document.createElement('span');
+    status.className = 'install-copy-status';
+    status.setAttribute('role', 'status');
+    copyBtn.after(status);
+    let feedbackTimer;
+    let copying = false;
+
+    function clearCopyFeedback() {
+      clearTimeout(feedbackTimer);
+      status.textContent = '';
+      delete status.dataset.result;
+      copyBtn.classList.remove('is-copied');
+    }
+
+    browserPicker?.addEventListener('change', clearCopyFeedback);
     copyBtn.addEventListener('click', async () => {
-      const target = 'chrome://extensions';
+      if (copying) return;
+      clearCopyFeedback();
+      const target = extensionsAddress.textContent;
+      let copied = false;
+      copying = true;
       try {
         await navigator.clipboard.writeText(target);
+        copied = true;
       } catch (_) {
         const tmp = document.createElement('input');
         tmp.value = target;
+        tmp.readOnly = true;
+        tmp.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none';
         document.body.appendChild(tmp);
         tmp.select();
-        document.execCommand('copy');
-        tmp.remove();
+        try { copied = document.execCommand('copy'); }
+        catch (_) {}
+        finally {
+          if (document.activeElement === tmp) copyBtn.focus({ preventScroll: true });
+          tmp.remove();
+        }
+      } finally {
+        copying = false;
       }
-      copyBtn.textContent = 'Скопировано!';
-      copyBtn.classList.add('is-copied');
-      setTimeout(() => {
-        copyBtn.textContent = 'Скопировать';
-        copyBtn.classList.remove('is-copied');
-      }, 1800);
-    });
-  }
 
-  // --- 3. Interactive MakeSenseCheck Live Demo (2 real Russian scenarios, 4 categories) ---
-  const CATEGORY_META = {
-    spelling: { label: 'Орфография и опечатки', color: '#DC2626' },
-    punctuation: { label: 'Пунктуация и грамматика', color: '#EA580C' },
-    logic: { label: 'Логика и «Главред»', color: '#2563EB' },
-    style: { label: 'Стилистика и тавтология', color: '#7C3AED' },
-  };
-
-  const SCENARIOS = {
-    support: [
-      { type: 'text', text: 'Здравствуйте, Анна! ' },
-      {
-        type: 'issue',
-        id: 'demo-punct',
-        category: 'punctuation',
-        source: 'ИИ',
-        original: 'Мы к сожалению',
-        replacements: ['Мы, к сожалению,'],
-        explanation: 'Вводное сочетание «к сожалению» выделяется запятыми с двух сторон (нормы Розенталя).',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' не успели ' },
-      {
-        type: 'issue',
-        id: 'demo-spell',
-        category: 'spelling',
-        source: 'Офлайн',
-        original: 'разобратся',
-        replacements: ['разобраться'],
-        explanation: 'Глагол отвечает на вопрос «что сделать?», поэтому в инфинитиве нужен мягкий знак.',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' с заказом. Сегодня смогу ' },
-      {
-        type: 'issue',
-        id: 'demo-logic-1',
-        category: 'logic',
-        source: 'Офлайн',
-        original: 'осуществить проверку адреса',
-        replacements: ['проверить адрес'],
-        explanation: 'Канцеляризм: вместо двух слов лучше использовать один глагол.',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' и ответить вам.' },
-    ],
-    chat: [
-      {
-        type: 'issue',
-        id: 'chat-layout',
-        category: 'spelling',
-        source: 'Офлайн',
-        original: 'Ghbdtn',
-        replacements: ['Привет'],
-        explanation: 'Слово «Привет» набрано в английской раскладке.',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ', коллеги! ' },
-      {
-        type: 'issue',
-        id: 'chat-glavred',
-        category: 'logic',
-        source: 'Офлайн',
-        original: 'В настоящее время',
-        replacements: ['Сейчас'],
-        explanation: 'Канцеляризм: в живом чате короче и яснее «Сейчас».',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' ' },
-      {
-        type: 'issue',
-        id: 'chat-passive',
-        category: 'style',
-        source: 'Офлайн',
-        original: 'было принято решение',
-        replacements: ['мы решили', 'мы приняли решение'],
-        explanation: 'Страдательный залог прячет исполнителя: лучше прямо назвать, кто принял решение.',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' перенести ' },
-      {
-        type: 'issue',
-        id: 'chat-punct',
-        category: 'punctuation',
-        source: 'ИИ',
-        original: 'релиз хотя',
-        replacements: ['релиз, хотя'],
-        explanation: 'Перед подчинительным союзом «хотя» ставится запятая (нормы Розенталя).',
-        state: 'open',
-        applied: null,
-      },
-      { type: 'text', text: ' тесты почти готовы.' },
-    ],
-  };
-
-  let currentScenario = 'support';
-  let segments = cloneSegments(SCENARIOS[currentScenario]);
-  let historyStack = [];
-  let activeIssueId = null;
-
-  const shellEl = document.getElementById('demo-shell');
-  const editorEl = document.getElementById('demo-editor');
-  const counterEl = document.getElementById('demo-badge-counter');
-  const statsEl = document.getElementById('demo-stats');
-  const fixAllBtn = document.getElementById('demo-fix-all');
-  const undoBtn = document.getElementById('demo-undo');
-  const resetBtn = document.getElementById('demo-reset');
-  const badgeBtn = document.getElementById('demo-badge');
-  const scenarioTabs = Array.from(document.querySelectorAll('.scenario-tab'));
-
-  const popoverEl = document.getElementById('demo-popover');
-  const popAccent = document.getElementById('popover-accent');
-  const popDot = document.getElementById('popover-dot');
-  const popCatLabel = document.getElementById('popover-cat-label');
-  const popSource = document.getElementById('popover-source');
-  const popOld = document.getElementById('popover-old');
-  const popNew = document.getElementById('popover-new');
-  const popExp = document.getElementById('popover-explanation');
-  const popChips = document.getElementById('popover-chips');
-  const popClose = document.getElementById('popover-close');
-  const popIgnore = document.getElementById('popover-ignore');
-
-  function cloneSegments(list) {
-    return list.map((s) => (s.type === 'issue' ? { ...s, replacements: [...s.replacements] } : { ...s }));
-  }
-
-  function getOpenIssues() {
-    return segments.filter((s) => s.type === 'issue' && s.state === 'open');
-  }
-
-  function hidePopover(restoreFocus = false) {
-    if (restoreFocus) editorEl?.querySelector(".demo-issue.is-active")?.focus();
-    activeIssueId = null;
-    if (popoverEl) popoverEl.hidden = true;
-    editorEl?.querySelectorAll('.demo-issue.is-active').forEach((n) => n.classList.remove('is-active'));
-  }
-
-  function pushHistory() {
-    historyStack.push(cloneSegments(segments));
-    if (historyStack.length > 8) historyStack.shift();
-  }
-
-  function applyIssueFix(issueId, replacement) {
-    const target = segments.find((s) => s.type === 'issue' && s.id === issueId);
-    if (!target || target.state !== 'open') return;
-    pushHistory();
-    target.state = 'fixed';
-    target.applied = replacement;
-    hidePopover();
-    renderDemo();
-    (editorEl.querySelector(".demo-issue") || undoBtn)?.focus();
-  }
-
-  function ignoreIssue(issueId) {
-    const target = segments.find((s) => s.type === 'issue' && s.id === issueId);
-    if (!target || target.state !== 'open') return;
-    pushHistory();
-    target.state = 'ignored';
-    hidePopover();
-    renderDemo();
-    (editorEl.querySelector(".demo-issue") || undoBtn)?.focus();
-  }
-
-  function openPopover(issue, anchorEl) {
-    if (!popoverEl || !shellEl) return;
-    activeIssueId = issue.id;
-
-    editorEl.querySelectorAll('.demo-issue.is-active').forEach((n) => n.classList.remove('is-active'));
-    anchorEl.classList.add('is-active');
-
-    const meta = CATEGORY_META[issue.category];
-    popAccent.style.backgroundColor = meta.color;
-    popDot.style.backgroundColor = meta.color;
-    popCatLabel.textContent = meta.label;
-    popSource.textContent = issue.source;
-    popOld.textContent = issue.original;
-    popNew.textContent = issue.replacements[0] || '';
-    popExp.textContent = issue.explanation;
-
-    popChips.innerHTML = '';
-    issue.replacements.forEach((rep, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = idx === 0 ? 'demo-chip is-primary' : 'demo-chip';
-      btn.textContent = rep;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        applyIssueFix(issue.id, rep);
-      });
-      popChips.appendChild(btn);
-    });
-
-    popoverEl.hidden = false;
-
-    positionPopover(anchorEl);
-    popChips.firstElementChild?.focus({ preventScroll: true });
-    popoverEl.scrollIntoView({ block: "nearest" });
-  }
-
-  window.addEventListener('resize', () => {
-    const anchor = editorEl?.querySelector('.demo-issue.is-active');
-    if (anchor && !popoverEl.hidden) positionPopover(anchor);
-  });
-
-  function positionPopover(anchorEl) {
-    if (matchMedia('(max-width: 900px)').matches) {
-      popoverEl.style.removeProperty('left');
-      popoverEl.style.removeProperty('top');
-      return;
-    }
-    const shellRect = shellEl.getBoundingClientRect();
-    const anchorRect = anchorEl.getBoundingClientRect();
-    const popWidth = popoverEl.offsetWidth || 340;
-    let left = anchorRect.left - shellRect.left;
-    if (left + popWidth > shellRect.width - 8) {
-      left = Math.max(8, shellRect.width - popWidth - 8);
-    }
-    if (left < 8) left = 8;
-    const top = anchorRect.bottom - shellRect.top + 8;
-
-    popoverEl.style.left = `${Math.round(left)}px`;
-    popoverEl.style.top = `${Math.round(top)}px`;
-  }
-
-  function renderDemo() {
-    if (!editorEl) return;
-    editorEl.innerHTML = '';
-
-    for (const seg of segments) {
-      if (seg.type === 'text') {
-        editorEl.appendChild(document.createTextNode(seg.text));
-      } else if (seg.state === 'open') {
-        const span = document.createElement('span');
-        span.className = `demo-issue demo-issue--${seg.category}`;
-        span.textContent = seg.original;
-        span.setAttribute('role', 'button');
-        span.setAttribute('tabindex', '0');
-        span.setAttribute('data-issue-id', seg.id);
-
-        span.addEventListener('click', (e) => {
-          e.stopPropagation();
-          openPopover(seg, span);
-        });
-        span.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            openPopover(seg, span);
-          }
-        });
-        editorEl.appendChild(span);
-      } else if (seg.state === 'fixed') {
-        const span = document.createElement('span');
-        span.className = 'demo-fixed';
-        span.textContent = seg.applied;
-        if (historyStack.at(-1)?.some(old => old.id === seg.id && old.state === 'open')) span.classList.add('just-fixed');
-        editorEl.appendChild(span);
-      } else {
-        editorEl.appendChild(document.createTextNode(seg.original));
+      if (extensionsAddress.textContent !== target) return;
+      const selection = window.getSelection();
+      if (!copied && selection) {
+        const range = document.createRange();
+        range.selectNodeContents(extensionsAddress);
+        selection.removeAllRanges();
+        selection.addRange(range);
       }
-    }
-
-    const open = getOpenIssues();
-    const count = open.length;
-    const mood = count === 0 ? 'happy' : 'alert';
-
-    if (counterEl) {
-      if (count === 0) {
-        counterEl.textContent = '✓';
-        counterEl.style.background = '';
-        counterEl.classList.add('is-clean');
-      } else {
-        counterEl.textContent = String(count);
-        counterEl.classList.remove('is-clean');
-        const priorityColor = open.some((i) => i.category === 'spelling')
-          ? '#DC2626'
-          : open.some((i) => i.category === 'punctuation')
-            ? '#EA580C'
-            : open.some((i) => i.category === 'logic')
-              ? '#2563EB'
-              : '#7C3AED';
-        counterEl.style.background = priorityColor;
-      }
-    }
-
-    if (badgeBtn) {
-      badgeBtn.setAttribute('data-mood', mood);
-      badgeBtn.disabled = count === 0;
-      badgeBtn.title = count ? 'Открыть первое замечание в примере' : 'Замечаний нет';
-      badgeBtn.setAttribute('aria-label', badgeBtn.title);
-    }
-
-    if (fixAllBtn) {
-      fixAllBtn.disabled = count === 0;
-      fixAllBtn.textContent = count > 0 ? `Исправить всё (${count})` : 'Готово ✓';
-    }
-
-    if (undoBtn) {
-      undoBtn.hidden = historyStack.length === 0;
-    }
-
-    if (statsEl) {
-      statsEl.textContent = count ? 'Осталось ' + count + ' из ' + segments.filter(s => s.type === 'issue').length : '';
-      statsEl.classList.toggle('is-clean', count === 0);
-    }
-  }
-
-  scenarioTabs.forEach((tab, index) => {
-    tab.tabIndex = tab.classList.contains('is-active') ? 0 : -1;
-    tab.addEventListener('keydown', (event) => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-      event.preventDefault();
-      const step = event.key === 'ArrowRight' ? 1 : -1;
-      const next = scenarioTabs[(index + step + scenarioTabs.length) % scenarioTabs.length];
-      next.focus();
-      next.click();
-    });
-    tab.addEventListener('click', () => {
-      const next = tab.getAttribute('data-scenario');
-      if (!next || !SCENARIOS[next] || next === currentScenario) return;
-      currentScenario = next;
-      revealChange(editorEl);
-      segments = cloneSegments(SCENARIOS[currentScenario]);
-      historyStack = [];
-      hidePopover();
-      scenarioTabs.forEach((t) => {
-        const active = t === tab;
-        t.classList.toggle('is-active', active);
-        t.tabIndex = active ? 0 : -1;
-        t.setAttribute('aria-selected', String(active));
-      });
-      renderDemo();
-    });
-  });
-
-  if (fixAllBtn) {
-    fixAllBtn.addEventListener('click', () => {
-      const open = getOpenIssues();
-      if (open.length === 0) return;
-      pushHistory();
-      for (const iss of open) {
-        iss.state = 'fixed';
-        iss.applied = iss.replacements[0];
-      }
-      hidePopover();
-      renderDemo();
+      status.textContent = copied ? 'Адрес скопирован' : 'Выделен адрес. Скопируйте его вручную.';
+      status.dataset.result = copied ? 'done' : 'manual';
+      copyBtn.classList.toggle('is-copied', copied);
+      if (copied) feedbackTimer = setTimeout(clearCopyFeedback, 3000);
     });
   }
-
-  if (badgeBtn) {
-    badgeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const open = getOpenIssues();
-      if (open.length === 0) return;
-      const firstSpan = editorEl?.querySelector(`.demo-issue[data-issue-id="${open[0].id}"]`);
-      if (firstSpan) {
-        openPopover(open[0], firstSpan);
-      }
-    });
-  }
-
-  if (undoBtn) {
-    undoBtn.addEventListener('click', () => {
-      if (historyStack.length === 0) return;
-      segments = historyStack.pop();
-      hidePopover();
-      renderDemo();
-    });
-  }
-
-  if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
-      segments = cloneSegments(SCENARIOS[currentScenario]);
-      historyStack = [];
-      hidePopover();
-      renderDemo();
-    });
-  }
-
-  if (popClose) {
-    popClose.addEventListener('click', (e) => {
-      e.stopPropagation();
-      hidePopover(true);
-    });
-  }
-
-  if (popIgnore) {
-    popIgnore.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (activeIssueId) ignoreIssue(activeIssueId);
-    });
-  }
-
-  document.addEventListener('click', (e) => {
-    if (!popoverEl || popoverEl.hidden) return;
-    if (!popoverEl.contains(e.target) && !(e.target instanceof Element && e.target.closest('.demo-issue'))) {
-      hidePopover();
-    }
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') hidePopover(true);
-  });
-
-  renderDemo();
 
   // --- 4. Interactive Guinea Pig Mood Showcase (all 5 real extension moods) ---
   const MOOD_ORDER = ['idle', 'thinking', 'alert', 'happy', 'error'];
@@ -705,9 +470,13 @@
     .then((r) => (r.ok ? r.json() : null))
     .then((meta) => {
       if (!meta) return;
-      if (meta.version) {
+      const version = String(meta.version ?? '').trim().replace(/^v/i, '');
+      if (/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(version)) {
         document.querySelectorAll('[data-msc-version]').forEach((el) => {
-          el.textContent = `v${meta.version}`;
+          el.textContent = `v${version}`;
+          if (el.matches('a.footer-ver')) {
+            el.href = 'https://github.com/oiltroil/makesensecheck/releases/tag/v' + encodeURIComponent(version);
+          }
         });
       }
       if (meta.sizeFormatted || meta.zipSizeKb) {

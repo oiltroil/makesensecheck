@@ -1,0 +1,135 @@
+@font-face {
+  font-family: Unbounded;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./fonts/unbounded-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: Unbounded;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./fonts/unbounded-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+.hero-title,.section-title,.section h2,.footer-title{
+  font-family:Unbounded,"Golos Text",sans-serif;
+  letter-spacing:-.046em;
+  font-weight:440;
+  line-height:1.12;
+  text-transform:none;
+}
+.hero-title{font-size:clamp(50px,7vw,112px);font-weight:510;letter-spacing:-.033em;margin-left:0;}
+@media (max-width:640px){.hero-title{font-size:clamp(42px,11vw,74px);}}
+.msc-install{
+  --install-olive:#47552d;--install-light:#e8ebd9;--install-border:#2f391f35;--install-surface:#fffef9;--install-ink:#252b19;
+  --install-muted:#5b614d;--install-contrast:#fffff5;
+  display:grid;width:min(88%,1350px);margin-inline:auto;grid-template-columns:minmax(0,1fr) auto;gap:clamp(22px,3vw,44px) 24px;
+  align-items:center;padding-block:clamp(58px,6.6vw,114px);color:var(--install-ink);scroll-margin-top:65px;
+}
+html.dark .msc-install{--install-olive:#d3dd9f;--install-light:#29321b;--install-border:#ecefd950;--install-surface:#20261a;--install-ink:#f6f5e5;--install-muted:#c4c6b7;--install-contrast:#19220e;}
+.msc-install>div{display:contents}
+.msc-install h2{grid-area:1/1;min-width:0;margin:0;color:var(--install-olive);font:440 clamp(28px,4.2vw,64px)/1.12 Unbounded,"Golos Text",sans-serif;letter-spacing:-.053em;text-wrap:balance;}
+.msc-install .button{grid-area:1/2;justify-self:end;display:inline-flex;align-items:center;gap:12px;padding:clamp(14px,1.3vw,21px) clamp(20px,2.1vw,36px);border-radius:100px;background:var(--install-olive);color:var(--install-contrast);white-space:nowrap;font-size:clamp(16px,1.3vw,22px);font-weight:550;}
+.msc-install .button:hover{filter:brightness(.85)}
+.msc-install .version{grid-area:2/2;justify-self:end;margin:0;color:var(--install-muted);font-size:14px;}
+.msc-install .browser-picker{grid-area:2/1;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.msc-install #browser,.msc-install .install-copy button{font:500 15px/1.2 "Golos Text",sans-serif;padding:11px 16px;border:1px solid var(--install-border);border-radius:100px;color:var(--install-ink);}
+.msc-install #browser{background:var(--install-surface);min-width:160px;}
+.msc-install .steps{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4%;margin:0;padding:0;list-style:none;counter-reset:msc-install-step}
+.msc-install .steps li{min-width:0;padding-top:24px;border-top:1px solid var(--install-border);counter-increment:msc-install-step}
+.msc-install .steps li::before{content:counter(msc-install-step);display:grid;place-items:center;width:36px;height:36px;margin-bottom:18px;border-radius:50%;font-size:20px;font-weight:500;color:var(--install-olive);background:var(--install-light)}
+.msc-install .steps h3{margin:0;font:550 clamp(21px,1.84vw,29px)/1.18 "Golos Text",sans-serif;letter-spacing:-.038em}
+.msc-install .steps p{margin:9px 0 0;color:var(--install-muted);font-size:clamp(16px,1.38vw,21px);line-height:1.52;letter-spacing:-.014em;}
+.msc-install .install-copy{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:14px 0 0;padding:0;border:0;background:none;color:var(--install-ink)}
+.msc-install .install-copy code{font-size:13px;color:inherit;}
+.msc-install .install-copy button{cursor:pointer;background:var(--install-light);border:0;}
+.msc-install .install-copy button:hover{background:var(--install-olive);color:var(--install-contrast)}
+@media(max-width:850px){.msc-install{display:flex;flex-direction:column;align-items:flex-start;gap:20px}.msc-install h2{max-width:100%;text-wrap:initial}.msc-install .button,.msc-install .version{align-self:flex-start}.msc-install .steps{width:100%;gap:22px;grid-template-columns:1fr}}
+.hero-title{text-transform:uppercase;}
+
+/* Installation: compact themed browser picker with a native fallback. */
+.msc-install #browser[hidden],.msc-install .install-picker-list[hidden]{display:none}
+html.dark .msc-install #browser{color-scheme:dark}
+.msc-install .install-picker{position:relative;min-inline-size:184px;max-inline-size:100%}
+.msc-install .install-picker-trigger{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;inline-size:100%;
+  min-block-size:44px;padding:8px 15px;border:1px solid var(--install-border);border-radius:100px;
+  color:var(--install-ink);background:var(--install-surface);cursor:pointer;text-align:start;
+  font:500 15px/1.2 "Golos Text",sans-serif;
+}
+.msc-install .install-picker-trigger:hover,.msc-install .install-picker-trigger[aria-expanded="true"]{
+  border-color:var(--install-olive);
+}
+.msc-install .install-picker-trigger:focus-visible,.msc-install .install-copy button:focus-visible{
+  outline:2px solid var(--install-olive);outline-offset:3px;
+}
+.msc-install .install-picker-chevron{
+  inline-size:8px;block-size:8px;flex:none;margin-inline-end:2px;
+  border-inline-end:1.5px solid currentColor;border-block-end:1.5px solid currentColor;
+  transform:translateY(-2px) rotate(45deg);
+}
+.msc-install .install-picker-trigger[aria-expanded="true"] .install-picker-chevron{
+  transform:translateY(2px) rotate(225deg);
+}
+.msc-install .install-picker-list{
+  position:absolute;z-index:10;inset-block-start:calc(100% + 6px);inset-inline:0;padding:4px;
+  border:1px solid var(--install-border);border-radius:16px;background:var(--install-surface);
+  color:var(--install-ink);box-shadow:0 12px 25px #10160829;
+}
+html.dark .msc-install .install-picker-list{box-shadow:0 14px 28px #080a057a}
+.msc-install .install-picker-option{
+  display:flex;align-items:center;justify-content:space-between;gap:9px;min-block-size:44px;
+  padding:7px 10px;border-radius:11px;cursor:pointer;font:500 14px/1.2 "Golos Text",sans-serif;
+}
+.msc-install .install-picker-option[aria-selected="true"]{font-weight:620;color:var(--install-olive)}
+.msc-install .install-picker-option[aria-selected="true"]::after{
+  content:"";inline-size:5px;block-size:9px;margin-inline:3px 4px;flex:none;
+  border-inline-end:1.6px solid currentColor;border-block-end:1.6px solid currentColor;
+  transform:translateY(-1px) rotate(45deg);
+}
+.msc-install .install-picker-option.is-active{background:var(--install-light)}
+@media(hover:hover){
+  .msc-install .install-picker-list:hover .install-picker-option.is-active:not(:hover){background:none}
+  .msc-install .install-picker-option:hover{background:var(--install-light)}
+}
+.msc-install .install-copy{justify-content:flex-start;column-gap:12px;row-gap:8px}
+.msc-install .install-copy code{
+  padding:0;border:0;background:none;user-select:all;white-space:nowrap;letter-spacing:normal;
+}
+.msc-install .install-copy button{flex:none;white-space:nowrap;min-block-size:40px}
+@media(max-width:355px){
+  .msc-install .install-copy button{min-block-size:44px}
+}
+/* Fit the address beside Copy in the narrower three-column installation layout. */
+.msc-install .install-copy{column-gap:8px}
+.msc-install .install-copy button{padding-inline:11px;min-block-size:44px}
+@media(min-width:851px) and (max-width:1100px){
+  .msc-install .install-copy code{font-size:11px}
+  .msc-install .install-copy button{font-size:12px;padding-inline:8px}
+}
+
+/* Installation feedback stays in place without pushing the address or the next step. */
+.msc-install .install-copy-status {
+  flex: 0 0 100%; color: var(--install-muted); font: 500 13px/1.35 "Golos Text",sans-serif;
+  min-block-size: 1.35em;
+}
+.msc-install .install-copy-status[data-result="done"] { color: var(--install-olive); }
+.msc-install .install-copy button.is-copied {
+  background: var(--install-olive); color: var(--install-contrast);
+}
+
+.msc-install #browser,.msc-install .install-picker-trigger {
+  border-color: var(--border-strong);
+}
+.msc-install .install-picker-trigger:hover,.msc-install .install-picker-trigger[aria-expanded="true"] {
+  border-color: var(--install-olive);
+}
+
+/* Keep the first screen and live editor on the same canvas. */
+:root { --proof-band: var(--bg); }
+#demo.msc-proof-section { border-block-start: 1px solid var(--border); }
+
+/* These state chips have light fills in the dark theme. Keep error white on its darker fill. */
+html.dark .live-pill-preview:is([data-mood="idle"],[data-mood="alert"],[data-mood="happy"]) .live-pill-indicator {
+  color: var(--accent-ink);
+}
