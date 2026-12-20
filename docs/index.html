@@ -165,7 +165,7 @@
     <section class="msc-proof-section" id="demo" aria-labelledby="demo-heading">
       <header class="field-intro">
         <h2 class="section-title" id="demo-heading">Проба пера</h2>
-        <p>Выберите пример и нажмите на подчёркнутую фразу. Спорные правки вы принимаете сами.</p>
+        <p>Выберите пример и нажмите на подчёркнутую фразу. Спорные правки вы принимаете сами<br />Орфография и пунктуация на русском работают офлайн, прямо в поле ввода</p>
       </header>
 <style>
 .msc-proof-section{--demo-width:min(100%,clamp(760px,70vw,1184px));--demo-inset:clamp(13px,3vw,34px);background:var(--proof-band,#f6f5eb);color:#252b19;padding:clamp(36px,6vw,78px) max(16px,5vw);scroll-margin-top:76px}
@@ -607,7 +607,7 @@ button:disabled { cursor: default; }
                   </button>
             </div>
             <div class="demo-document">
-              <p class="demo-guide" id="demo-context">Это готовый пример.</p>
+              <p class="demo-guide" id="demo-context">Это готовый пример</p>
               <div id="demo-editor" class="demo-editor" role="tabpanel" aria-labelledby="tab-scenario-report" aria-describedby="demo-context"></div>
             </div>
             <span class="demo-status" id="demo-status" role="status" aria-atomic="true"></span>
@@ -656,7 +656,7 @@ button:disabled { cursor: default; }
               </div>
             </div>
           </div></template></msc-proof-field>
-<noscript><p>Для интерактивного примера включите JavaScript.</p></noscript>
+<noscript><p>Для интерактивного примера включите JavaScript</p></noscript>
 <script>(()=>{'use strict';const host=document.currentScript.closest('section').querySelector('msc-proof-field'),tpl=host.querySelector('template'),root=host.attachShadow({mode:'open'}); root.append(tpl.content.cloneNode(true)); tpl.remove(); const theme=()=>{host.dataset.theme=document.documentElement.classList.contains("dark")?"dark":"light";}; theme(); new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
   function revealChange(element) {
     if (!element || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -1003,13 +1003,13 @@ button:disabled { cursor: default; }
     let instruction = '';
     if (manual && batch.length) {
       instruction = batch.length + ' из ' + pending + ' подсказок можно применить разом, ' +
-        (manual === 1 ? 'остальную' : 'остальные ' + manual) + ' нужно разобрать вручную.';
+        (manual === 1 ? 'остальную' : 'остальные ' + manual) + ' нужно разобрать вручную';
     } else if (manual) {
-      instruction = 'Оставшиеся подсказки нужно разобрать вручную.';
+      instruction = 'Оставшиеся подсказки нужно разобрать вручную';
     } else if (batch.length) {
-      instruction = 'Все правки можно применить разом.';
+      instruction = 'Все правки можно применить разом';
     }
-    context.textContent = 'Это готовый пример.' + (instruction ? ' ' + instruction : '');
+    context.textContent = 'Это готовый пример' + (instruction ? '. ' + instruction : '');
 
     const priority = categories.find(el => open.some(i => examples[scenario][i].category === el.dataset.category));
     counter.dataset.category = priority?.dataset.category || '';
@@ -1101,100 +1101,51 @@ button:disabled { cursor: default; }
 document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host)){closeCard();showLegend(false)}});
 })();</script></section>
 
-    <!-- Band 2: Capabilities (Sticky Editorial Two-Column Index) -->
-    <section class="section section-alt reveal-section" id="features">
-      <div class="container capabilities-grid">
-        <div class="capabilities-lead">
-          <h2 class="section-title">А что проверяем‑то?</h2>
-        </div>
-
-        <div class="capabilities-groups">
-          <div class="capabilities-group">
-            <h3 class="capability-group-title">Проверка текста</h3>
-            <ol class="capabilities-list" start="1" role="list">
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">01</span>
-                <div class="row-body">
-                  <h4>Орфография и грамматика</h4>
-                  <p>«Програмист» → «программист», «хочет учится» → «хочет учиться». Нажмите на подчёркнутое слово, чтобы увидеть правку и объяснение.</p>
-                  <p><strong>Смена раскладки.</strong> <kbd>Alt + L</kbd> превращает «Ghbdtn» в «Привет».</p>
-                </div>
-              </li>
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">02</span>
-                <div class="row-body">
-                  <h4>Запятые и оформление</h4>
-                  <p>Расставлять запятые по интонации — довольно смелая стратегия. В «Я знаю что делать» запятая нужна перед «что», даже если вы сказали это на одном дыхании.</p>
-                  <p>В настройках можно включить подсказки для «ё», замену прямых кавычек на «ёлочки» и дефиса на тире между словами.</p>
-                </div>
-              </li>
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">03</span>
-                <div class="row-body">
-                  <h4>Канцелярит и лишние слова</h4>
-                  <p>В целях повышения эффективности восприятия текстовой информации предлагаем осуществить её упрощение. Короче, поможем писать проще.</p>
-                  <p>Фильтр «Главред» предложит заменить «на сегодняшний день» на «сегодня», а «основная суть» — на «суть». Отдельно можно подсветить «как бы», «типа» и «в принципе».</p>
-                </div>
-              </li>
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">04</span>
-                <div class="row-body">
-                  <h4>Повторы и длинные фразы</h4>
-                  <p>Иногда мы повторяемся. Иногда мы повторяемся и даже этого не замечаем. Расширение заметит.</p>
-                  <p>Настройте, насколько строго проверять повторы в соседних фразах. Ещё можно подсветить предложения длиннее 30 слов и сочетания звуков, на которых легко запнуться.</p>
-                </div>
-              </li>
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">05</span>
-                <div class="row-body">
-                  <h4>Штампы в ответах ИИ</h4>
-                  <p>«В современном мире особенно важно отметить…», «Это не про лень, это про...». Да, спасибо, все поняли, кто это написал. Humanizer найдёт характерные обороты нейросетей и предложит более естественные варианты.</p>
-                  <p>Ещё он отмечает дежурное «Надеюсь, это поможет!» и фразы вроде «Было принято решение». А кто решил?</p>
-                </div>
-              </li>
-            </ol>
-          </div>
-          <div class="capabilities-group">
-            <h3 class="capability-group-title">Перед отправкой и для команды</h3>
-            <ol class="capabilities-list" start="6" role="list">
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">06</span>
-                <div class="row-body">
-                  <h4>Проверка перед отправкой</h4>
-                  <p>Включите «Защиту перед отправкой» в настройках. В поддерживаемых полях она может предупредить об опечатке или резком тоне. Чтобы отправить как есть, сразу повторите команду отправки.</p>
-                </div>
-              </li>
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">07</span>
-                <div class="row-body">
-                  <h4>Словарь и правила команды</h4>
-                  <p>Ваша фамилия — не опечатка. Добавьте её в словарь вместе с именами коллег, терминами и названиями продуктов. Если один термин написан по-разному, расширение это отметит.</p>
-                  <p>Словарь, стоп-слова и правила стиля можно отправить коллегам одним пакетом. Ключи API останутся у вас.</p>
-                </div>
-              </li>
-            </ol>
-          </div>
-          <div class="capabilities-group">
-            <h3 class="capability-group-title">С ИИ</h3>
-            <ol class="capabilities-list" start="8" role="list">
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">08</span>
-                <div class="row-body">
-                  <h4>Проверка смысла с ИИ</h4>
-                  <p>Нажмите <kbd>Ctrl + Shift + E</kbd> в поле ввода. ИИ поищет противоречия, проверит порядок слов и сложные случаи с запятыми.</p>
-                  <p>Чтобы проверить чужой текст на странице, выделите отрывок и нажмите <kbd>Ctrl + Shift + Y</kbd>. На Mac вместо Ctrl используйте Cmd.</p>
-                </div>
-              </li>
-              <li class="capability-row">
-                <span class="row-index" aria-hidden="true">09</span>
-                <div class="row-body">
-                  <h4>Синонимы и тон письма</h4>
-                  <p>Между «Вы вообще читали моё письмо?» и «Возвращаюсь к предыдущему письму» — одна кнопка. Выделите текст, чтобы смягчить тон или переформулировать мысль. Чтобы подобрать синонимы, выделите одно слово.</p>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </div>
+    <style>
+      section#demo { padding-bottom: clamp(70px, 8.3vw, 128px); }
+      #features.daily-features { padding-block: clamp(52px, 7vw, 104px) clamp(55px, 7vw, 105px); }
+      #features .daily-features-inner { width: min(calc(100% - 32px), 90vw, clamp(760px, 70vw, 1184px)); padding: 0; }
+      #features .daily-features-title { text-align: center; text-wrap: balance; margin: 0 0 clamp(30px, 5vw, 65px); }
+      #features .daily-features-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); column-gap: clamp(24px, 3.2vw, 48px); row-gap: 8px; align-items: start; }
+      #features .daily-features-list li { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+      #features .daily-features-list li > :nth-child(1) { grid-row: 1; }
+      #features .daily-features-list li > :nth-child(2) { grid-row: 2; }
+      #features .daily-features-list li > :nth-child(3) { grid-row: 3; }
+      #features .daily-features-list h3 { margin: 0; color: var(--text); font-size: clamp(19px, 1.8vw, 25px); line-height: 1.25; letter-spacing: -.025em; font-weight: 650; }
+      #features .daily-features-list p { color: var(--text-muted); margin: 0; font-size: 1rem; line-height: 1.55; }
+      #features .daily-features-list kbd { white-space: nowrap; }
+      #features .daily-features-list strong { color: var(--text); font-weight: 650; }
+      #features .daily-features-list small { display: block; margin: 0; color: var(--text-subtle); font-size: .875rem; }
+      #features .daily-features-more { margin: clamp(26px, 4vw, 52px) 0 0; text-align: center; }
+      #features .daily-features-more a { display: inline-flex; min-height: 44px; align-items: center; color: var(--accent); text-decoration: underline; text-underline-offset: .26em; font-weight: 650; }
+      @media (max-width: 780px) {
+        #features .daily-features-inner { width: min(calc(100% - 36px), 540px); }
+        #features .daily-features-list { grid-template-columns: 1fr; gap: 20px; }
+        #features .daily-features-list li { display: block; grid-row: auto; }
+        #features .daily-features-list h3 { margin-bottom: 5px; }
+        #features .daily-features-list small { margin-top: 5px; }
+      }
+    </style>
+    <section class="section section-alt reveal-section daily-features" id="features" aria-labelledby="features-heading">
+      <div class="container daily-features-inner">
+        <h2 class="section-title daily-features-title" id="features-heading">А что ещё умеет?</h2>
+        <ul class="daily-features-list" role="list">
+          <li>
+            <h3>Смягчает тон письма</h3>
+            <p>Между «Вы вообще читали моё письмо?» и <strong>«Возвращаюсь к предыдущему письму»</strong> — одна кнопка</p>
+            <small>С ИИ</small>
+          </li>
+          <li>
+            <h3>Чинит раскладку</h3>
+            <p><kbd>Alt + L</kbd> превращает «Ghbdtn» в <strong>«Привет»</strong>. Перепечатывать фразу не нужно</p>
+          </li>
+          <li>
+            <h3>Ловим нейрослоп-штампы</h3>
+            <p>«В современном мире особенно важно отметить…»<br />
+              Уже корёжит? Подскажем, когда оборот звучит шаблонно</p>
+          </li>
+        </ul>
+        <p class="daily-features-more"><a href="./features.html">Все возможности</a></p>
       </div>
     </section>
 
@@ -1205,7 +1156,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           <div class="section-head-left">
             <h2 class="section-title">Да, я люблю морских свинок. Дальше что?</h2>
             <p class="section-desc">
-              У этой, кстати, есть работа. Она сидит в углу поля ввода, надевает очки, когда ИИ проверяет текст, и поднимает ушко, когда находит ошибку. В расширении нажмите на значок свинки, чтобы узнать, что опять не так. Последнюю правку можно отменить в списке замечаний.
+              У этой, кстати, есть работа. Она сидит в углу поля ввода, надевает очки, когда ИИ проверяет текст, и поднимает ушко, когда находит ошибку. В расширении нажмите на значок свинки, чтобы узнать, что опять не так. Последнюю правку можно отменить в списке замечаний
             </p>
           </div>
           <div class="mascot-head-action">
@@ -1378,7 +1329,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
               </div>
               <h3 class="mood-stage-title" id="mood-stage-title">ИИ проверяет текст</h3>
               <p class="mood-stage-desc" id="mood-stage-desc">
-                Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка.
+                Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка
               </p>
 
               <!-- Live replica of the in-field FloatingBadge pill -->
@@ -1455,11 +1406,11 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           </select>
         </div>
         <ol class="steps">
-          <li><h3>Распакуйте архив</h3><p>Выберите постоянную папку для MakeSenseCheck. Браузер будет загружать расширение из неё.</p></li>
-          <li><h3>Включите режим разработчика</h3><p>Вставьте этот адрес в строку браузера и включите «Режим разработчика» на открывшейся странице.</p>
+          <li><h3>Распакуйте архив</h3><p>Выберите постоянную папку для MakeSenseCheck. Браузер будет загружать расширение из неё</p></li>
+          <li><h3>Включите режим разработчика</h3><p>Вставьте этот адрес в строку браузера и включите «Режим разработчика» на открывшейся странице</p>
             <div class="install-copy"><code id="ext-url-code">chrome://extensions</code><button type="button" id="copy-ext-url">Скопировать</button></div>
           </li>
-          <li><h3>Загрузите папку</h3><p>Нажмите «Загрузить распакованное расширение» и выберите папку с файлом manifest.json. Обновите открытую вкладку с почтой или чатом.</p></li>
+          <li><h3>Загрузите папку</h3><p>Нажмите «Загрузить распакованное расширение» и выберите папку с файлом manifest.json. Обновите открытую вкладку с почтой или чатом</p></li>
         </ol>
       </div>
     </section>
@@ -1475,37 +1426,37 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           <details class="faq-item" open>
             <summary>Сколько стоит проверка?<span class="faq-marker" aria-hidden="true"></span></summary>
             <div class="faq-body">
-              Расширение и проверка в браузере бесплатны. За запросы к облачной модели может брать плату сам сервис.
+              Расширение и проверка в браузере бесплатны. За запросы к облачной модели может брать плату сам сервис
             </div>
           </details>
 
           <details class="faq-item">
             <summary>Где ещё можно проверить текст?<span class="faq-marker" aria-hidden="true"></span></summary>
-            <div class="faq-body">Нажмите значок расширения и вставьте текст в окно быстрой проверки. Для работы с документом откройте боковую панель. На отдельных сайтах проверку можно отключить.</div>
+            <div class="faq-body">Нажмите значок расширения и вставьте текст в окно быстрой проверки. Для работы с документом откройте боковую панель. На отдельных сайтах проверку можно отключить</div>
           </details>
           <details class="faq-item">
             <summary>Как настроить тон текста для разных сайтов?<span class="faq-marker" aria-hidden="true"></span></summary>
-            <div class="faq-body">Для рабочей почты выберите деловой тон, для чата с друзьями — дружелюбный. Есть ещё нейтральный, научный и публицистический. Расширение запоминает выбор для каждого сайта.</div>
+            <div class="faq-body">Для рабочей почты выберите деловой тон, для чата с друзьями — дружелюбный. Есть ещё нейтральный, научный и публицистический. Расширение запоминает выбор для каждого сайта</div>
           </details>
           <details class="faq-item">
             <summary>Что умеет команда «Перефразировать»?<span class="faq-marker" aria-hidden="true"></span></summary>
-            <div class="faq-body">Попросите ИИ сделать текст короче или понятнее, смягчить тон, поправить логику или убрать штампы. Ещё два варианта пригодятся для писем — деловой и дружелюбный.</div>
+            <div class="faq-body">Попросите ИИ сделать текст короче или понятнее, смягчить тон, поправить логику или убрать штампы. Ещё два варианта пригодятся для писем — деловой и дружелюбный</div>
           </details>
           <details class="faq-item">
             <summary>Как перенести настройки?<span class="faq-marker" aria-hidden="true"></span></summary>
-            <div class="faq-body">Экспортируйте настройки в файл и импортируйте его в другом браузере. Если хотите поделиться только редакционными правилами, используйте командный пакет.</div>
+            <div class="faq-body">Экспортируйте настройки в файл и импортируйте его в другом браузере. Если хотите поделиться только редакционными правилами, используйте командный пакет</div>
           </details>
           <details class="faq-item">
             <summary>Куда уходят мои тексты?<span class="faq-marker" aria-hidden="true"></span></summary>
             <div class="faq-body">
-              При обычной проверке текст не уходит из браузера. При проверке через Ollama на вашем компьютере текст остаётся на нём. Если включить «Разрешить облако» в настройках ИИ, при облачной проверке текст отправляется выбранному провайдеру. В автоматическом режиме проверка запускается после паузы в наборе. Запрос на проверку обновлений не содержит вашего текста.
+              При обычной проверке текст не уходит из браузера. При проверке через Ollama на вашем компьютере текст остаётся на нём. Если включить «Разрешить облако» в настройках ИИ, при облачной проверке текст отправляется выбранному провайдеру. В автоматическом режиме проверка запускается после паузы в наборе. Запрос на проверку обновлений не содержит вашего текста
             </div>
           </details>
 
           <details class="faq-item">
             <summary>Как обновить расширение, установленное из архива?<span class="faq-marker" aria-hidden="true"></span></summary>
             <div class="faq-body">
-              Проверьте в настройках MakeSenseCheck, есть ли новая версия. Распакуйте свежий архив в ту же папку, заменив файлы. Затем нажмите «Обновить» на странице расширений браузера.
+              Проверьте в настройках MakeSenseCheck, есть ли новая версия. Распакуйте свежий архив в ту же папку, заменив файлы. Затем нажмите «Обновить» на странице расширений браузера
             </div>
           </details>
 
@@ -1514,7 +1465,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
             <div class="faq-body">
               Инструкции есть для Chrome, Edge и Яндекс Браузера на компьютере.
               В других браузерах на Chromium расширение может работать, если они поддерживают
-              Manifest V3 и загрузку распакованных расширений.
+              Manifest V3 и загрузку распакованных расширений
             </div>
           </details>
         </div>
@@ -1523,7 +1474,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
 
     <section class="endplate" aria-label="Скачать MakeSenseCheck">
       <div class="container">
-        <h2>Морской свинке нужна компания,<br> а тексту — второй взгляд<span>.</span></h2>
+        <h2>Морской свинке нужна компания,<br> а тексту — второй взгляд</h2>
         <a href="https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip" class="btn btn-primary"><span class="endplate-download-desktop">Скачать бесплатно ↓</span><span class="endplate-download-mobile">Скачать ZIP для компьютера ↓</span></a>
       </div>
       <img src="./assets/hills.webp" width="2172" height="724" alt="" loading="lazy" decoding="async" />
@@ -1552,7 +1503,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
     </div>
   </footer>
 
-  <script src="./assets/app.js?v=latin-units-1" defer></script>
+  <script src="./assets/app.js?v=soft-copy-1" defer></script>
 
 </body>
 </html>
