@@ -1,0 +1,87 @@
+html #top:before{background-image:linear-gradient(90deg,rgba(17,23,14,.91),rgba(17,23,14,.68) 34%,rgba(17,23,14,.06) 65%),linear-gradient(0deg,#101508a8,transparent 35%),url("./field-scan.svg"),url("./field-bac8feefbd15.webp");background-size:auto,auto,cover,cover;background-position:center,center,center 60%,center 60%}
+html #features .daily-features-list li>p{position:relative;padding-inline-start:18px;border-inline-start:1px solid var(--border-strong)}
+html #features .daily-features-list li>p:before{content:"";position:absolute;inset:auto auto auto -3px;top:.62em;width:5px;height:5px;background:var(--accent);opacity:.7}
+html #demo{--scan-bracket:color-mix(in srgb,var(--accent),var(--text) 18%)}
+@media(max-width:780px){
+ html #top:before{background-image:linear-gradient(180deg,rgba(17,23,14,.32),rgba(17,23,14,.05) 28%,#181d12 62%),url("./field-scan.svg"),url("./field-bac8feefbd15.webp");background-size:100% 100%,auto clamp(500px,110vw,740px),auto clamp(500px,110vw,740px);background-position:65% top}
+}
+/* A field monitor: the image stays intact; the fine marks sit on its perimeter. */
+html #top .specimen::before{
+ content:"";position:absolute;inset:0;pointer-events:none;
+ border-block:1px solid #dfe6bd49;border-inline:1px solid #dfe6bd25;
+ background:repeating-linear-gradient(90deg,#dfe6bd70 0 1px,transparent 1px 9px) left 13px bottom 7px/56px 4px no-repeat
+}
+html #top .hero-meta{border-bottom:1px solid var(--border);padding-block:14px}
+html #top .hero-meta dl>div{border-inline-start:1px solid var(--border);padding-inline-start:12px}
+html #mascot .mood-stage-art{
+ border-radius:2px;border:1px solid var(--border-strong);
+ background-image:linear-gradient(to right,color-mix(in srgb,var(--accent) 15%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--accent) 15%,transparent) 1px,transparent 1px);
+ background-size:20px 20px;background-position:center;
+}
+html #mascot .mood-tab[aria-selected="true"]{
+ border-inline-start:2px solid var(--accent);
+ background:color-mix(in srgb,var(--accent) 9%,var(--surface));
+}
+html #mascot .mood-live-pill{border-radius:3px;border:1px solid var(--border-strong)}
+html #install .steps li{position:relative}
+html #install .steps li::before{
+ border-radius:2px;border:1px solid var(--install-border);
+ font:600 16px/1 var(--mono);
+}
+html #install .steps li::after{
+ content:"";position:absolute;right:0;top:-3px;width:5px;height:5px;
+ background:var(--install-olive)
+}
+/* Keep the address and Copy readable without squeezing the browser URL. */
+#install .install-copy {
+ display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+ min-width:0;max-width:100%;
+}
+#install .install-copy code {
+ flex:1 1 18ch;min-width:0;max-width:100%;
+ white-space:normal;overflow-wrap:anywhere;user-select:all;
+ padding:7px 8px;border:1px solid var(--install-border);
+ border-radius:3px;background:var(--install-surface);line-height:1.45
+}
+#install .install-copy button{
+ flex:0 0 auto;min-height:44px;max-width:100%;
+ white-space:nowrap;margin:0
+}
+#install .install-copy-status{flex:1 0 100%;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:780px){
+ html #top .specimen::before{inset:0 1%;background-size:30px 4px}
+ html #top .hero-meta{padding-block:12px}
+ html #top .hero-meta dl>div{padding-inline-start:8px}
+ html #features .daily-features-list li>p{padding-inline-start:12px}
+}
+
+/* The rest of the publication, in the same restrained instrument language. */
+.catalog-jump{display:none}
+html .catalog-jump{
+ display:flex;flex-wrap:wrap;gap:8px;
+ padding-block:8px;margin-bottom:clamp(28px,5vw,56px);
+ border-block:1px solid var(--border-strong)
+}
+html .catalog-jump a{
+ display:inline-flex;align-items:center;min-height:44px;
+ padding-inline:12px;border:1px solid var(--border);
+ color:var(--text);font-size:clamp(14px,1.8vw,16px)
+}
+html .catalog-jump a:hover{background:var(--surface);border-color:var(--accent)}
+html .detail-main{width:min(calc(100% - 40px),1024px)}
+html .detail-main .capabilities-group[id]{scroll-margin-top:24px}
+html .detail-main .capability-group-title{
+ background:var(--surface);color:var(--text);
+ border:1px solid var(--border-strong);border-inline-start:3px solid var(--accent);
+ padding:12px 14px;margin-bottom:0;line-height:1.45
+}
+html .detail-main .capabilities-group:target .capability-group-title{border-color:var(--accent)}
+html .detail-main .capabilities-list{border-inline:1px solid var(--border);padding-inline:clamp(12px,2.4vw,25px)}
+html .detail-main .capability-row:last-child{border-bottom:1px solid var(--border)}
+html .detail-main .row-body h3{line-height:1.3}
+html .detail-main :is(.detail-back,.catalog-jump a):focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+@media(min-width:740px){
+ html .detail-main .row-body{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.7fr);column-gap:clamp(18px,4vw,54px);row-gap:8px}
+ html .detail-main .row-body h3{grid-area:1/1/span 2;align-self:start;margin:0}
+ html .detail-main .row-body p{grid-column:2;margin:0}
+}

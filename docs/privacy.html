@@ -51,13 +51,13 @@
     <p>Проверка орфографии, фонетическое ранжирование, грамматические правила, раскладка QWERTY/ЙЦУКЕН, типографика, фильтр канцелярита и пассивного залога выполняются целиком внутри Service Worker браузера без отправки текста в интернет.</p>
 
     <h2>3. Глубокая ИИ-проверка</h2>
-    <p>Когда включён автоматический ИИ-режим или вы запускаете глубокую проверку / перефразирование / подбор синонимов вручную, текст активного поля отправляется напрямую из браузера в API выбранного вами провайдера (Pollinations с флагом <code>private: true</code>, Z.ai, Yandex AI Studio, Gemini, Groq, OpenRouter, GitHub Models, ваш кастомный URL или локальная Ollama). При использовании Ollama или LM Studio текст не покидает ваш компьютер.</p>
+    <p>Для облачных запросов нужно разрешить облако в настройках ИИ. Текст отправляется выбранному сервису или настроенному резервному, если включено переключение. При перефразировании запрос может включать контекст поля. При использовании Ollama или LM Studio текст остаётся на компьютере, если адрес и модель локальные</p>
 
     <h2>4. Проверка обновлений</h2>
     <p>Когда вы нажимаете «Проверить обновления» в настройках, расширение запрашивает файл <code>release-meta.json</code> на GitHub Pages. Этот запрос не содержит проверяемого текста. Как при обычном посещении сайта, сервер получает технические данные соединения, включая IP-адрес.</p>
 
     <h2>5. Контакты (Privacy Policy Summary in English)</h2>
-    <p>MakeSenseCheck does not operate any backend server, does not collect, sell, or share user data, and runs offline Russian proofreading locally inside the browser. AI proofreading requests are sent directly from the browser only to the AI provider explicitly selected by the user. All settings, API keys, custom dictionaries, and local history stay in <code>chrome.storage.local</code>. Contact via GitHub Issues: <a class="inline-link" href="https://github.com/oiltroil/makesensecheck/issues" target="_blank" rel="noopener noreferrer">oiltroil/makesensecheck</a>.</p>
+    <p>MakeSenseCheck does not operate any backend server, does not collect, sell, or share user data, and runs offline Russian proofreading locally inside the browser. Cloud requests require consent and go directly to the configured provider, or to the configured fallback if enabled. Rewriting requests may include surrounding field context. All settings, API keys, custom dictionaries, and local history stay in <code>chrome.storage.local</code>. Contact via GitHub Issues: <a class="inline-link" href="https://github.com/oiltroil/makesensecheck/issues" target="_blank" rel="noopener noreferrer">oiltroil/makesensecheck</a>.</p>
   </main>
 </body>
 </html>

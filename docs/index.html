@@ -2321,7 +2321,7 @@ main>section[id],#demo.msc-proof-section{scroll-margin-top:var(--bar)}
 .hero-meta dl div{border:0}
 .hero-meta dt{color:#d7dfb3}
 .hero-meta .mesh{width:90px;border:0}
-.hero-meta:after{content:"";width:13%;height:13px;background:repeating-linear-gradient(90deg,#f3f5d6a1 0 1px,transparent 1px 9px) bottom/100% 6px no-repeat,repeating-linear-gradient(90deg,#f3f5d6a1 0 1px,transparent 1px 45px)}
+
 main .section-title,main .msc-install h2,.endplate h2{color:var(--accent);font:440 clamp(32px,3.55vw,52px)/1.16 Unbounded,"Golos Text",sans-serif;letter-spacing:-.046em;text-transform:none;text-wrap:balance}
 #demo.msc-proof-section{padding:var(--space) 0}
 #demo.msc-proof-section>.field-intro,#demo.msc-proof-section>msc-proof-field{width:var(--read);padding:0}
@@ -2387,7 +2387,6 @@ main>.msc-install{width:var(--inner);gap:34px}
   .browser-line{font-size:12px}
   .hero-meta{gap:15px}
   .hero-meta dl{gap:24px}
-  .hero-meta:after{display:none}
   .mood-showcase{gap:22px}
   .mood-tab{padding-block:8px}
   .mood-tab-compact{font-size:12px}
@@ -2938,7 +2937,10 @@ button:disabled { cursor: default; }
 }
 
 
-.demo-shell,.demo-top,.demo-controls{border-radius:4px}
+.demo-shell,.demo-top,.demo-controls{border-radius:4px}.demo-shell{position:relative}
+.demo-shell:before,.demo-shell:after{content:"";position:absolute;width:14px;height:14px;pointer-events:none;color:var(--scan-bracket,transparent);z-index:2}
+.demo-shell:before{inset:-1px auto auto -1px;border-block-start:1px solid;border-inline-start:1px solid}
+.demo-shell:after{inset:auto -1px -1px auto;border-block-end:1px solid;border-inline-end:1px solid}
 .demo-top,.demo-controls{padding-block:10px}
 .demo-guide{font-size:15px;line-height:1.55;margin-bottom:20px}
 .demo-editor{font-size:clamp(19px,1.63vw,25px);line-height:1.62;letter-spacing:-.012em}
@@ -3009,7 +3011,7 @@ button:disabled { cursor: default; }
                   </button>
             </div>
             <div class="demo-document">
-              <p class="demo-guide" id="demo-context">Это готовый пример</p>
+              <p class="demo-guide" id="demo-context">Подсказки для примера подготовлены заранее</p>
               <div id="demo-editor" class="demo-editor" role="tabpanel" aria-labelledby="tab-scenario-report" aria-describedby="demo-context"></div>
             </div>
             <span class="demo-status" id="demo-status" role="status" aria-atomic="true"></span>
@@ -3411,7 +3413,7 @@ button:disabled { cursor: default; }
     } else if (batch.length) {
       instruction = 'Все правки можно применить разом';
     }
-    context.textContent = 'Это готовый пример' + (instruction ? '. ' + instruction : '');
+    context.textContent = 'Подсказки для примера подготовлены заранее' + (instruction ? '. ' + instruction : '');
 
     const priority = categories.find(el => open.some(i => examples[scenario][i].category === el.dataset.category));
     counter.dataset.category = priority?.dataset.category || '';
@@ -3510,15 +3512,15 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
         <ul class="daily-features-list" role="list">
   <li>
     <div><h3>Смягчает тон письма</h3><span class="mode">С ИИ</span></div>
-    <p>«Вы вообще читали моё письмо?»<br><strong><span aria-hidden="true">→ </span>«Возвращаюсь к предыдущему письму»</strong></p>
+    <p>«Вы вообще читали моё письмо?»<br><strong><span aria-hidden="true">→ </span>«Возвращаюсь к предыдущему письму»</strong><br>Пример ответа. Подключите ИИ и включите панель выделения</p>
   </li>
   <li>
     <div><h3>Чинит раскладку</h3><kbd>Alt + L</kbd></div>
-    <p>«Ghbdtn» <strong>→ «Привет»</strong><br>Перепечатывать фразу не нужно.</p>
+    <p>«Ghbdtn» <strong>→ «Привет»</strong><br>Выделите фразу или дождитесь подсказки, затем нажмите Alt + L</p>
   </li>
   <li>
-    <div><h3>Ловит нейрослоп-штампы</h3></div>
-    <p>«В современном мире особенно важно отметить…»<br>Уже корёжит? Подскажем, когда оборот звучит шаблонно.</p>
+    <div><h3>Ловит нейрослоп-штампы</h3><span class="mode">Включается отдельно</span></div>
+    <p>«Это не просто письмо, а целая история»<br>Уже корёжит? Подскажем, когда оборот звучит шаблонно</p>
   </li>
 </ul>
         <p class="daily-features-more"><a href="./features.html">Все возможности <span aria-hidden="true">↗</span></a></p>
@@ -3532,7 +3534,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           <div class="section-head-left">
             <h2 class="section-title">Да, я люблю морских свинок. Дальше что?</h2>
             <p class="section-desc">
-              У этой, кстати, есть работа. Она сидит в углу поля ввода, надевает очки, когда ИИ проверяет текст, и поднимает ушко, когда находит ошибку.</p><p class="section-desc">В расширении нажмите на значок свинки, чтобы узнать, что опять не так. Последнюю правку можно отменить в списке замечаний.
+              У этой, кстати, есть работа. Она появляется в поддерживаемом поле, когда там есть текст, надевает очки во время проверки и поднимает ушко, если находит ошибку</p><p class="section-desc">В расширении нажмите на значок свинки, чтобы узнать, что опять не так. Последнюю правку можно отменить в списке замечаний.
             </p>
           </div>
           <div class="mascot-head-action">
@@ -3574,7 +3576,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
               <span class="mood-thumb" data-mood="thinking" aria-hidden="true"></span>
               <span class="mood-tab-body">
                 <span class="mood-tab-title">Проверяет в очках</span>
-                <span class="mood-tab-sub">ИИ разбирает запятые, логику и стиль</span>
+                <span class="mood-tab-sub">Идёт локальная проверка или проверка с ИИ</span>
               </span>
               <span class="mood-tab-compact" aria-hidden="true">Анализ</span>
             </button>
@@ -3625,7 +3627,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
               <span class="mood-thumb" data-mood="error" aria-hidden="true"></span>
               <span class="mood-tab-body">
                 <span class="mood-tab-title">Нет связи с ИИ</span>
-                <span class="mood-tab-sub">Хмурится и предлагает резервный провайдер</span>
+                <span class="mood-tab-sub">Можно вручную выбрать другой сервис</span>
               </span>
               <span class="mood-tab-compact" aria-hidden="true">Сбой ИИ</span>
             </button>
@@ -3701,9 +3703,9 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
 
             <div class="mood-stage-info">
               <div class="mood-stage-meta">
-                <span class="mood-trigger-label" id="mood-stage-trigger">Глубокая проверка ИИ</span>
+                <span class="mood-trigger-label" id="mood-stage-trigger" hidden></span>
               </div>
-              <h3 class="mood-stage-title" id="mood-stage-title">ИИ проверяет текст</h3>
+              <h3 class="mood-stage-title" id="mood-stage-title">Проверяет текст</h3>
               <p class="mood-stage-desc" id="mood-stage-desc">
                 Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка
               </p>
@@ -3820,12 +3822,12 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           </details>
           <details class="faq-item">
             <summary>Как перенести настройки?<span class="faq-marker" aria-hidden="true"></span></summary>
-            <div class="faq-body">Экспортируйте настройки в файл и импортируйте его в другом браузере. Если хотите поделиться только редакционными правилами, используйте командный пакет</div>
+            <div class="faq-body">Экспортируйте в JSON словарь, правила и настройки для сайтов. В другом браузере импортируйте файл. Оформление, режимы проверки и подключение ИИ настройте заново. Перед тем как поделиться файлом, проверьте список сайтов</div>
           </details>
           <details class="faq-item">
             <summary>Куда уходят мои тексты?<span class="faq-marker" aria-hidden="true"></span></summary>
             <div class="faq-body">
-              При обычной проверке текст не уходит из браузера. При проверке через Ollama на вашем компьютере текст остаётся на нём. Если включить «Разрешить облако» в настройках ИИ, при облачной проверке текст отправляется выбранному провайдеру. В автоматическом режиме проверка запускается после паузы в наборе. Запрос на проверку обновлений не содержит вашего текста
+              Офлайн-проверка не отправляет текст из браузера. Для облачной проверки нужно включить «Разрешить облако»: текст получает выбранный сервис или настроенный резервный, если включено переключение. При перефразировании запрос может включать контекст поля. Ollama работает на вашем компьютере, если адрес и модель локальные. Проверка обновлений не отправляет ваш текст
             </div>
           </details>
 
@@ -4144,13 +4146,13 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
     idle: {
       trigger: 'Поле пустое или пауза',
       title: 'Ждёт ввода',
-      desc: 'Когда поле пустое, свинка остаётся в углу без счётчика',
+      desc: 'После паузы проверка ждёт продолжения ввода. В пустом поле значок может скрыться',
       indicator: '•',
       pillText: 'Готова',
     },
     thinking: {
-      trigger: 'Глубокая проверка ИИ',
-      title: 'ИИ проверяет текст',
+      trigger: '',
+      title: 'Проверяет текст',
       desc: 'Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка',
       indicator: '...',
       pillText: 'Проверяю',
@@ -4257,7 +4259,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
     }
     if (moodMascotSvg) moodMascotSvg.setAttribute('data-mood', mood);
     if (moodLivePill) moodLivePill.setAttribute('data-mood', mood);
-    if (moodStageTrigger) moodStageTrigger.textContent = info.trigger;
+    if (moodStageTrigger) { moodStageTrigger.textContent = info.trigger; moodStageTrigger.hidden = !info.trigger; }
     if (moodStageTitle) moodStageTitle.textContent = info.title;
     if (moodStageDesc) moodStageDesc.textContent = info.desc;
     if (moodPillIndicator) moodPillIndicator.textContent = info.indicator;
@@ -4378,5 +4380,6 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
  matchMedia('(max-width: 960px)').addEventListener('change',()=>toggle(false));
 })();</script>
 
+<link rel="stylesheet" href="./assets/field-scan.css?v=20261220" />
 </body>
 </html>
