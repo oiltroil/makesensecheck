@@ -168,9 +168,15 @@
     <section class="msc-proof-section" id="demo" aria-labelledby="demo-heading">
       <header class="field-intro">
         <h2 class="section-title" id="demo-heading">Проба пера</h2>
-        <p>Нажмите на подчёркнутую фразу.</p>
+        <p>Выберите пример и нажмите на подчёркнутую фразу.</p>
       </header>
-<style>.msc-proof-section{background:var(--proof-band,#f6f5eb);color:#252b19;padding:clamp(36px,6vw,78px) max(16px,5vw);scroll-margin-top:76px}html.dark .msc-proof-section{background:var(--proof-band,#181e12);color:#f6f5e5}.msc-proof-section>msc-proof-field{display:block;width:min(100%,clamp(760px,70vw,1184px));margin:auto}</style>
+<style>
+.msc-proof-section{--demo-width:min(100%,clamp(760px,70vw,1184px));--demo-inset:clamp(13px,3vw,34px);background:var(--proof-band,#f6f5eb);color:#252b19;padding:clamp(36px,6vw,78px) max(16px,5vw);scroll-margin-top:76px}
+html.dark .msc-proof-section{background:var(--proof-band,#181e12);color:#f6f5e5}
+.msc-proof-section>.field-intro,.msc-proof-section>msc-proof-field{width:var(--demo-width);margin-inline:auto}
+.msc-proof-section>.field-intro{padding-inline:calc(var(--demo-inset) + 1px)}
+.msc-proof-section>msc-proof-field{display:block}
+</style>
 <msc-proof-field><template><style>:host {
   --bg: var(--proof-band, #f6f5eb);
   --surface: #fffef9;
@@ -217,18 +223,47 @@ a { color: inherit; text-decoration: none; }
 svg, img { display: block; }
 h1,h2,h3,p,figure { margin: 0; }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 4px; }
-.demo-shell { position: relative; }
-.demo-top,.demo-scenarios,.demo-badge,.scenario-tab,.demo-controls,.suggestion-head {
+.demo-shell {
+  --bench-paper: color-mix(in srgb, var(--surface) 36%, var(--bg));
+  --bench-chrome: color-mix(in srgb, var(--light) 44%, var(--bg));
+  position: relative;
+  border: 1px solid var(--border-strong, #71755a);
+  border-radius: 12px;
+  background: var(--bench-paper);
+}
+.demo-top,.demo-scenarios,.demo-badge,.scenario-tab,.demo-controls,.demo-actions,.demo-tools,.suggestion-head {
   display: flex;
   align-items: center;
 }
-.demo-top { justify-content: space-between; border-bottom: 1px solid var(--border); }
-.demo-scenarios { gap: clamp(10px,1.3vw,24px); }
-.scenario-tab { position: relative; gap: 6px; height: 46px; color: var(--text-muted); font-size: clamp(14px,1.04vw,17px); }
-.scenario-tab svg { width: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; }
-.scenario-tab.is-active { color: var(--ink); font-weight: 550; }
-.scenario-tab.is-active::after { content: ''; position: absolute; bottom: -1px; width: 100%; height: 2px; background: var(--olive); }
-.demo-badge { gap: 3px; height: 40px; }
+.demo-top {
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px var(--demo-inset);
+  border-block-end: 1px solid var(--border);
+  border-radius: 11px 11px 0 0;
+  background: var(--bench-chrome);
+}
+.demo-scenarios { flex-wrap: wrap; gap: 2px clamp(4px,1vw,12px); min-width: 0; }
+.scenario-tab {
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: clamp(8px,1.05vw,14px);
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-size: clamp(14px,1.04vw,16px);
+  white-space: nowrap;
+}
+.scenario-tab:first-child { margin-inline-start: calc(-1 * clamp(8px,1.05vw,14px)); }
+.scenario-tab svg { flex: none; width: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.scenario-tab:is(:hover,.is-active) { background: var(--light); color: var(--ink); }
+.scenario-tab.is-active { box-shadow: inset 0 -2px var(--olive); }
+.demo-badge { flex: none; min-height: 44px; gap: 5px; }
+.demo-badge-label { color: var(--text-muted); font-size: 13px; }
+@media(max-width: 520px) { .demo-badge-label { display:none; } }
+@media(max-width: 360px) {
+  .scenario-tab { gap: 4px; }
+  .scenario-tab svg { display: none; }
+}
 [data-category="spelling"] { --mark: var(--spelling); }
 [data-category="punctuation"] { --mark: var(--punctuation); }
 [data-category="logic"] { --mark: var(--logic); }
@@ -236,18 +271,20 @@ h1,h2,h3,p,figure { margin: 0; }
 .legend {
   position: absolute;
   right: 0;
-  bottom: 45px;
-  z-index: 1;
+  bottom: calc(100% + 6px);
+  z-index: 4;
   background: var(--surface);
   color: var(--text-muted);
   font-size: 13px;
-  padding: 14px 18px;
+  padding: 14px 16px;
+  width: max-content;
+  max-width: min(250px, 100vw - 46px);
   display: grid;
   grid-template-columns: auto auto;
   gap: 8px 18px;
   border: 1px solid var(--border);
 }
-#legend-toggle { display: grid; place-items: center; margin-left: auto; width: 44px; height: 40px; }
+#legend-toggle { display: grid; place-items: center; }
 #legend-toggle:hover svg { scale: 1.1; }
 .legend span, #popover-cat-label { display: inline-flex; gap: 5px; align-items: center; }
 .legend span::before, #popover-cat-label::before {
@@ -266,24 +303,26 @@ h1,h2,h3,p,figure { margin: 0; }
 }
 .demo-badge-counter.is-clean { background: var(--olive); }
 .demo-badge-counter.is-reviewed { background: var(--light); color: var(--ink); }
+.demo-document { padding: clamp(22px,3vw,40px) var(--demo-inset) clamp(26px,3.8vw,48px); }
 .demo-guide {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 4px 16px;
-  margin-top: 12px;
+  margin-bottom: clamp(12px,1.5vw,19px);
+  max-width: 72ch;
   color: var(--text-muted);
-  font-size: clamp(13px, 1vw, 15px);
-}
-.demo-progress { font-variant-numeric: tabular-nums; }
-.demo-editor {
-  font-size: clamp(17px,1.32vw,23px);
-  line-height: 1.58;
-  letter-spacing: -.022em;
-  padding-block: .9em;
+  font-size: clamp(13px,1vw,15px);
   text-wrap: pretty;
-  min-height: 6.54em;
+}
+.demo-editor {
+  max-width: 66ch;
+  min-block-size: 3lh;
+  font-size: clamp(19px,2.4vw,25px);
+  line-height: 1.53;
+  letter-spacing: -.019em;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+@media(min-width: 960px) { .demo-editor { font-size: clamp(25px,1.92vw,32px); } }
+@media(max-width: 520px) {
+  .demo-editor { min-block-size: 4lh; font-size: clamp(18px,4.7vw,21px); line-height: 1.55; }
 }
 .demo-issue {
   cursor: pointer;
@@ -303,35 +342,67 @@ h1,h2,h3,p,figure { margin: 0; }
 .demo-fixed { color: var(--olive); }
 .demo-editor:not([data-outcome="clean"]) .demo-fixed { color: var(--text-muted); }
 .demo-controls {
-  gap: 12px;
+  min-height: 66px;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px var(--demo-inset);
   border-top: 1px solid var(--border);
-  padding-top: 5px;
-  color: var(--olive);
-  font-size: clamp(14px,1.04vw,17px);
+  border-radius: 0 0 11px 11px;
+  background: var(--bench-chrome);
+  font-size: clamp(13px,1.04vw,16px);
 }
+.demo-actions { min-width: 0; gap: clamp(7px,1vw,14px); }
+.demo-actions button { min-height: 44px; }
+.demo-progress {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-muted);
+  text-align: right;
+  font-size: clamp(13px,1vw,15px);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+.demo-tools { position: relative; flex: none; }
+.demo-tools button { flex: none; width: 44px; min-height: 44px; }
 #demo-fix-all {
   display: inline-flex;
   align-items: center;
-  font-weight: 520;
+  font-weight: 570;
   gap: 7px;
-  min-height: 42px;
   min-width: 0;
   text-align: left;
-  line-height: 1.3;
+  line-height: 1.25;
 }
+#demo-fix-all:enabled {
+  padding: 4px clamp(9px,1.05vw,15px);
+  border-radius: 5px;
+  color: var(--accent-ink);
+  background: var(--olive);
+}
+#demo-fix-all[data-action="clean"] { color: var(--olive); }
 #demo-fix-all[data-action="reviewed"] { color: var(--text-muted); }
 #demo-fix-all:is([data-action="batch"], [data-action="clean"])::before {
   content: '';
   flex: none;
-  width: 14px;
-  height: 7px;
+  width: 12px;
+  height: 6px;
   border: solid currentColor;
   border-width: 0 0 1.7px 1.7px;
   transform: translateY(-2px) rotate(-45deg);
 }
+#demo-undo { flex: none; color: var(--olive); padding-inline: 5px; }
+@media(max-width: 720px) {
+  .demo-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 6px; }
+  .demo-progress { grid-column:1; grid-row:2; text-align:left; }
+  .demo-tools { grid-column:2; grid-row:1 / span 2; justify-self:end; }
+}
+@media(max-width: 440px) {
+  .demo-actions { grid-column:1 / -1; }
+  .demo-tools { grid-row:2; }
+}
 .demo-chip { border-radius: 30px; padding: .67em 1.16em; font-weight: 500; background: var(--light); color: var(--olive); }
 .demo-chip:hover,.demo-chip.is-primary { background:var(--olive); color:var(--accent-ink); }
-#demo-reset { width: 36px; height: 40px; display: grid; place-items: center; }
+#demo-reset { display: grid; place-items: center; }
 #demo-reset:enabled:hover svg { rotate: -45deg; }
 #demo-reset:disabled { opacity: .38; }
 #demo-reset svg { transition: rotate .2s; }
@@ -411,14 +482,9 @@ button:disabled { cursor: default; }
 
 
 :host{display:block;position:relative;margin:0 auto;width:100%;color:var(--ink);font:400 16px/1.48 'Golos Text',sans-serif;text-align:left; -webkit-font-smoothing:antialiased;}
-*,*::after,*::before{box-sizing:border-box} .demo-editor{font-size:clamp(18px,2.4vw,23px);line-height:1.55;min-height:0} .legend{z-index:4;} .demo-scenarios{gap:clamp(9px,2vw,24px)}
-@media(max-width:520px){.demo-editor{font-size:clamp(17px,5vw,20px)}.demo-controls{gap:6px}.demo-scenarios{gap:14px}.scenario-tab svg{width:15px}.scenario-tab{font-size:14px}#legend-toggle,#demo-reset{width:34px}}
-@media(max-width:365px){.demo-scenarios{gap:7px}.demo-controls{font-size:13px}.scenario-tab{gap:3px}}
+*,*::after,*::before{box-sizing:border-box}
 @media(prefers-reduced-motion:no-preference){.just-fixed{animation:msc-ink .36s ease-out backwards}@keyframes msc-ink{from{background:var(--light)}to{background:transparent}}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
-
-@media(min-width:960px){.demo-editor{font-size:clamp(24px,1.95vw,33px);line-height:1.55;padding-block:clamp(24px,2.4vw,40px)}}
-#legend-toggle,#demo-reset{width:44px;min-height:44px}.demo-controls button,#demo-badge{min-height:44px}.scenario-tab,.demo-close{min-height:44px}
 
 /* Floating correction card: a demo of the extension UI, not a second editor row. */
 .demo-popover {
@@ -539,35 +605,40 @@ button:disabled { cursor: default; }
                       <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
                       <path d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
+                    <span class="demo-badge-label" aria-hidden="true">Подсказки</span>
                     <span class="demo-badge-counter" id="demo-badge-counter" aria-hidden="true">4</span>
                   </button>
             </div>
-            <div id="legend" class="legend" hidden aria-label="Категории замечаний" role="group">
-              <span data-category="spelling">Орфография</span>
-              <span data-category="punctuation">Пунктуация</span>
-              <span data-category="logic">Логика</span>
-              <span data-category="style">Стиль</span>
+            <div class="demo-document">
+              <p class="demo-guide" id="demo-context">Это готовый пример.</p>
+              <div id="demo-editor" class="demo-editor" role="tabpanel" aria-labelledby="tab-scenario-report" aria-describedby="demo-context"></div>
             </div>
-            <div class="demo-guide">
-              <p id="demo-context">Это готовый пример.</p>
-              <p class="demo-progress" id="demo-progress" hidden></p>
-            </div>
-            <div id="demo-editor" class="demo-editor" role="tabpanel" aria-labelledby="tab-scenario-report" aria-describedby="demo-context"></div>
             <span class="demo-status" id="demo-status" role="status" aria-atomic="true"></span>
             <div class="demo-controls demo-composer-footer">
-              <button id="demo-fix-all">Исправить всё</button>
-              <button id="demo-undo" hidden>Отменить</button>
-              <button id="legend-toggle" aria-label="Что означают цвета?" aria-controls="legend" aria-expanded="false" title="Что означают цвета?">
-                <svg width="35" height="8" viewBox="0 0 35 8" aria-hidden="true">
-                  <circle cx="4" cy="4" r="3" fill="var(--spelling)" />
-                  <circle cx="13" cy="4" r="3" fill="var(--punctuation)" />
-                  <circle cx="22" cy="4" r="3" fill="var(--logic)" />
-                  <circle cx="31" cy="4" r="3" fill="var(--style)" />
-                </svg>
-              </button>
-              <button id="demo-reset" aria-label="Сбросить пример" title="Сбросить пример">
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>
-              </button>
+              <div class="demo-actions">
+                <button id="demo-fix-all">Исправить всё</button>
+                <button id="demo-undo" hidden>Отменить</button>
+              </div>
+              <p class="demo-progress" id="demo-progress">Осталось 4</p>
+              <div class="demo-tools">
+                <button id="legend-toggle" aria-label="Что означают цвета?" aria-controls="legend" aria-expanded="false" title="Что означают цвета?">
+                  <svg width="35" height="8" viewBox="0 0 35 8" aria-hidden="true">
+                    <circle cx="4" cy="4" r="3" fill="var(--spelling)" />
+                    <circle cx="13" cy="4" r="3" fill="var(--punctuation)" />
+                    <circle cx="22" cy="4" r="3" fill="var(--logic)" />
+                    <circle cx="31" cy="4" r="3" fill="var(--style)" />
+                  </svg>
+                </button>
+                <div id="legend" class="legend" hidden aria-label="Категории замечаний" role="group">
+                  <span data-category="spelling">Орфография</span>
+                  <span data-category="punctuation">Пунктуация</span>
+                  <span data-category="logic">Логика</span>
+                  <span data-category="style">Стиль</span>
+                </div>
+                <button id="demo-reset" aria-label="Сбросить пример" title="Сбросить пример">
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>
+                </button>
+              </div>
             </div>
             <div class="demo-popover" id="demo-popover" role="dialog" aria-labelledby="popover-cat-label" hidden>
               <div class="suggestion-head">
@@ -930,8 +1001,7 @@ button:disabled { cursor: default; }
     const batch = open.filter(i => !examples[scenario][i].manual);
     const manual = pending - batch.length;
     const summary = 'Исправлено ' + fixed + ', пропущено ' + skipped + (pending ? ', осталось ' + pending : '');
-    progress.textContent = summary;
-    progress.hidden = fixed + skipped === 0;
+    progress.textContent = fixed + skipped ? summary : 'Осталось ' + pending;
     editor.dataset.outcome = clean ? 'clean' : 'open';
     let instruction = '';
     if (manual && batch.length) {
@@ -940,7 +1010,7 @@ button:disabled { cursor: default; }
     } else if (manual) {
       instruction = 'Оставшиеся подсказки нужно разобрать вручную.';
     } else if (batch.length) {
-      instruction = 'Нажмите на подчёркнутое или исправьте всё разом.';
+      instruction = 'Все правки можно применить разом.';
     }
     context.textContent = 'Это готовый пример.' + (instruction ? ' ' + instruction : '');
 
