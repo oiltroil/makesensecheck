@@ -8,9 +8,9 @@ html #demo{--scan-bracket:color-mix(in srgb,var(--accent),var(--text) 18%)}
 /* A field monitor: the image stays intact; the fine marks sit on its perimeter. */
 html #top .specimen::before{
  content:"";position:absolute;inset:0;pointer-events:none;
- border-block:1px solid #dfe6bd49;border-inline:1px solid #dfe6bd25;
  background:repeating-linear-gradient(90deg,#dfe6bd70 0 1px,transparent 1px 9px) left 13px bottom 7px/56px 4px no-repeat
 }
+html #top .specimen .pointers > path:first-child{display:none}
 html #top .hero-meta{border-bottom:1px solid var(--border);padding-block:14px}
 html #top .hero-meta dl>div{border-inline-start:1px solid var(--border);padding-inline-start:12px}
 html #mascot .mood-stage-art{
