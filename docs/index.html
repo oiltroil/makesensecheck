@@ -9,7 +9,7 @@
 
   <!-- Favicon (relative paths with version param so Chrome drops cached icons) -->
   <link rel="icon" href="./assets/icons/icon.svg"/>
-  
+
   <!-- Open Graph / Telegram preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://oiltroil.github.io/makesensecheck/" />
@@ -2048,7 +2048,7 @@ with others.
 
 The OFL allows the licensed fonts to be used, studied, modified and
 redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded, 
+fonts, including any derivative works, can be bundled, embedded,
 redistributed and/or sold with any software provided that any reserved
 names are not used by derivative works. The fonts and derivatives,
 however, cannot be released under any other type of license. The
@@ -2544,7 +2544,7 @@ main>.msc-install{width:var(--inner);gap:34px}
           </svg>
           <a class="callout fauna" href="#mascot">мой всратик* ↘</a>
           <a class="callout pencil" href="#demo">проба пера ↘</a>
-          
+
         </figure>
       </div>
     </section>
@@ -3318,6 +3318,14 @@ button:disabled { cursor: default; }
   }
 
   function showCard() {
+    // Keyboard activation may precede the end of smooth focus scrolling.
+    // Bring the anchor into view before measuring the card.
+    if (root.activeElement === anchor) {
+      const rect = anchor.getBoundingClientRect();
+      if (rect.top < (siteHeader?.getBoundingClientRect().bottom || 0) + 10 || rect.bottom > innerHeight - 10) {
+        anchor.scrollIntoView({block:'center', behavior:'instant'});
+      }
+    }
     anchor.setAttribute('aria-expanded', 'true');
     popover.scrollTop = 0;
     popover.hidden = false;
@@ -3505,7 +3513,7 @@ button:disabled { cursor: default; }
 document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host)){closeCard();showLegend(false)}});
 })();</script></section>
 
-    
+
     <section class="section section-alt reveal-section daily-features" id="features" aria-labelledby="features-heading">
       <div class="container daily-features-inner">
         <h2 class="section-title daily-features-title" id="features-heading">А что ещё умеет?</h2>

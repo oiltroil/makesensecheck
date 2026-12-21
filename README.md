@@ -75,7 +75,9 @@ npx playwright install chromium
 npm run qa:agent
 ```
 
-Команда `npm run qa:agent` запускает полный цикл проверок: `typecheck`, юнит-тесты (`vitest`), строгий офлайн `eval`-гейт с held-out корпусом (`FP/1000 < 1.5`, `Top-1 >= 92%`, `5k-char < 250 ms`), продакшен-сборку (`dist/`) и матрицу E2E-тестов в реальном Chromium (`playwright`). Для сборки релизного архива `docs/makesensecheck.zip` используйте `npm run build:release`.
+Команда `npm run qa:agent` проверяет типы, модульные тесты и офлайн-качество, собирает расширение и запускает Chromium. В CI дополнительно проверяются корпус и метрики. Полный порядок — в [AGENTS.md](AGENTS.md).
+
+[Состояние](docs/STATE.md) · [Архитектура](docs/ARCHITECTURE.md) · [План](docs/ROADMAP.md) · [История](CHANGELOG.md)
 
 Пакетную правку и первые предложения сравнивает `npm run benchmark:quality`. Наборы и ограничения описаны в [benchmark/README.md](./benchmark/README.md).
 

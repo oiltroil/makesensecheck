@@ -7,16 +7,26 @@ test('На телефоне правка не закрывает кнопки, �
   await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({width, height:568});
+    const menu = page.locator('#menu-switch');
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
     await page.locator('.nav-mobile-link[href="#demo"]').click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect(page).toHaveURL(/#demo$/);
     await page.locator('#demo-badge').click();
     const card = page.locator('#demo-popover');
     await expect(card).toBeVisible();
-    expect(await card.evaluate(el => el.getBoundingClientRect().top >=
-      document.querySelector('.demo-composer-footer')!.getBoundingClientRect().bottom)).toBe(true);
+    await expect(card.locator('.issue-row')).toHaveCount(4);
+    const footer = page.locator('.demo-composer-footer');
+    const box = (await card.boundingBox())!;
+    const controls = (await footer.boundingBox())!;
+    expect(box.y + box.height <= controls.y || box.y >= controls.y + controls.height).toBe(true);
     await expect(page.locator('#popover-close')).toBeInViewport({ratio:1});
     await page.locator('#popover-close').click();
     const nav = page.locator('.nav-mobile-link[href="#mascot"]');
+    await menu.click();
     await nav.click();
+    await expect(page).toHaveURL(/#mascot$/);
     await expect(nav).toHaveAttribute('aria-current','location');
     for (const mood of ['alert','happy','error','idle','thinking']) {
       await page.locator('#mood-tab-' + mood).click();
@@ -48,20 +58,23 @@ test('Скачивания по версиям читаются без гори�
 test('При прокрутке список функций не перекрывает вводный текст', async ({page}) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
   await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
-  const grid = page.locator('#features .capabilities-grid');
+  await expect(page.locator('#features .daily-features-list > li')).toHaveCount(3);
+  await page.getByRole('link', {name:'Все возможности', exact:true}).click();
+  await expect(page).toHaveURL(/features\.html$/);
+  const grid = page.locator('.capabilities-groups');
   await expect(grid.locator('ol.capabilities-list > li.capability-row')).toHaveCount(9);
   for (const [width, height] of [[320,720], [390,844], [768,900], [960,800], [961,700], [1024,600], [1280,800], [1776,1120]]) {
     await page.setViewportSize({width, height});
     await page.evaluate(() => document.fonts.ready);
     const problems = await grid.evaluate(el => {
-      const intro = el.querySelector('.capabilities-lead')!;
-      const list = el.querySelector('ol')!;
+      const title = document.querySelector('h1')!;
       const errors: string[] = [];
-      for (const row of list.children) {
+      for (const row of el.querySelectorAll('.capability-row')) {
+        const intro = row.closest('.capabilities-group')!.querySelector('h2')!;
         row.scrollIntoView({block: 'center', behavior: 'instant'});
         const a = intro.getBoundingClientRect();
         const b = row.getBoundingClientRect();
-        if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
+        if (title.getBoundingClientRect().bottom > b.top || b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) {
           errors.push('overlap: ' + row.querySelector('h3')?.textContent);
         }
         if (b.right > innerWidth || b.left < 0 || row.scrollWidth > row.clientWidth + 1) {
@@ -81,12 +94,24 @@ test('Сайт работает с локальными шрифтами без 
     return route.abort();
   });
   await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
-  for (const width of [320, 360, 768, 1280]) {
+  for (const width of [320, 360, 768, 780, 781, 1280]) {
     await page.setViewportSize({width, height:800});
     await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(async () =>
+      (await document.fonts.load('16px "Golos Text"', 'Проверка')).length)).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.fonts.check('16px "Golos Text"', 'Проверка'))).toBe(true);
     await expect(page.getByRole('heading', {level:1})).toBeVisible();
-    await expect(page.locator('#download-btn')).toBeVisible();
+    const download = page.locator('#download-btn');
+    const install = page.locator('.hero-install-cta');
+    await expect(download).toHaveAttribute('href', 'https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip');
+    if (width <= 780) {
+      await expect(download).toBeHidden();
+      await expect(install).toBeVisible();
+      await expect(install).toHaveAttribute('href', '#install');
+      await expect(page.locator('#install a[href$="/makesensecheck.zip"]')).toBeVisible();
+    } else {
+      await expect(download).toBeVisible();
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (process.env.MSC_SCREENSHOTS) await page.screenshot({path:'tmp/site-' + width + '.png'});
   }
@@ -106,16 +131,16 @@ test('Демо позволяет проверить подсказку с кл�
   await expect(issue).toBeFocused();
   await issue.press('Space');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#demo-editor')).toContainText('Мы, к сожалению,');
+  await expect(page.locator('#demo-editor')).toContainText('на 25 % больше');
   await page.locator('#demo-undo').click();
-  await expect(issue).toHaveText('Мы к сожалению');
-  await page.locator('#tab-scenario-support').press('ArrowRight');
-  await expect(issue).toHaveText('Ghbdtn');
+  await expect(issue).toHaveText('на 20 % больше');
+  await page.locator('#tab-scenario-report').press('ArrowRight');
+  await expect(issue).toHaveText('Восколько');
   await page.locator('#demo-fix-all').click();
-  await expect(page.locator('#demo-editor')).toContainText('Привет, коллеги!');
+  await expect(page.locator('#demo-editor')).toContainText('Во сколько начнётся показ? На сайте пусто. Если хочешь, я позвоню.');
   await expect(page.locator('#demo-badge')).toBeDisabled();
   await page.locator('#demo-reset').click();
-  await expect(issue).toHaveText('Ghbdtn');
+  await expect(issue).toHaveText('Восколько');
 });
 
 test('При уменьшенном движении выноски и выбор настроения работают без анимации', async ({page}) => {
@@ -133,6 +158,12 @@ test('При уменьшенном движении выноски и выбо�
   await page.locator('.pencil').click();
   await expect(page).toHaveURL(/#demo$/);
   await page.locator('#demo-fix-all').click();
-  await expect(page.locator('.demo-fixed')).toHaveCount(3);
+  await expect(page.locator('.demo-fixed').first()).toHaveCSS('animation-name','none');
+  await expect(page.locator('.demo-fixed')).toHaveText(['Чтобы', 'рост, мы']);
+  await expect(page.locator('.demo-issue')).toHaveText(['на 20 % больше', 'процесса доставки заказов']);
+  await expect(page.locator('#demo-badge-counter')).toHaveText('2');
+  await page.locator('#tab-scenario-support').click();
+  await page.locator('#demo-fix-all').click();
+  await expect(page.locator('.demo-fixed')).toHaveText(['Если вам не сложно,', 'пришлите, пожалуйста, чек', 'свяжется']);
   expect(await page.locator('.demo-fixed').first().evaluate(el => getComputedStyle(el).animationName)).toBe('none');
 });
