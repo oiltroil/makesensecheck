@@ -2,7 +2,7 @@
 
 Проверка русского текста прямо в письмах, чатах и веб-редакторах. Нажмите на подчёркнутую фразу, чтобы увидеть объяснение и выбрать замену. Для орфографии и пунктуации не нужны ни аккаунт, ни интернет
 
-**[Попробовать на сайте](https://oiltroil.github.io/makesensecheck/#demo)** · [Скачать ZIP для ПК](https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip) · [Что нового в 2.8.0](https://github.com/oiltroil/makesensecheck/releases/tag/v2.8.0)
+**[Попробовать на сайте](https://oiltroil.github.io/makesensecheck/#demo)** · [Скачать ZIP для ПК](https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip) · [Что нового в 2.8.1](https://github.com/oiltroil/makesensecheck/releases/tag/v2.8.1)
 
 [![Поле правок: морская свинка с карандашом на фоне вечернего поля](./assets/screenshots/makesensecheck-hero.jpg)](https://oiltroil.github.io/makesensecheck/)
 
