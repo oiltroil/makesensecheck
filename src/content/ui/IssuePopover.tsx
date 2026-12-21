@@ -210,7 +210,9 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
 
         {/* Clickable Inline Diff */}
         <div className="mb-[10px] flex flex-wrap items-center gap-[7px] rounded-[3px] bg-slate-100 px-[10px] py-[7px] text-[13.5px] dark:bg-slate-800">
-          <span className="min-w-0 break-words font-medium text-slate-700 line-through decoration-red-500 decoration-2 dark:text-slate-200">
+          <span className={`min-w-0 break-words font-medium text-slate-700 dark:text-slate-200 ${
+            effectiveReplacements.length ? 'line-through decoration-red-500 decoration-2' : ''
+          }`}>
             {issue.originalFragment}
           </span>
           {effectiveReplacements.length > 0 && (

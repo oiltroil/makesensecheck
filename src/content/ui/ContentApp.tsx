@@ -24,7 +24,7 @@ import {
   computeFinalEditedRanges,
   shiftIssuesAfterEdits,
 } from '../../core/issueApplier';
-import { chooseEdits, isBatchFixable } from '../../core/issueRanges';
+import { chooseEdits, isBatchFixable, mergeReviewedIssues } from '../../core/issueRanges';
 import { getSentenceAtOffset, splitIntoSentences } from '../../core/sentenceSplitter';
 import { convertTextLayout } from '../../core/layoutDetector';
 import { stemRussianWord } from '../../core/tautologyDetector';
@@ -553,17 +553,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
           if (preserveLlmIssues || latestDeepReqRef.current > reqId) {
             setIssues((prev) => {
               const keptLlm = prev.filter(
-                (i) => i.source === 'llm' && i.startOffset >= 0 && i.endOffset <= text.length
+                i => i.source === 'llm' && i.startOffset >= 0 && i.endOffset <= text.length &&
+                  text.slice(i.startOffset, i.endOffset) === i.originalFragment
               );
-              const nonOverlappingLocal = freshLocal.filter(
-                (loc) =>
-                  !keptLlm.some(
-                    (llm) => loc.startOffset < llm.endOffset && llm.startOffset < loc.endOffset
-                  )
-              );
-              return [...keptLlm, ...nonOverlappingLocal].sort(
-                (a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset
-              );
+              return mergeReviewedIssues(freshLocal, keptLlm);
             });
           } else {
             setIssues(freshLocal);
@@ -699,8 +692,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
     const restricted = (!prev.offlineOnly && settings.offlineOnly) ||
       (prev.cloudConsentGranted && !settings.cloudConsentGranted);
     const el = activeFieldRef.current;
-    if (!restricted || isSiteDisabled || !el) return;
-    // Drop queued and in-flight work when consent is revoked in another tab.
+    const periodChanged = prev.allowMissingFinalPeriod !== settings.allowMissingFinalPeriod;
+    if ((!restricted && !periodChanged) || isSiteDisabled || !el) return;
+    // Discard pending suggestions made under the previous privacy or punctuation policy.
+    setActivePopover(null);
     // Rebuild offline suggestions without scheduling another external request.
     cancelChecks(el);
     checkedTextRef.current = null;

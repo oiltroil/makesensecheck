@@ -50,6 +50,8 @@ export interface TextIssue extends RawLlmIssue {
   endOffset: number;
   source: IssueSource;
   sentenceHash?: string;
+  // A correct suggestion can still need review when the context is ambiguous.
+  requiresReview?: boolean;
 }
 
 export interface GeminiConfig {
@@ -116,6 +118,7 @@ export interface MscSettings {
   categories: EnabledCategories;
   enableYoification: boolean;
   enableLocalPunctuation: boolean;
+  allowMissingFinalPeriod?: boolean;
   enableAutoDash?: boolean;
   enableTypographyQuotes?: boolean;
   enableGlavredFilter: boolean;

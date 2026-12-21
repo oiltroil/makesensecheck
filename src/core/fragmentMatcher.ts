@@ -146,6 +146,8 @@ export function anchorIssuesToText(
     if ((letter.test(actualFragment[0]) && letter.test(fullText[loc.startOffset - 1] ?? '')) ||
         (letter.test(actualFragment.at(-1)!) && letter.test(fullText[loc.endOffset] ?? ''))) continue;
     const finalReplacements = cleanedReplacements.filter((r) => r !== actualFragment);
+    // Compare with the real text too, since an anchor may normalize ё or quotes.
+    if (!finalReplacements.length && (raw.category !== 'logic' || raw.replacements.length > 0)) continue;
 
     anchored.push({
       ...raw,

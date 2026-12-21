@@ -134,3 +134,58 @@ test('Пакетная замена в панели сохраняет обра�
   await input.fill('Другой текст.');
   await expect(page.getByRole('button', { name: 'Назад', exact: true })).toHaveCount(0);
 });
+
+test('«Исправить явные» не выбирает между разными словами, ручная замена и отмена работают', async () => {
+  const { input, badge } = await openDraft('Пожалуста, проверьте чек. Пришилите фото упаковки.');
+  await badge.click();
+  const drawer = page.getByRole('dialog', { name: 'Замечания MakeSenseCheck' });
+  await drawer.getByRole('button', { name: 'Исправить явные (1)' }).click();
+  const partial = 'Пожалуйста, проверьте чек. Пришилите фото упаковки.';
+  await expect(input).toHaveValue(partial);
+  await expect(drawer.getByRole('button', { name: /Исправить (явные|всё)/ })).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Пришлите', exact: true }).click();
+  await expect(input).toHaveValue('Пожалуйста, проверьте чек. Пришлите фото упаковки.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Отменить', exact: true }).first().click({ timeout: 3500 });
+  await expect(input).toHaveValue(partial);
+});
+
+test('отчёт из «Пробы пера» работает офлайн, цифры и стиль меняются только по выбору автора', async () => {
+  const draft = 'В мае мы получили 120 обращений, в июне — 150. Это на 20 % больше, чем в мае. Что бы понять, откуда взялся рост мы разобрали все июньские обращения. Половина вопросов касалась процесса доставки заказов.';
+  const partial = draft.replace('Что бы', 'Чтобы').replace('рост мы', 'рост, мы');
+  const verified = partial.replace('20 %', '25 %');
+  await context.setOffline(true);
+  try {
+    await page.goto('http://127.0.0.1/keyboard');
+    const input = page.locator('textarea');
+    await input.fill(draft);
+    const badge = page.locator('#msc-shadow-host [data-msc-badge]');
+    await expect(badge).toContainText('4', { timeout: 10000 });
+    await badge.click();
+    const drawer = page.getByRole('dialog', { name: 'Замечания MakeSenseCheck' });
+    await drawer.getByRole('button', { name: 'Исправить явные (2)' }).click();
+    await expect(input).toHaveValue(partial);
+    await expect(drawer.getByRole('button', { name: /Исправить (явные|всё)/ })).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'на 25 % больше', exact: true }).click();
+    await expect(input).toHaveValue(verified);
+    await drawer.getByRole('button', { name: 'доставки заказов', exact: true }).click();
+    await expect(input).toHaveValue(verified.replace('процесса доставки', 'доставки'));
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Отменить', exact: true }).first().click();
+    await expect(input).toHaveValue(verified);
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+test('обе границы придаточного исправляются и отменяются одним действием', async () => {
+  const text = 'Книгу которую ты советовал я уже прочитал.';
+  const { input, badge } = await openDraft(text);
+  await badge.click();
+  const drawer = page.getByRole('dialog', { name: 'Замечания MakeSenseCheck' });
+  await drawer.getByRole('button', { name: 'Исправить всё (2)' }).click();
+  await expect(input).toHaveValue('Книгу, которую ты советовал, я уже прочитал.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Отменить', exact: true }).first().click();
+  await expect(input).toHaveValue(text);
+});

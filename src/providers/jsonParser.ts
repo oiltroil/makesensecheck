@@ -69,37 +69,28 @@ export function parseCheckResponseJson(rawText: string): {
   detectedTone?: DetectedTone;
 } {
   const obj = extractJsonObject(rawText);
-  const rawList = Array.isArray(obj.issues) ? obj.issues : [];
+  if (!Array.isArray(obj.issues)) throw new Error('В ответе ИИ отсутствует список замечаний.');
+  const rawList = obj.issues;
   const results: RawLlmIssue[] = [];
 
   for (let i = 0; i < rawList.length; i++) {
     const item = rawList[i];
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-
-    const rawCat = typeof rec.category === 'string' ? rec.category.toLowerCase().trim() : '';
-    const category: IssueCategory = VALID_CATEGORIES.has(rawCat as IssueCategory)
-      ? (rawCat as IssueCategory)
-      : 'style';
-
-    const originalFragment =
-      typeof rec.originalFragment === 'string' ? rec.originalFragment.trim() : '';
-    if (!originalFragment) continue;
+    const rec = item as Record<string, unknown> | null;
+    const rawCat = typeof rec?.category === 'string' ? rec.category.toLowerCase().trim() : '';
+    if (!rec || !VALID_CATEGORIES.has(rawCat as IssueCategory) ||
+        typeof rec.originalFragment !== 'string' || !rec.originalFragment.trim() ||
+        !Array.isArray(rec.replacements) || !rec.replacements.every(r => typeof r === 'string') ||
+        typeof rec.explanation !== 'string' || !rec.explanation.trim()) {
+      throw new Error('ИИ вернул неполное замечание. Сохранены результаты локальной проверки.');
+    }
+    const category = rawCat as IssueCategory;
+    const originalFragment = rec.originalFragment.trim();
 
     const contextSnippet =
       typeof rec.contextSnippet === 'string' ? rec.contextSnippet.trim() : originalFragment;
 
-    const explanation =
-      typeof rec.explanation === 'string' && rec.explanation.trim()
-        ? rec.explanation.trim()
-        : 'Рекомендуется скорректировать формулировку.';
-
-    const replacements = Array.isArray(rec.replacements)
-      ? rec.replacements
-          .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
-          .map((r) => r.trim())
-          .slice(0, 3)
-      : [];
+    const explanation = rec.explanation.trim();
+    const replacements = rec.replacements.map((r: string) => r.trim()).filter(Boolean).slice(0, 3);
 
     const id =
       typeof rec.id === 'string' && rec.id.trim()

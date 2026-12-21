@@ -149,6 +149,15 @@ export function dictionaryReadings(word: string): MorphParse[] {
   return analyzerInstance?.parse(word).filter((p) => p.parser === 'Dictionary') ?? [];
 }
 
+// The normal parse cache lowercases words. Az only returns many name readings
+// for capitalised input, so keep this check separate from ordinary spellchecking.
+export function isPersonalName(word: string): boolean {
+  if (!analyzerInstance || !/^[А-ЯЁ][а-яё]{1,63}$/.test(word)) return false;
+  const imported = rawAzImport as unknown as { default?: RawAzModule } & RawAzModule;
+  return (imported.default ?? imported).Morph(word).some(p =>
+    p.parser === 'Dictionary' && p.tag.stat.some(t => ['Name', 'Surn', 'Patr'].includes(t)));
+}
+
 /** Inspect one following token without crossing a line or interpreting part of an identifier. */
 export function nextWordReadings(after: string): MorphParse[] {
   const word = /^[^\S\r\n]+([а-яё]+(?:-[а-яё]+)*)(?![\p{L}\p{N}_-])/iu.exec(after)?.[1];

@@ -405,7 +405,7 @@ export const OptionsApp: React.FC = () => {
 
       setImportStatus({
         ok: true,
-        text: `Пакет правил применён: ${mergedDict.length} слов в словаре, ${existingStops.size} стоп-слов, ${Object.keys(nextSettings.siteTones).length} тонов.`,
+        text: `Пакет правил применён. Слов в словаре — ${mergedDict.length}, стоп-слов — ${existingStops.size}, тонов — ${Object.keys(nextSettings.siteTones).length}.`,
       });
     } catch (err) {
       setImportStatus({

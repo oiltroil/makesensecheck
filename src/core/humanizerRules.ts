@@ -413,6 +413,21 @@ const HUMANIZER_REGEX_RULES: HumanizerRegexRule[] = [
   },
 ];
 
+// Reuse the same high-confidence passive constructions for AI output, even
+// when the user has not enabled editorial hints. matchAll leaves lastIndex alone.
+export function countPassiveConstructions(text: string): number {
+  let total = 0;
+  for (const { id, regex } of HUMANIZER_REGEX_RULES) {
+    if (!id.startsWith('passive-')) continue;
+    regex.lastIndex = 0;
+    for (const match of text.matchAll(regex)) {
+      if (id === 'passive-aux-participle' && PASSIVE_SAFE_WORDS.has(match[0].split(/\s+/)[1].toLowerCase())) continue;
+      total++;
+    }
+  }
+  return total;
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

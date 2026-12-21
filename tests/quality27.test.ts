@@ -121,3 +121,44 @@ it('не выполняет зависимую правку через маск�
   expect(personal).toEqual([]);
   expect(await check('Я `незнаю что делать`.')).toEqual([]);
 });
+
+it.each([
+  'Всегда пожалуйста, уже ждём снова 💙',
+  'Всегда пожалуйста!',
+  'Спасибо! Всегда пожалуйста, будем рады видеть вас снова.',
+  'Предполагаем, у вас баг с отображением лишнего купона.',
+  'Обновите приложение до последней версии и очистите кэш',
+  'Простите за жжёный кофе, это не дело.',
+  'Ответ зависит от того, кто на смене.',
+])('не мешает ответить в чате — %s', async text => {
+  expect(await check(text)).toEqual([]);
+});
+
+it.each([
+  ['Пришилите фото повреждённой упаковки.', 'Пришлите', 'Пришибите'],
+  ['Сотруднки проверили остатки на складе.', 'Сотрудники', 'Сотрудник'],
+  ['Сотруднки отправили письмо.', 'Сотрудники', 'Сотрудник'],
+])('оставляет спорный выбор человеку — %s', async (text, expected, unsafe) => {
+  const issues = await check(text);
+  const [issue] = issues;
+  expect(issue.replacements[0]).toBe(expected);
+  expect(issue.replacements).toContain(unsafe);
+  expect(isBatchFixable({ ...issue, replacements: [unsafe, expected] })).toBe(false);
+  expect(applyBatchIssuesToText(text, issues).text).toBe(text);
+  expect(applySingleIssueToText(text, issues, issue, expected).text)
+    .toBe(text.replace(issue.originalFragment, expected));
+});
+
+it('в смешанном сообщении исправляет явную ошибку, пропускает спорную и сохраняет смещения', async () => {
+  const text = 'Пожалуста, проверьте чек. Пришилите фото упаковки.';
+  const batch = applyBatchIssuesToText(text, await check(text));
+  expect(batch.text).toBe('Пожалуйста, проверьте чек. Пришилите фото упаковки.');
+  expect(batch.remainingIssues).toHaveLength(1);
+  expect(batch.remainingIssues[0].startOffset).toBe(batch.text.indexOf('Пришилите'));
+});
+
+it('не путает ответ на благодарность с просьбой после наречия', async () => {
+  const text = 'Пишите всегда пожалуйста, если возникнут вопросы.';
+  expect(applyBatchIssuesToText(text, await check(text)).text)
+    .toBe('Пишите всегда, пожалуйста, если возникнут вопросы.');
+});

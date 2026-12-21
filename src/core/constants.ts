@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: MscSettings = {
   },
   enableYoification: false,
   enableLocalPunctuation: true,
+  allowMissingFinalPeriod: false,
   enableAutoDash: false,
   enableTypographyQuotes: false,
   enableGlavredFilter: false,

@@ -214,6 +214,26 @@ export const CheckingSettingsSection: React.FC<CheckingSettingsSectionProps> = (
           </label>
 
           <label
+            htmlFor="msc-allow-missing-final-period"
+            className="flex items-start gap-2.5 rounded-lg p-1.5 text-xs text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/50"
+          >
+            <input
+              id="msc-allow-missing-final-period"
+              type="checkbox"
+              checked={settings.allowMissingFinalPeriod ?? false}
+              onChange={(e) => void onPersist({ ...settings, allowMissingFinalPeriod: e.target.checked })}
+              className="mt-0.5 h-4 w-4 accent-teal-700"
+            />
+            <span>
+              <strong className="block font-semibold">Разрешить сообщения без точки в конце</strong>
+              <span className="text-slate-600 dark:text-slate-400">
+                Для чатов и ответов в поддержке. ИИ не предложит дописать точку в конце сообщения.
+                Запятые и знаки между предложениями проверяются как обычно.
+              </span>
+            </span>
+          </label>
+
+          <label
             htmlFor="msc-layout-fix"
             className="flex items-start gap-2.5 rounded-lg p-1.5 text-xs text-slate-800 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/50"
           >

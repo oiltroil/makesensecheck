@@ -233,7 +233,8 @@ export const PopupApp: React.FC = () => {
   useEffect(() => {
     const before = previousPrivacy.current;
     previousPrivacy.current = settings;
-    if ((!before.offlineOnly && settings.offlineOnly) ||
+    if (before.allowMissingFinalPeriod !== settings.allowMissingFinalPeriod ||
+        (!before.offlineOnly && settings.offlineOnly) ||
         (before.cloudConsentGranted && !settings.cloudConsentGranted)) {
       revision.current++;
       void sendMsg({ type: 'msc:cancel-check', fieldId: sandboxId }).catch(() => {});

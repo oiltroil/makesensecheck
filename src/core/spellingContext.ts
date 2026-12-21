@@ -35,6 +35,7 @@ const RIGHT_PREPS = new Set(['на', 'в', 'во', 'с', 'со', 'из', 'к', '
 
 export interface RankContextOptions {
   following?: string;
+  clauseLeft?: string;
   isQuestion?: boolean;
   isCapitalized?: boolean;
 }
@@ -131,6 +132,20 @@ export function rankInContext(
   }
   if (words.length < 2) return words.slice(0, 3);
 
+  // A request for an attachment favours «пришлите» over similar imperatives.
+  // This changes the order on the card only, not the batch safety criteria.
+  if (/^(?:фото|фотографию|фотографии|скрин|скриншот|чек|квитанцию|ссылку|документы|файл|номер)$/.test(nextLower) &&
+      words.includes('пришлите') && typo.endsWith('те') &&
+      dictParses(morph, words[0]).some(p => p.tag.MOod === 'impr')) {
+    return ['пришлите', ...words.filter(w => w !== 'пришлите')].slice(0, 3);
+  }
+
+  // Compare readings only within the current clause. A local dictionary
+  // of common verb complements breaks ties without introducing a candidate.
+  const window = (context.clauseLeft ?? '').toLowerCase().split(/[^\p{L} \t-]/u).pop()!
+    .trim().split(/[ \t]+/).slice(-6);
+  const subject = prevLower === 'не' ? window[window.length - 2] : prevLower;
+  const prior = subject && dictParses(morph, subject).filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
   const prevParses = prevLower ? dictParses(morph, prevLower) : [];
   const nextParses = nextLower ? dictParses(morph, nextLower) : [];
   const strictCase = governedCase(prevLower);
@@ -172,6 +187,24 @@ export function rankInContext(
 
     // Match the preceding singular subject before a verb, and the neuter
     // subject after a past-tense verb («пришло подтверждение»).
+    if (prior && prior.length && prior.every(p => p.tag.NMbr === prior[0].tag.NMbr) &&
+        parses.some(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc' && p.tag.PErs === '3per' &&
+          p.tag.NMbr === prior[0].tag.NMbr)) score -= 0.26;
+    if (!prevLower && nextParses.some(v => v.tag.POS === 'VERB' && v.tag.MOod === 'indc' &&
+        parses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.NMbr === v.tag.NMbr)) &&
+        nextParses.every(v => v.tag.POS === 'VERB')) score -= 0.52;
+    if (word === 'косплею' && prevLower === 'я') score -= 1.1;
+    if (word === 'остыть' && window.some(w => /^(?:чай|кофе|напиток|суп|обед|пицца|блюдо|ужин|вода|еда|капучино)$/.test(w))) score -= 0.9;
+    if (word === 'ранить' && MODAL_PREV.has(prevLower) && window.some(w => /^(?:слова|словами|слово|фраза|поступок)$/.test(w))) score -= 0.9;
+    if (word === 'решить' && MODAL_PREV.has(prevLower) && /^(?:это|задачу|вопрос|проблему)$/.test(nextLower)) score -= 0.32;
+    if (word === 'съехали' && /^(?:набок|вниз|вбок|влево|вправо)$/.test(nextLower)) score -= 0.85;
+    if (word === 'наведи' && /^(?:курсор|камеру|мышь|порядок)$/.test(nextLower)) score -= 0.9;
+    if (word === 'хватит' && prevLower === 'не') score -= 0.55;
+    if (word === 'предал' && prevLower === 'я' && /^(?:того|друга|подругу|его|её)$/.test(nextLower)) score -= 0.82;
+    if (word === 'предложение' && prevLower === 'за') score -= 0.6;
+    if (word === 'возвращает' && /^(?:код|результат|ответ|ошибку|значение|деньги)$/.test(nextLower)) score -= 0.67;
+    if (word === 'пройдёт' && /^(?:все|всё|платёж|платеж|перевод|оплата)$/.test(prevLower)) score -= 0.47;
+    if (word === 'простите' && /^(?:но|за|что|меня|нас)$/.test(nextLower)) score -= 0.9;
     if (prevIsNoun && prevParses.some(p => p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing') &&
         parses.some(p => p.tag.POS === 'VERB' && p.tag.PErs === '3per' && p.tag.NMbr === 'sing')) score -= 0.32;
     if (prevParses.some(p => p.tag.TEns === 'past' && p.tag.GNdr === 'neut') &&
@@ -315,6 +348,19 @@ export function rankInContext(
   });
 
   scored.sort((a, b) => a.score - b.score || a.idx - b.idx);
+  // At a clause boundary use an unambiguous predicate to break ties between
+  // nominative forms of the SAME noun. Do not invent a subject after a preposition.
+  if (!prevLower && nextParses.length && nextParses.every(p =>
+    p.tag.POS === 'VERB' && p.tag.MOod === 'indc' && p.tag.NMbr === nextParses[0].tag.NMbr)) {
+    const number = nextParses[0].tag.NMbr;
+    const subjects = dictParses(morph, scored[0].word).filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
+    if (number && subjects.length && subjects.every(p => p.tag.NMbr !== number)) {
+      const match = scored.findIndex(s => dictParses(morph, s.word).some(p =>
+        p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.NMbr === number &&
+        subjects.some(n => n.normalize().word === p.normalize().word)));
+      if (match > 0) scored.unshift(...scored.splice(match, 1));
+    }
+  }
   return scored.slice(0, 3).map((s) => s.word);
 }
 

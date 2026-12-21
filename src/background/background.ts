@@ -11,10 +11,11 @@ import type {
   TextTone,
 } from '../types';
 import type { MscMessage } from '../types/messages';
+import { respectFinalPeriod, reviewAiIssue, rewriteRisk } from '../core/aiReview';
 import { anchorIssuesToText } from '../core/fragmentMatcher';
 import { getFastRussianDictionary, runLocalSpellcheck } from '../core/localSpellcheck';
 import { ensureRussianMorphLoaded } from '../core/russianMorphAnalyzer';
-import { conflict, editBounds } from '../core/issueRanges';
+import { mergeReviewedIssues } from '../core/issueRanges';
 import { hashString, SessionLruCache } from '../core/lruCache';
 import {
   buildDeepCheckSystemPrompt,
@@ -64,7 +65,8 @@ import {
 import { isAbortError, ProviderError } from '../providers/types';
 
 // Hybrid MV3 caches (RAM + chrome.storage.session) so cached sentences survive SW idle termination
-const sentenceLruCache = new SessionLruCache<RawLlmIssue[]>(
+type CachedIssue = RawLlmIssue & { includesNext?: boolean };
+const sentenceLruCache = new SessionLruCache<CachedIssue[]>(
   'msc_cache_sentences',
   600,
   45 * 60 * 1000,
@@ -103,6 +105,7 @@ function buildSentenceCacheKey(
     settings.categories.logic ? '1' : '0',
     settings.categories.style ? '1' : '0',
     settings.enableYoification ? 'y' : 'n',
+    settings.allowMissingFinalPeriod ? 'p' : 'x',
     (settings.enableHumanizerFilter ?? false) ? 'h' : 'x',
     settings.tautologyMode ?? 'off',
   ].join('');
@@ -112,12 +115,8 @@ function buildSentenceCacheKey(
   return `${sentenceHash}|${tone}|${cats}|${guideHash}|${buildProviderModelKey(settings)}`;
 }
 
-/**
- * Merges Level 1 (local nspell + offline typography) and Level 2 (LLM) issues without duplicates.
- * For sentences successfully verified by the LLM, trusts the LLM for vocabulary/spelling
- * (avoiding false positives from the older offline Hunspell dictionary on modern Russian words),
- * while still preserving deterministic Level-1 checks (mixed layout, double words, yoification, offline punctuation).
- */
+// A successful request is not evidence that the model examined each typo.
+// Only a concrete, safe spelling alternative can displace a fuzzy dictionary guess.
 function mergeAndFilterIssues(
   text: string,
   localIssues: TextIssue[],
@@ -127,7 +126,7 @@ function mergeAndFilterIssues(
   llmVerifiedRanges: Array<[number, number]> = []
 ): TextIssue[] {
   const customSet = new Set(customDictionary.map((w) => w.toLowerCase()));
-  const merged: TextIssue[] = [];
+  const reviewed: TextIssue[] = [];
 
   const isInsideLlmVerified = (start: number, end: number): boolean =>
     llmVerifiedRanges.some(([rs, re]) => start >= rs && end <= re);
@@ -153,47 +152,15 @@ function mergeAndFilterIssues(
     return true;
   };
 
-  // Add LLM issues first (higher contextual precision)
-  for (const issue of llmIssues) {
-    if (!isAllowed(issue)) continue;
-    const duplicate = merged.some(
-      (existing) =>
-        existing.startOffset === issue.startOffset &&
-        existing.endOffset === issue.endOffset &&
-        existing.category === issue.category
-    );
-    if (!duplicate) {
-      merged.push(issue);
-    }
+  const local = localIssues.filter(i => isAllowed(i) &&
+    !(settings.tautologyMode === 'soft' && i.id.startsWith('msc-local-taut-') &&
+      isInsideLlmVerified(i.startOffset, i.endOffset)));
+  for (const raw of llmIssues) {
+    if (!isAllowed(raw)) continue;
+    const issue = reviewAiIssue(text, raw, !!settings.allowMissingFinalPeriod);
+    if (issue) reviewed.push(issue);
   }
-
-  // Add Level 1 local issues not already covered by an LLM issue
-  const aiBounds = merged.map(editBounds);
-  for (const local of localIssues) {
-    if (!isAllowed(local)) continue;
-    // Skip Hunspell unknown-word guesses inside sentences already verified by the LLM
-    if (
-      local.id.startsWith('msc-local-sp-') &&
-      isInsideLlmVerified(local.startOffset, local.endOffset)
-    ) {
-      continue;
-    }
-    // In soft tautology mode, trust the LLM if it judged a repeated word to be an acceptable domain term
-    if (
-      settings.tautologyMode === 'soft' &&
-      local.id.startsWith('msc-local-taut-') &&
-      isInsideLlmVerified(local.startOffset, local.endOffset)
-    ) {
-      continue;
-    }
-    const bounds = editBounds(local);
-    const coveredByLlm = aiBounds.some(llm => conflict(bounds, llm));
-    if (!coveredByLlm) {
-      merged.push(local);
-    }
-  }
-
-  return merged.sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
+  return mergeReviewedIssues(local, reviewed);
 }
 
 function buildLocalCheckOptions(
@@ -370,6 +337,11 @@ async function handleDeepCheck(
     const cachedLlmIssues: TextIssue[] = [];
     const dirtySentences: typeof sentences = [];
     const secretSkippedIndices = new Set<number>();
+    const cacheKeys = new Map<number, string>();
+    const contextKey = (index: number) => {
+      if (!effectiveSettings.categories.logic || sentences.length === 1) return '';
+      return `|ctx:${sentences[index - 1]?.hash ?? '-'}:${sentences[index + 1]?.hash ?? '-'}`;
+    };
     let cachedCount = 0;
 
     for (const s of sentences) {
@@ -388,12 +360,19 @@ async function handleDeepCheck(
       const tautSig = hasWholeTextTautology
         ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
         : '';
-      const cacheKey = buildSentenceCacheKey(s.hash, tone, effectiveSettings) + tautSig;
+      const cacheKey = buildSentenceCacheKey(s.hash, tone, effectiveSettings) + tautSig + contextKey(s.index);
+      cacheKeys.set(s.index, cacheKey);
       const cached = !forceRefresh ? sentenceLruCache.get(cacheKey) : undefined;
       if (cached !== undefined) {
         cachedCount++;
-        const anchored = anchorIssuesToText(cached, text, s.startOffset, s.endOffset, s.hash);
-        cachedLlmIssues.push(...anchored);
+        for (const raw of cached) {
+          // A cached pair is tied to both neighbours. Never expand a lookup
+          // into an unverified sentence just because a fragment is ambiguous.
+          const end = raw.includesNext ? sentences[s.index + 1]?.endOffset : s.endOffset;
+          if (end === undefined) continue;
+          const [issue] = anchorIssuesToText([raw], text, s.startOffset, end, s.hash);
+          if (issue && issue.startOffset < s.endOffset) cachedLlmIssues.push(issue);
+        }
       } else {
         dirtySentences.push(s);
       }
@@ -448,7 +427,8 @@ async function handleDeepCheck(
         effectiveSettings.enableYoification,
         tautologyMode,
         effectiveSettings.enableHumanizerFilter ?? false,
-        effectiveSettings.customStyleGuide ?? ''
+        effectiveSettings.customStyleGuide ?? '',
+        !!effectiveSettings.allowMissingFinalPeriod
       );
 
       const isAnonymousPollinations =
@@ -588,7 +568,7 @@ async function handleDeepCheck(
           toneLruCache.set(textToneCacheKey, detectedTone);
         }
 
-        const bucketedBySentence = new Map<number, RawLlmIssue[]>();
+        const bucketedBySentence = new Map<number, CachedIssue[]>();
         for (const s of batch) {
           bucketedBySentence.set(s.index, []);
         }
@@ -598,23 +578,23 @@ async function handleDeepCheck(
           // sentence cannot win over an exact context in a later one.
           const [issue] = anchorIssuesToText([raw], text, batch[0].startOffset, batch[batch.length - 1].endOffset);
           if (!issue) continue;
-          const owner = batch.find(s => issue.startOffset >= s.startOffset && issue.endOffset <= s.endOffset);
-          if (!owner) continue; // Also excludes skipped sensitive and cached sentences.
+          const owner = batch.find(s => issue.startOffset >= s.startOffset && issue.startOffset < s.endOffset);
+          if (!owner) continue;
+          const includesNext = issue.endOffset > owner.endOffset;
+          if (includesNext) {
+            // Only join consecutive, submitted neighbours, never a skipped,
+            // cached or sensitive sentence in the middle of a batch.
+            const next = batch.find(s => s.index === owner.index + 1);
+            if (!effectiveSettings.categories.logic || issue.category !== 'logic' ||
+                !next || issue.endOffset <= next.startOffset || issue.endOffset > next.endOffset) continue;
+          }
           freshLlmIssues.push({ ...issue, sentenceHash: owner.hash });
-          bucketedBySentence.get(owner.index)?.push(raw);
+          bucketedBySentence.get(owner.index)?.push({ ...raw, includesNext });
         }
 
-        // Store each analyzed batch sentence in LRU cache & mark verified
         for (const s of batch) {
           verifiedSentences.push(s);
-          const hasWholeTextTautology = tautologyTargetOffsets.some(
-            (off) => off >= s.startOffset && off < s.endOffset
-          );
-          const tautSig = hasWholeTextTautology
-            ? `|t:${tautologyHints.map((h) => `${h.word}${h.count}`).join(',')}`
-            : '';
-          const cacheKey = buildSentenceCacheKey(s.hash, tone, effectiveSettings) + tautSig;
-          sentenceLruCache.set(cacheKey, bucketedBySentence.get(s.index) ?? []);
+          sentenceLruCache.set(cacheKeys.get(s.index)!, bucketedBySentence.get(s.index) ?? []);
         }
       }
 
@@ -638,6 +618,7 @@ async function handleDeepCheck(
     ]);
 
     const localIssues = await localIssuesPromise;
+    if (cachedLlmIssues.length || freshLlmIssues.length) await ensureRussianMorphLoaded();
     const merged = mergeAndFilterIssues(
       text,
       localIssues,
@@ -797,10 +778,12 @@ async function handleParaphrase(
           'Обнаружен приватный ключ, API-токен или номер банковской карты: текст не отправлен во внешний ИИ ради безопасности. Используйте локальную Ollama или уберите секретные данные.',
       };
     }
+    const allowMissingPeriod = !!effectiveSettings.allowMissingFinalPeriod &&
+      (!fullContext || fullContext.trimEnd().endsWith(text.trimEnd()));
     const managed = await executeWithFallback(
       effectiveSettings,
       {
-        systemPrompt: buildParaphraseSystemPrompt(style, effectiveSettings.customStyleGuide ?? ''),
+        systemPrompt: buildParaphraseSystemPrompt(style, effectiveSettings.customStyleGuide ?? '', allowMissingPeriod),
         userPrompt: buildParaphraseUserPrompt(
           sanitizeMentionsForLlm(text),
           fullContext ? sanitizeMentionsForLlm(fullContext) : undefined
@@ -814,9 +797,14 @@ async function handleParaphrase(
       }
     );
     const parsed = parseParaphraseJson(managed.rawText);
+    const rewritten = respectFinalPeriod(text, parsed.rewritten, allowMissingPeriod);
+    if (!rewritten || rewritten === text.trim()) throw new Error('ИИ не предложил изменений.');
+    await ensureRussianMorphLoaded();
+    const risk = rewriteRisk(text, rewritten);
+    if (risk) throw new Error(risk + ' Вариант ИИ отклонён, исходный текст сохранён.');
     return {
       original: text,
-      rewritten: parsed.rewritten,
+      rewritten,
       notes: parsed.notes,
       style,
       providerUsed: managed.providerUsed,

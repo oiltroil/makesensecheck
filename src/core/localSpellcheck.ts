@@ -1,4 +1,5 @@
 import type { TautologyMode, TextIssue, TextTone } from '../types';
+import { reportIssues } from './reportRules';
 import { runEditorialCheck } from './editorialRules';
 import {
   applyModernRussianVocabulary,
@@ -9,7 +10,7 @@ import { runGlavredCheck } from './glavredRules';
 import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck, convertTextLayout } from './layoutDetector';
 import { LruCache } from './lruCache';
-import { conflict, editBounds, isBatchFixable } from './issueRanges';
+import { conflict, distinctCommaEdits, editBounds, isBatchFixable } from './issueRanges';
 import { runRussianGrammarCheck } from './russianGrammarRules';
 import { runRussianMorphologyCheck } from './russianMorphologyRules';
 import {
@@ -17,9 +18,9 @@ import {
   russianPhoneticDistance,
   suggestRussianWord,
 } from './russianPhoneticRanker';
-import { runRussianPunctuationCheck } from './russianPunctuationRules';
-import { dictionaryReadings, ensureRussianMorphLoaded } from './russianMorphAnalyzer';
-import { runRussianSyntaxCheck } from './russianSyntaxEngine';
+import { isVocativeFirstName, runRussianPunctuationCheck } from './russianPunctuationRules';
+import { dictionaryReadings, ensureRussianMorphLoaded, nextWordReadings } from './russianMorphAnalyzer';
+import { governedCase, runRussianSyntaxCheck } from './russianSyntaxEngine';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
@@ -132,7 +133,7 @@ function isObviousCyrillicTypoWithoutSuggestion(lower: string): boolean {
 // Recognition only. Adding these forms to the suggestion dictionary would
 // introduce slang as a replacement in otherwise formal correspondence.
 // Accept colloquial or technical forms without proposing them as fixes.
-const ACCEPT_ONLY = /^(?:штроб(?:а|у|ы|ой|е|ам|ами|ах)?|оборонк(?:а|е|и|у|ой)|репит(?:е|а|у|ом)?|родаки|родаков|магаз(?:а|у|е|ом)?|спасиб|боись|пёрл(?:ы|ов|ам|ами|ах)|прог(?:а|у|е|ой|и|ами|ах)|могёт|ути|еба(?:ть|л[аои]?)(?:ся|сь)?|еби(?:сь|тесь)|ноунейм(?:а|ов|ам|ы|е|ом|ами|ах)?|заспидранить|пкшн(?:ая|ой|ый|ые|ом|ых)|шавух(?:а|е|у|и|ой)|фурри)$/i;
+const ACCEPT_ONLY = /^(?:разрулива(?:ть|й|йте|ешь|ет|ем|ю|ют|ла|ли|л)|заагр(?:ить|ил|или|ила|ю|ишь|ит)|кинчик(?:а|и|у|ом|ов|ам|ами|е|ах)?|политот(?:а|ой|е|у|ы)|простолюдинск(?:ая|ой|ий|ие|их|ими|им|ую|ое|ого)|пугалк(?:а|у|и|е|ой|ам|ами|ах)|штроб(?:а|у|ы|ой|е|ам|ами|ах)?|оборонк(?:а|е|и|у|ой)|репит(?:е|а|у|ом)?|родаки|родаков|магаз(?:а|у|е|ом)?|спасиб|боись|пёрл(?:ы|ов|ам|ами|ах)|прог(?:а|у|е|ой|и|ами|ах)|могёт|ути|еба(?:ть|л[аои]?)(?:ся|сь)?|еби(?:сь|тесь)|ноунейм(?:а|ов|ам|ы|е|ом|ами|ах)?|заспидранить|пкшн(?:ая|ой|ый|ые|ом|ых)|шавух(?:а|е|у|и|ой)|фурри)$/i;
 const INFORMAL_WORD = /^(?:(?:скуф|думер|бумер|зумер|хилер|дамагер|читер|чит|диз|бутер|толкан|спавн|респавн|баф|дебаф|лут|гринд|крафт)(?:а|у|ом|е|ы|ов|ам|ами|ах)?|(?:хил|сидуш|бутыля)к(?:а|и|е|у|ой|ою|ам|ами|ах)|няшн(?:ый|ая|ое|ые|ого|ой|ому|ым|ую|ых|ыми|ом)|(?:скип|лут)а(?:ть|ю|ешь|ет|ем|ете|ют|л[аои]?|й|йте)|спавн(?:иться|ится|ятся|имся|итесь|ился|илась|ились)|фильм(?:ец|ца|цу|цем|це|цы|цев)|исекай|ребзь|нехило|впадлу|чё|малёх|малёха)$/i;
 
 function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: Set<string>): boolean {
@@ -193,6 +194,30 @@ function isCorrectRussianWord(checker: DictionaryLike, word: string, customSet: 
     }
   }
 
+  return false;
+}
+
+// The first suggestion is visible even if it is unsafe for one-click
+// acceptance. Avoid declaring a repeated key to be a typo if the missing
+// letter interpretation produces a competing word.
+function needsContextReview(typo: string, previous: string, suggestions: string[], tail: string) {
+  const fix = suggestions[0].toLowerCase();
+  if (previous === 'не' && fix === 'против') return false;
+  if (suggestions.length > 1 && /(.)\1/.test(typo) && fix.length === typo.length - 1 &&
+      suggestions.slice(1).some(s => s.length >= typo.length)) return true;
+  if (previous && /^[а-яё]+$/i.test(previous)) {
+    const required = governedCase(previous);
+    if (required) {
+      const readings = dictionaryReadings(fix);
+      if (readings.length && readings.every(p => p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF') &&
+          readings.every(p => p.tag.CAse !== required)) return true;
+    }
+  }
+  const right = nextWordReadings(tail);
+  if (!previous && right.length && right.every(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc')) {
+    const subjects = dictionaryReadings(fix).filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
+    return subjects.length > 0 && !subjects.some(n => right.some(v => v.tag.NMbr === n.tag.NMbr));
+  }
   return false;
 }
 
@@ -311,6 +336,9 @@ export async function runLocalSpellcheck(
         })
       );
     }
+  }
+  if (hasCyrillic && (options.enableLogic || options.enableStyle)) {
+    pushUnique(reportIssues(text, mask, options.enableLogic, options.enableStyle));
   }
   const grammarCovers = (start: number, end: number) =>
     grammarRanges.some(ex => start < ex.end && ex.start < end);
@@ -557,6 +585,7 @@ export async function runLocalSpellcheck(
           const isQuestion = sentTail.includes('?');
           rankedSuggestions = rankInContext(rankedSuggestions, preceding, lower, morphAnalyzer, {
             following,
+            clauseLeft: text.slice(Math.max(0, start - 84), start),
             isQuestion,
             isCapitalized,
           });
@@ -637,6 +666,7 @@ export async function runLocalSpellcheck(
           originalFragment: word,
           contextSnippet: getContextSnippet(text, start, end),
           replacements: suggestions,
+          requiresReview: !isCommonRussianTypo(lower) && needsContextReview(lower, preceding, suggestions, text.slice(end, end + 48)),
           explanation: `Возможная опечатка или орфографическая ошибка в слове «${word}».`,
           startOffset: start,
           endOffset: end,
@@ -644,6 +674,54 @@ export async function runLocalSpellcheck(
         });
       }
     }
+    }
+  }
+
+  // Keep the comma independent from the greeting, even when the greeting
+  // itself is misspelled. The name still needs manual confirmation.
+  if (options.enableLocalPunctuation && options.enablePunctuation) {
+    for (const issue of issues.slice()) {
+      if (issue.category !== 'spelling' || !isBatchFixable(issue) ||
+          loadedCustomSet.has(issue.originalFragment.toLowerCase()) ||
+          !/^(?:привет|здравствуй|здравствуйте|спасибо)$/i.test(issue.replacements[0])) continue;
+      const start = issue.endOffset;
+      const name = /^([ \t]+)([А-ЯЁ][а-яё]{2,18})(?=[!?.\n]|$)/.exec(text.slice(start));
+      if (!name || !isVocativeFirstName(name[2]) || isMasked(start, start + name[0].length)) continue;
+      pushUnique([{
+        id: 'msc-local-p2-vocname2-' + start, source: 'local', category: 'punctuation',
+        originalFragment: name[0], startOffset: start, endOffset: start + name[0].length,
+        replacements: [',' + name[0]], contextSnippet: getContextSnippet(text, start, start + name[0].length),
+        explanation: 'Обращение после приветствия отделяется запятой.',
+      }]);
+    }
+  }
+
+  // A repaired relative pronoun itself needs a comma. Keep the two
+  // edits disjoint and keep the original UTF-16 offsets throughout.
+  if (options.enableLocalPunctuation && options.enablePunctuation) {
+    for (const issue of issues.slice()) {
+      if (issue.category !== 'spelling' || !isBatchFixable(issue) ||
+          loadedCustomSet.has(issue.originalFragment.toLowerCase())) continue;
+      const corrected = issue.replacements[0].toLowerCase();
+      const left = text.slice(Math.max(0, issue.startOffset - 95), issue.startOffset);
+      const right = text.slice(issue.endOffset, issue.endOffset + 70);
+      const anchor = /([а-яё]+)([ \t]+)$/i.exec(left);
+      if (!anchor || anchor[1].length < 2) continue;
+      // The dictionary also reads «в» and «с» as nouns (letters). Never
+      // split a preposition from its pronoun, even while repairing a typo.
+      const readings = dictionaryReadings(anchor[1].toLowerCase());
+      if (readings.some(p => p.tag.POS === 'PREP')) continue;
+      const relative = /^котор(?:ый|ая|ое|ые|ого|ой|ых|ым|ыми|ую|ому|ом)$/.test(corrected) &&
+        readings.some(p => p.tag.POS === 'NOUN') &&
+        right.split(/[.,;:!?\n]/, 1)[0].trim().split(/\s+/).slice(0, 6)
+          .some(w => dictionaryReadings(w.toLowerCase()).some(p => p.tag.MOod === 'indc'));
+      if (!relative) continue;
+      const start = issue.startOffset - anchor[0].length;
+      if (isMasked(start, issue.startOffset)) continue;
+      pushUnique([{ id: 'msc-local-relative-' + start, category: 'punctuation', source: 'local',
+        startOffset: start, endOffset: issue.startOffset, originalFragment: anchor[0],
+        replacements: [anchor[1] + ',' + anchor[2]], explanation: 'Отделите придаточную часть запятой.',
+        contextSnippet: getContextSnippet(text, start, issue.endOffset) }]);
     }
   }
 
@@ -655,7 +733,7 @@ export async function runLocalSpellcheck(
     const commaOffsets = new Set(issues.filter(i => i.category === 'punctuation').map(i => editBounds(i).start));
     for (const issue of issues.slice()) {
       if (issue.category !== 'spelling' || loadedCustomSet.has(issue.originalFragment.toLowerCase()) ||
-          !isBatchFixable(issue)) continue;
+          (!isBatchFixable(issue) && !/^(?:казалось|показалось|выяснилось|оказалось)$/i.test(issue.replacements[0] ?? ''))) continue;
       const start = issue.endOffset;
       const after = text.slice(start, start + 96);
       const match = /^([ \t]+)(что|если|когда|где|почему)(?![\p{L}\d_-])[ \t]+([а-яё]+)(?![\p{L}\d_-])/iu.exec(after);
@@ -664,7 +742,7 @@ export async function runLocalSpellcheck(
       const marker = match[2].toLowerCase();
       const asks = /^(?:не )?(?:знаю|знаем|знаете|знает|понимаю|понимаем|помню|помним|скажите|подскажите|уточните)$/.test(head);
       if (!(asks && marker !== 'если') &&
-          !(marker === 'что' && /^(?:уверен[аы]?|казалось|кажется|верить|думаю|считаю|сказал[аои]?|сообщил[аои]?)$/.test(head)) &&
+          !(marker === 'что' && /^(?:извините|извини|простите|прости|уверен[аы]?|казалось|кажется|верить|думаю|считаю|сказал[аои]?|сообщил[аои]?)$/.test(head)) &&
           !(marker === 'если' && /^(?:против|изменить|нравится|понравилось)$/.test(head))) continue;
       const tail = after.slice(match[1].length + marker.length).split(/[.,;:!?\n]/, 1)[0].trim();
       if (!/^уверен[аы]?$/.test(head) && !tail.split(/\s+/).slice(0, 5).some(w => dictionaryReadings(w.toLowerCase())
@@ -673,7 +751,7 @@ export async function runLocalSpellcheck(
       if (isMasked(start, end) || commaOffsets.has(start)) continue;
       commaOffsets.add(start);
       issues.push({
-        id: 'msc-local-dependent-' + start, source: 'local', category: 'punctuation',
+        id: 'msc-local-dependent-' + start, requiresReview: !isBatchFixable(issue), source: 'local', category: 'punctuation',
         originalFragment: fragment, startOffset: start, endOffset: end, replacements: [',' + fragment],
         contextSnippet: getContextSnippet(text, start, end),
         explanation: 'Перед придаточной частью нужна запятая.',
@@ -1060,11 +1138,11 @@ export async function runLocalSpellcheck(
   // Resolve by actual edit, so identical insertions collapse, while a typo
   // next to a missing comma can be fixed in the same transaction.
   const selected = new Set<string>();
-  return issues.filter(i => enabled[i.category] &&
+  return distinctCommaEdits(issues.filter(i => enabled[i.category] &&
     !i.originalFragment.includes('\uFFFC') &&
     text.slice(i.startOffset, i.endOffset) === i.originalFragment &&
     !(i.category === 'spelling' && loadedCustomSet.has(i.originalFragment.toLowerCase()))
-  ).filter(issue => {
+  )).filter(issue => {
     const { start, end } = editBounds(issue);
     const key = issue.category + ':' + start + ':' + end;
     if (selected.has(key)) return false;

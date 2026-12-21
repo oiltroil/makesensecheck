@@ -3,6 +3,23 @@ import type { MaskMatcher } from './textMasking';
 import { COMMON_RU_NAMES_SET } from './russianGrammarRules';
 import { dictionaryReadings, nextWordReadings } from './russianMorphAnalyzer';
 
+// Ambiguous names that are also everyday common nouns ("вера", "надежда", "любовь", "роман", "лев", "майя", "том")
+const AMBIGUOUS_COMMON_NAMES = new Set(['вера', 'надежда', 'любовь', 'роман', 'лев', 'том']);
+export const isVocativeFirstName = (raw: string): boolean => {
+  const lower = raw.toLowerCase();
+  if (COMMON_RU_NAMES_SET.has(lower) && !AMBIGUOUS_COMMON_NAMES.has(lower)) return true;
+  const nameReads = dictionaryReadings(lower);
+  return (
+    nameReads.some((p) => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.stat.includes('Name')) &&
+    !nameReads.some(
+      (p) =>
+        !p.tag.stat.some((t) => t === 'Name' || t === 'Geox' || t === 'Surn') &&
+        (p.tag.POS !== 'NOUN' || p.tag.CAse === 'nomn') &&
+        p.score >= 0.15
+    )
+  );
+};
+
 function ctx(text: string, start: number, end: number): string {
   return text.slice(Math.max(0, start - 20), Math.min(text.length, end + 20)).trim();
 }
@@ -95,7 +112,7 @@ const VOCATIVE_GROUP_RE =
   /(?:^|(?<=[.!?\n]\s*))(Коллеги|Друзья|Ребята|Господа|Товарищи)\s+(прошу|подскажите|пришлите|приходите|сообщите|напишите|передайте|давайте|смотрите|проверьте|напомните|привет|здравствуйте|добрый|доброе|спасибо|пожалуйста|помогите|обратите|поддержите|не\s+забудьте|расскажите|уточните|посмотрите|отправьте|кому|кто|кого|где|куда|когда|как|почему|зачем|сколько|а|вы|мы)(?![А-Яа-яЁё])/g;
 
 const VOCATIVE_NAME_START_RE =
-  /(?:^|(?<=[.!?\n]\s*))([А-ЯЁ][а-яё]{2,18})\s+(ты|вы|а|где|куда|когда|как|почему|зачем|сколько|пожалуйста|спасибо|привет|здравствуй|здравствуйте|не|подпишите|проверьте|пришлите|отправьте|посмотрите|подскажите|напомните|помогите|посмотри|скажи|помоги|проверь|пришли|отправь)(?![А-Яа-яЁё])/g;
+  /(?:^|(?<=[.!?\n]\s*))([А-ЯЁ][а-яё]{2,18})\s+(ты|вы|а|где|куда|когда|как|почему|зачем|сколько|пожалуйста|спасибо|привет|здравствуй|здравствуйте|не|подпишите|уточните|подтвердите|сообщите|прикрепите|напишите|позвоните|обновите|выберите|введите|ответьте|ответь|напиши|уточни|позвони|проверьте|пришлите|отправьте|посмотрите|подскажите|напомните|помогите|посмотри|скажи|помоги|проверь|пришли|отправь)(?![А-Яа-яЁё])/g;
 
 const VOCATIVE_NAME_END_RE =
   /(?<![А-Яа-яЁё])(Спасибо(?:\s+за\s+[а-яё]+)?|Привет|Здравствуй|Здравствуйте|Доброе\s+утро|Добрый\s+день|Добрый\s+вечер|Извини|Извините|Прости|Простите|Пока|До\s+свидания)\s+([А-ЯЁ][а-яё]{2,18})(?=[!?.\n]|$)/g;
@@ -224,7 +241,7 @@ export function runRussianPunctuationCheck(
     const afterTo = text.slice(m.index + m[0].length);
     if (DEMO_TO_NEXT_RE.test(afterTo) || nextWordReadings(afterTo).some(p => p.tag.GNdr === 'neut' && p.tag.CAse === 'accs')) continue;
     const prevWord = m[2].trim().split(/\s+/).pop()?.toLowerCase() ?? '';
-    if (DEMO_TO_PREV_STOP.has(prevWord)) continue;
+    if (DEMO_TO_PREV_STOP.has(prevWord) || ['а', 'или', 'и', 'либо', 'не'].includes(prevWord)) continue;
     const fixed = `${m[1]}${m[2].trimEnd()}, то`;
     pushIssue(
       `msc-local-p2-eslito-${m.index}`,
@@ -264,7 +281,9 @@ export function runRussianPunctuationCheck(
   UNCLOSED_PARENTHETICAL_RE.lastIndex = 0;
   while ((m = UNCLOSED_PARENTHETICAL_RE.exec(text)) !== null) {
     if (PARENTHETICAL_PREV_STOP.has(m[1].toLowerCase())) continue;
-    if (/^ну$/i.test(m[1]) && /^пожалуйста$/i.test(m[2])) continue;
+    // «Всегда пожалуйста» — цельный ответ на благодарность, не вставка в просьбу.
+    if (/^пожалуйста$/i.test(m[2]) && (/^ну$/i.test(m[1]) ||
+        (/^всегда$/i.test(m[1]) && !/[\p{L}\d][ \t]*$/u.test(text.slice(0, m.index))))) continue;
     // «Мне кажется, …» is a predicate, unlike «Я, кажется, …».
     if (m[2].toLowerCase() === 'кажется' &&
         (dictionaryReadings(m[1].toLowerCase()).some(p => p.tag.CAse === 'datv') ||
@@ -403,6 +422,16 @@ export function runRussianPunctuationCheck(
     );
   }
 
+  // The label or code is protected. Anchor the comma on the following
+  // whitespace, never on a masked ID or inside a quoted button name.
+  for (const m of text.matchAll(/(?:^|(?<=[.!?\n]))[ \t]*(?:если|когда)[ \t]+(?:[а-яё-]+[ \t]+){1,9}(?:код(?:ом)?[ \t]+[A-ZА-Я]{1,4}[-_]?\d{1,6}|(?:кнопку|пункт|вкладку)[ \t]+«[^»\n]{1,40}»)([ \t]+(?:проверьте|перезапустите|отключите|нажмите|включите|напишите|обновите|откройте|попробуйте|введите|пришлите|уточните|меня|нас|мы|я|вы))(?![а-яё])/giu)) {
+    const start = m.index! + m[0].length - m[1].length;
+    if (mask.isMasked(m.index!, m.index! + 1) || !m[0].split(/[ \t]+/).some(w =>
+        dictionaryReadings(w.toLowerCase()).some(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc'))) continue;
+    pushIssue('msc-local-p2-label-' + start, start, start + m[1].length, m[1], [',' + m[1]],
+      'После условия с кодом или названием кнопки нужна запятая.');
+  }
+
   // 7. Vocatives (обращения) at start of sentence
   VOCATIVE_GROUP_RE.lastIndex = 0;
   while ((m = VOCATIVE_GROUP_RE.exec(text)) !== null) {
@@ -416,25 +445,8 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // Ambiguous names that are also everyday common nouns ("вера", "надежда", "любовь", "роман", "лев", "майя", "том")
-  const AMBIGUOUS_COMMON_NAMES = new Set(['вера', 'надежда', 'любовь', 'роман', 'лев', 'том']);
-  const isVocativeFirstName = (raw: string): boolean => {
-    const lower = raw.toLowerCase();
-    if (COMMON_RU_NAMES_SET.has(lower) && !AMBIGUOUS_COMMON_NAMES.has(lower)) return true;
-    const nameReads = dictionaryReadings(lower);
-    return (
-      nameReads.some((p) => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.stat.includes('Name')) &&
-      !nameReads.some(
-        (p) =>
-          !p.tag.stat.some((t) => t === 'Name' || t === 'Geox' || t === 'Surn') &&
-          (p.tag.POS !== 'NOUN' || p.tag.CAse === 'nomn') &&
-          p.score >= 0.15
-      )
-    );
-  };
-
   // A full first name and patronymic are a vocative only before a request.
-  for (const m of text.matchAll(/(?:^|(?<=[.!?\n][ \t]*))([А-ЯЁ][а-яё]{1,20}[ \t]+[А-ЯЁ][а-яё]{2,20}(?:ич|на))(?=[ \t]+(?:можно|будьте|прошу|пожалуйста|подскажите|помогите|скажите|проверьте|здравствуйте|добрый)(?![а-яё]))/g)) {
+  for (const m of text.matchAll(/(?:^|(?<=[.!?\n][ \t]*))([А-ЯЁ][а-яё]{1,20}[ \t]+[А-ЯЁ][а-яё]{2,20}(?:ич|на))(?=[ \t]+(?:можно|будьте|прошу|пожалуйста|подскажите|помогите|скажите|проверьте|здравствуйте|добрый|уточните|сообщите|прикрепите|подтвердите|напишите|пришлите|отправьте)(?![а-яё]))/g)) {
     if (!isVocativeFirstName(m[1].split(/[ \t]/)[0])) continue;
     pushIssue('msc-local-p2-vocname2-' + m.index, m.index, m.index + m[0].length,
       m[0], [m[0] + ','], 'Имя и отчество в обращении отделяются запятой.');

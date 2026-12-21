@@ -261,7 +261,7 @@ registerParonym(['придать', 'придавать'], {
   explanation: 'В значении «подвергнуть чему-либо» употребляется глагол «предать».',
 });
 registerParonym(['представить', 'представлять'], {
-  objects: new Set(['доступ', 'отсрочку', 'скидку', 'отпуск', 'льготу', 'возможность']),
+  objects: new Set(['доступ', 'отсрочку', 'скидку', 'отпуск', 'льготу', 'возможность', 'выходной', 'выходные', 'отгул', 'отгулы', 'право', 'права']),
   from: 'предст', to: 'предост', recipient: true,
   explanation: 'В значении «дать возможность воспользоваться» употребляется «предоставить».',
 });
@@ -336,9 +336,17 @@ function paronymFix(text: string, start: number, verb: string, mask: MaskMatcher
     if (!hasRecipient && !(next && recipient(next)) &&
         !(frame.recipient && args[j] === 'доступ' && next === 'к')) return;
   }
+  const right = frame.recipient && /^прав[оа]$/.test(args[j]);
+  if (right && (!args[j + 1] || !(
+      args[j + 1] === 'на' || dictionaryReadings(args[j + 1]).some(p =>
+        p.tag.POS === 'INFN' || p.tag.POS === 'NOUN' && p.tag.CAse === 'gent')))) return;
+  const leave = frame.recipient && /^(?:выходной|выходные|отгул|отгулы)$/.test(args[j]);
+  // «Выходной» can be an adjective, as in «выходной сигнал».
+  if (leave && args[j + 1] && dictionaryReadings(args[j + 1]).some(p =>
+      p.tag.POS === 'NOUN' && (p.tag.CAse === 'accs' || p.tag.CAse === 'nomn'))) return;
   const fixed = lower.replace(frame.from, frame.to);
   if (!dictionaryReadings(fixed).some(p => p.tag.POS === source.tag.POS && p.tag.flex.join() === source.tag.flex.join())) return;
-  return { fixed: matchInitialCase(verb, fixed), reason: frame.explanation };
+  return { fixed: matchInitialCase(verb, fixed), reason: frame.explanation, manual: leave || right };
 }
 const FUSED_NE = /(?<![\p{L}\d_-])не([а-яё]{3,48})(?![\p{L}\d_-])/giu;
 
@@ -572,7 +580,11 @@ export function runRussianMorphologyCheck(
     const after = text.slice(m.index + m[0].length);
     const leftLower = m[1].toLowerCase();
     const suffix = m[2].toLowerCase();
-    if (suffix === 'то' && (isDemonstrativeTo(after) || /^\s*:/.test(after))) continue;
+    // «Какое то время» contains an indefinite modifier. Contrast
+    // «Какое то здание?» and «Какое то было время!» to avoid guessing.
+    const duration = leftLower === 'какое' && /^[ \t]+время(?![а-яё])/i.test(after) &&
+      !/^[^.!?\n]*\?/.test(after) && !/(?:если|когда)[^.!?\n]*$/i.test(text.slice(Math.max(0, m.index - 90), m.index));
+    if (suffix === 'то' && !duration && (isDemonstrativeTo(after) || /^\s*:/.test(after))) continue;
     if (suffix === 'либо' && /^[^.!?\n]{1,90},\s*либо(?![а-яё])/i.test(after)) continue;
     // "Как то ... то ..." can also introduce alternating actions (never "что то ..., то").
     if (suffix === 'то' && leftLower === 'как' && /^[^.!?\n]{1,90},\s*то(?![а-яё])/i.test(after)) continue;
@@ -847,7 +859,7 @@ export function runRussianMorphologyCheck(
     const start = match.index!;
     const result = paronymFix(text, start, verb, mask);
     if (result) pushIssue(
-      'msc-local-morph-context-' + start, 'spelling',
+      (result.manual ? 'msc-local-paronym-review-' : 'msc-local-morph-context-') + start, 'spelling',
       start, start + verb.length, verb, [result.fixed], result.reason
     );
   }
