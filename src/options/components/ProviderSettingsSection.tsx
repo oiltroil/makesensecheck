@@ -60,8 +60,8 @@ const MODE_CARDS: Array<{
   {
     id: 'pollinations',
     title: 'Pollinations',
-    subtitle: 'Бесплатное облако, работает без API-ключа',
-    privacy: 'Облако',
+    subtitle: 'Облачный шлюз по API-ключу (enter.pollinations.ai)',
+    privacy: 'Свой ключ',
   },
   {
     id: 'custom',
@@ -445,25 +445,28 @@ export const ProviderSettingsSection: React.FC<ProviderSettingsSectionProps> = (
 
           {activeProviderId === 'pollinations' && (
             <div className="space-y-3.5">
+              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+                Для стабильной работы Pollinations нужен API-ключ с enter.pollinations.ai (шлюз gen.pollinations.ai). Анонимный доступ без ключа на стороне сервиса ограничен или возвращает ошибку модели.
+              </p>
+              <SecretInputField
+                id="msc-pollinations-key"
+                label="API-ключ Pollinations"
+                value={settings.providers.pollinations.apiKey}
+                placeholder="Ключ с enter.pollinations.ai"
+                onChange={(v) => updateProviderField('pollinations', 'apiKey', v)}
+              />
               <ModelPickerField
                 id="msc-pollinations-model"
                 label="Модель"
                 selectAriaLabel="Выбрать модель Pollinations"
                 value={settings.providers.pollinations.model}
-                placeholder="openai-fast"
+                placeholder="openai"
                 models={activeModels}
                 loading={loadingModels === 'pollinations'}
                 loadLabel="Обновить список моделей"
                 error={activeModelsErr}
                 onLoadModels={() => void handleLoadModels('pollinations')}
                 onChange={(v) => updateProviderField('pollinations', 'model', v)}
-              />
-              <SecretInputField
-                id="msc-pollinations-key"
-                label="API-ключ (необязательно)"
-                value={settings.providers.pollinations.apiKey}
-                placeholder="Оставьте пустым для бесплатного доступа"
-                onChange={(v) => updateProviderField('pollinations', 'apiKey', v)}
               />
             </div>
           )}

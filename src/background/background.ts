@@ -38,7 +38,7 @@ import {
   isDomainInList,
   updateSettings,
 } from '../core/storage';
-import { MSC_STORAGE_KEYS, PROVIDER_META } from '../core/constants';
+import { MSC_STORAGE_KEYS, PROVIDER_META, PROVIDER_ORDER } from '../core/constants';
 import {
   applyPrivacyGateToSettings,
   containsSensitiveSecret,
@@ -300,9 +300,19 @@ async function handleDeepCheck(
     // Privacy Gate: never transmit user text to a cloud LLM without explicit consent
     const privacyGate = applyPrivacyGateToSettings(settings);
     if (!privacyGate.allowed) {
+      const localIssues = await localIssuesPromise;
+      if (privacyGate.reason === 'OFFLINE_ONLY') {
+        return {
+          issues: localIssues,
+          cachedSentences: 0,
+          analyzedSentences: 0,
+          durationMs: Math.round(performance.now() - startedAt),
+          errorCode: 'OFFLINE_ONLY',
+        };
+      }
       const providerName = PROVIDER_META[settings.primaryProvider].shortName;
       return {
-        issues: await localIssuesPromise,
+        issues: localIssues,
         cachedSentences: 0,
         analyzedSentences: 0,
         durationMs: Math.round(performance.now() - startedAt),
@@ -698,7 +708,10 @@ async function handleSynonyms(
       return {
         word: cleanWord,
         synonyms: [],
-        error: `Для подбора синонимов через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
+        error:
+          privacyGate.reason === 'OFFLINE_ONLY'
+            ? 'Включён режим «Только офлайн». Чтобы подбирать синонимы через ИИ, выберите провайдер в настройках.'
+            : `Для подбора синонимов через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
       };
     }
     const effectiveSettings = privacyGate.effectiveSettings;
@@ -761,7 +774,10 @@ async function handleParaphrase(
         original: text,
         rewritten: '',
         style,
-        error: `Для перефразирования через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
+        error:
+          privacyGate.reason === 'OFFLINE_ONLY'
+            ? 'Включён режим «Только офлайн». Чтобы перефразировать текст через ИИ, выберите провайдер в настройках.'
+            : `Для перефразирования через ${PROVIDER_META[settings.primaryProvider].shortName} разрешите отправку текста в облачный ИИ или выберите локальную Ollama.`,
       };
     }
     const effectiveSettings = privacyGate.effectiveSettings;
@@ -800,7 +816,7 @@ async function handleParaphrase(
     const rewritten = respectFinalPeriod(text, parsed.rewritten, allowMissingPeriod);
     if (!rewritten || rewritten === text.trim()) throw new Error('ИИ не предложил изменений.');
     await ensureRussianMorphLoaded();
-    const risk = rewriteRisk(text, rewritten);
+    const risk = rewriteRisk(text, rewritten, { style });
     if (risk) throw new Error(risk + ' Вариант ИИ отклонён, исходный текст сохранён.');
     return {
       original: text,
@@ -917,9 +933,16 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         await chrome.runtime.openOptionsPage();
         return { ok: true };
 
-      case 'msc:switch-provider':
-        await updateSettings({ primaryProvider: rawMsg.provider });
+      case 'msc:switch-provider': {
+        if (
+          typeof rawMsg.provider !== 'string' ||
+          !PROVIDER_ORDER.includes(rawMsg.provider as ProviderId)
+        ) {
+          return { ok: false, error: 'Некорректный провайдер.' };
+        }
+        await updateSettings({ primaryProvider: rawMsg.provider as ProviderId });
         return { ok: true };
+      }
 
       case 'msc:check-update':
         return checkForExtensionUpdate(Boolean(rawMsg.force));
@@ -931,8 +954,16 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
 
       case 'msc:set-cloud-consent': {
         const granted = Boolean(rawMsg.granted);
-        await updateSettings({ cloudConsentGranted: granted });
-        return { ok: true, cloudConsentGranted: granted };
+        const patch: Partial<MscSettings> = { cloudConsentGranted: granted };
+        if (granted) {
+          patch.offlineOnly = false;
+        }
+        const updated = await updateSettings(patch);
+        return {
+          ok: true,
+          cloudConsentGranted: updated.cloudConsentGranted,
+          offlineOnly: Boolean(updated.offlineOnly),
+        };
       }
 
       case 'msc:mark-sentences-clean':

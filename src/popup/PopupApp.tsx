@@ -177,7 +177,7 @@ export const PopupApp: React.FC = () => {
   const providerConfigured = useMemo(() => {
     if (settings.offlineOnly) return true;
     const p = settings.primaryProvider;
-    if (p === 'pollinations' || p === 'ollama' || p === 'custom') return true;
+    if (p === 'ollama' || p === 'custom') return true;
     return Boolean(settings.providers[p].apiKey.trim());
   }, [settings]);
 
@@ -221,7 +221,10 @@ export const PopupApp: React.FC = () => {
   };
 
   const handleSetCloudConsent = async (granted: boolean) => {
-    const next = await updateSettings({ cloudConsentGranted: granted });
+    const next = await updateSettings({
+      cloudConsentGranted: granted,
+      ...(granted ? { offlineOnly: false } : {}),
+    });
     setSettings(next);
     if (granted && sandboxErrorCode === 'CONSENT_REQUIRED') {
       setSandboxError(null);

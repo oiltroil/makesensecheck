@@ -570,7 +570,7 @@ export const OptionsApp: React.FC = () => {
                 </button>
               </div>
               <p className="mb-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                Нажмите на подчёркнутое слово в письме или чате, чтобы выбрать замену. Проверка работает офлайн. Если разрешите Pollinations, текст для ИИ-проверки отправится в облако.
+                Нажмите на подчёркнутое слово в письме или чате, чтобы выбрать замену. Проверка работает офлайн. Для глубокой проверки и перефразирования подключите локальную Ollama или свой OpenAI-совместимый API.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -605,13 +605,12 @@ export const OptionsApp: React.FC = () => {
                     setActiveTab('providers');
                     void completeOnboarding({
                       offlineOnly: false,
-                      primaryProvider: 'pollinations',
-                      cloudConsentGranted: true,
+                      primaryProvider: 'custom',
                     });
                   }}
                   className="rounded-[3px] border border-brand-300 bg-white px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-50 dark:border-brand-700 dark:bg-slate-900 dark:text-brand-300 dark:hover:bg-slate-800"
                 >
-                  Разрешить Pollinations
+                  Подключить свой API
                 </button>
               </div>
             </section>

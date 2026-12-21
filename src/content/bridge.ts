@@ -226,12 +226,12 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
         if (domRange && typeof pmView.posAtDOM === 'function') {
           const domFrom = pmView.posAtDOM(domRange.startContainer, domRange.startOffset);
           const domTo = pmView.posAtDOM(domRange.endContainer, domRange.endOffset);
-          if (domTo > domFrom) {
+          if (domFrom >= 0 && domTo >= domFrom && (domTo > domFrom || originalText === '')) {
             from = domFrom;
             to = domTo;
           }
         }
-        if (to > from && from >= 0) {
+        if (from >= 0 && to >= from && (to > from || originalText === '')) {
           pmView.focus?.();
           pmView.dispatch(pmView.state.tr.insertText(replacement, from, to));
           return { ok: true, method: 'prosemirror-tr' };

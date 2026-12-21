@@ -12,11 +12,12 @@
 
 ## Настройки и ИИ
 
-- popup/PopupApp.tsx обслуживает окно расширения и боковую панель. options/OptionsApp.tsx и options/components/ — настройки. Значения по умолчанию в core/constants.ts, хранение в chrome.storage.local через core/storage.ts. Обмен настройками команды — core/teamPack.ts.
-- core/urlSafety.ts проверяет адрес, локальность и разрешение передачи текста. core/prompts.ts формирует инструкции, providers/providerManager.ts выбирает адаптер. Ответ проходит providers/jsonParser.ts, привязку фрагментов в core/fragmentMatcher.ts и проверки core/aiReview.ts. Правила объединения с локальными подсказками — core/issueRanges.ts.
+- popup/PopupApp.tsx обслуживает окно расширения и боковую панель. options/OptionsApp.tsx и options/components/ — настройки. Значения по умолчанию в core/constants.ts (`offlineOnly: true`, `primaryProvider: 'ollama'`), хранение в chrome.storage.local через core/storage.ts, сессионный кэш в chrome.storage.session через core/lruCache.ts. Обмен настройками команды — core/teamPack.ts.
+- core/urlSafety.ts проверяет адрес, локальность и разделяет отказы Privacy Gate (`OFFLINE_ONLY` и `CONSENT_REQUIRED`). background/background.ts валидирует `msc:switch-provider` по `PROVIDER_ORDER` и консистентно обновляет `cloudConsentGranted` и `offlineOnly` при выдаче согласия.
+- core/prompts.ts формирует инструкции, providers/providerManager.ts выбирает адаптер. providers/geminiProvider.ts берёт первый не-`thought` текстовый блок из `parts`. Ответ проходит providers/jsonParser.ts (частичное восстановление валидных замечаний при одном некорректном элементе), привязку фрагментов в core/fragmentMatcher.ts и проверки core/aiReview.ts (с допуском исправления OOV-опечаток, атрибутивных причастий и снятия риторического «не просто X, а Y» в `humanize`). Правила объединения с локальными подсказками, включая приоритет более полной ИИ-пунктуации, — core/issueRanges.ts.
 
 ## Сайт и сборка
 
 В docs/index.html встроены стили, сценарии и скрипт демо. У msc-proof-field собственный Shadow DOM. Демо использует подготовленные примеры. docs/features.html содержит полный каталог, docs/assets/styles.css используется на дополнительных страницах. stats.html и privacy.html отвечают за статистику и приватность.
 
-Сборка создаёт dist/. Упаковка и метаданные — scripts/pack-release.mjs, проверка версии — src/core/updateChecker.ts. Модульные тесты в tests/, браузерные в e2e/, корпуса и подсчёт качества в benchmark/. [Команды проверок](../AGENTS.md).
+Сборка создаёт dist/ и копирует лицензии зависимостей (включая `nspell.txt`) в `dist/licenses/` через vite.config.ts. Упаковка и метаданные — scripts/pack-release.mjs, проверка версии — src/core/updateChecker.ts. Модульные тесты в tests/, браузерные в e2e/, корпуса и подсчёт качества в benchmark/. [Команды проверок](../AGENTS.md).

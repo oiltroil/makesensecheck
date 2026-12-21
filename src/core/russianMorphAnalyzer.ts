@@ -151,11 +151,20 @@ export function dictionaryReadings(word: string): MorphParse[] {
 
 // The normal parse cache lowercases words. Az only returns many name readings
 // for capitalised input, so keep this check separate from ordinary spellchecking.
-export function isPersonalName(word: string): boolean {
-  if (!analyzerInstance || !/^[А-ЯЁ][а-яё]{1,63}$/.test(word)) return false;
+export function personalNameLemmas(word: string): string[] {
+  if (!analyzerInstance || !/^[А-ЯЁ][а-яё]{1,63}$/.test(word)) return [];
   const imported = rawAzImport as unknown as { default?: RawAzModule } & RawAzModule;
-  return (imported.default ?? imported).Morph(word).some(p =>
-    p.parser === 'Dictionary' && p.tag.stat.some(t => ['Name', 'Surn', 'Patr'].includes(t)));
+  const lemmas = new Set<string>();
+  for (const p of (imported.default ?? imported).Morph(word)) {
+    if (p.parser === 'Dictionary' && p.tag.stat.some(t => ['Name', 'Surn', 'Patr'].includes(t))) {
+      lemmas.add(p.normalize().word.toLowerCase());
+    }
+  }
+  return [...lemmas];
+}
+
+export function isPersonalName(word: string): boolean {
+  return personalNameLemmas(word).length > 0;
 }
 
 /** Inspect one following token without crossing a line or interpreting part of an identifier. */

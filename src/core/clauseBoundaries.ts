@@ -93,6 +93,10 @@ function hasVerb(ts: Token[], from: number, step = 1, allowInfinitive = false) {
 // punctuation is a hard boundary. Never guess across the whole paragraph.
 // A relative clause can be missing either delimiter. A verb alone does
 // not prove where it ends («который хочет работать» is a single predicate).
+function isIndicativeVerb(t: Token | undefined): boolean {
+  return predicate(t) && Boolean(t?.parses.every(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc'));
+}
+
 function endOfRelative(ts: Token[], marker: number): number | undefined {
   let finite = false;
   for (let j = marker + 1; j < Math.min(marker + 13, ts.length); j++) {
@@ -105,8 +109,8 @@ function endOfRelative(ts: Token[], marker: number): number | undefined {
           predicate(ts[j + 1]) && !predicate(ts[j - 1])) return j;
       if (['было', 'были', 'был', 'была'].includes(t.lower) &&
           ts[j + 1]?.parses.some(p => p.tag.POS === 'PRTS')) return j;
-      if (predicate(t) && t.parses.every(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc') &&
-          !predicate(ts[j - 1]) && !['бы', 'ли', 'не'].includes(ts[j - 1].lower)) return j;
+      if (t.lower === 'не' && isIndicativeVerb(ts[j + 1])) return j;
+      if (isIndicativeVerb(t) && !['бы', 'ли', 'не'].includes(ts[j - 1].lower)) return j;
     }
     if (predicate(t)) finite = true;
   }

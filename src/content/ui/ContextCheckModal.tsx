@@ -60,9 +60,9 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
           sourceText.slice(i.startOffset, i.endOffset) === i.originalFragment
         ));
         setDetectedTone(res.detectedTone);
+        setErrorCode(res.errorCode ?? null);
         if (res.error) {
           setError(res.error);
-          setErrorCode(res.errorCode ?? null);
         }
       })
       .catch((err) => {
@@ -260,6 +260,22 @@ export const ContextCheckModal: React.FC<ContextCheckModalProps> = ({
                   </button>
                 )}
               </div>
+            )}
+          </div>
+        )}
+
+        {!loading && !error && errorCode === 'OFFLINE_ONLY' && (
+          <div className="flex flex-wrap items-center justify-between gap-[8px] rounded-[8px] border border-slate-200 bg-slate-50 px-[10px] py-[7px] text-[12px] text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+            <span>Проверено локально (режим «Только офлайн»).</span>
+            {onOpenOptions && (
+              <button
+                type="button"
+                onClick={onOpenOptions}
+                className="inline-flex cursor-pointer items-center gap-[4px] rounded-[6px] border border-slate-300 bg-white px-[8px] py-[3px] text-[11.5px] font-semibold text-slate-700 hover:border-brand-600 hover:text-brand-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-400"
+              >
+                <Settings className="h-[12px] w-[12px]" aria-hidden="true" />
+                Настроить ИИ
+              </button>
             )}
           </div>
         )}

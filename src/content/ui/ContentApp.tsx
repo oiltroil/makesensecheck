@@ -197,10 +197,10 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
     ) {
       return settings.fallbackProvider;
     }
-    const candidates: ProviderId[] = ['pollinations', 'zai', 'ollama', 'gemini', 'groq', 'github', 'openrouter'];
+    const candidates: ProviderId[] = ['ollama', 'pollinations', 'zai', 'gemini', 'groq', 'github', 'openrouter'];
     for (const id of candidates) {
       if (id === settings.primaryProvider) continue;
-      if (id === 'pollinations' || id === 'ollama') return id;
+      if (id === 'ollama') return id;
       if (settings.providers[id].apiKey.trim()) return id;
     }
     return null;
@@ -1541,7 +1541,16 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
     const text = field && getFieldText(field);
     try {
       await sendRuntimeMessage({ type: 'msc:set-cloud-consent', granted: true });
-      setSettings((prev) => ({ ...prev, cloudConsentGranted: true }));
+      settingsRef.current = {
+        ...settingsRef.current,
+        cloudConsentGranted: true,
+        offlineOnly: false,
+      };
+      setSettings((prev) => ({
+        ...prev,
+        cloudConsentGranted: true,
+        offlineOnly: false,
+      }));
       setLastError(null);
       setLastErrorCode(null);
       showToast(
@@ -1690,6 +1699,14 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
 
   const handleRunContextCheck = useCallback(
     async (text: string): Promise<CheckResult> => {
+      if (settingsRef.current.offlineOnly) {
+        const res = await sendRuntimeMessage<CheckResult>({
+          type: 'msc:local-check',
+          requestId: String(++requestSeqRef.current),
+          text,
+        });
+        return { ...res, errorCode: res.error ? res.errorCode : 'OFFLINE_ONLY' };
+      }
       const toneForSite = resolveEffectiveTone(
         settingsRef.current,
         window.location.hostname

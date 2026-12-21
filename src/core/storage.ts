@@ -89,7 +89,7 @@ export function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSet
   const resolvedOfflineOnly =
     typeof raw.offlineOnly === 'boolean'
       ? raw.offlineOnly
-      : !(raw.cloudConsentGranted === true || primaryProvider === 'ollama');
+      : !(raw.cloudConsentGranted === true || raw.primaryProvider === 'ollama');
 
   return {
     ...DEFAULT_SETTINGS,

@@ -4,7 +4,9 @@ import { parseCheckResponseJson } from '../src/providers/jsonParser';
 import {
   callOpenAiCompatJson,
   clearOpenAiCompatHintsCache,
+  fetchOpenAiCompatModels,
 } from '../src/providers/openaiCompatProvider';
+import { callGeminiJson } from '../src/providers/geminiProvider';
 import { callOllamaJson } from '../src/providers/ollamaProvider';
 import { executeWithFallback } from '../src/providers/providerManager';
 import { ProviderError } from '../src/providers/types';
@@ -181,8 +183,10 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
     expect(capturedBody.reasoning_effort).toBe('none');
   });
 
-  it('показывает понятное сообщение при ошибке модели Classic API Pollinations без ключа (HTTP 400)', async () => {
+  it('показывает понятное сообщение при ошибке модели Classic API Pollinations без ключа (HTTP 400) без лишнего повтора', async () => {
+    let calls = 0;
     vi.stubGlobal('fetch', async () => {
+      calls++;
       return new Response(
         JSON.stringify({
           success: false,
@@ -194,12 +198,18 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
 
     const settings = makeSettings('pollinations', 'none');
     settings.providers.pollinations.apiKey = '';
+    settings.providers.pollinations.model = 'openai-fast';
     await expect(
       executeWithFallback(settings, { systemPrompt: 'sys', userPrompt: 'usr' })
     ).rejects.toMatchObject({
       code: 'MODEL_NOT_FOUND',
       message: expect.stringContaining('enter.pollinations.ai'),
     });
+    expect(calls).toBe(1);
+
+    const noKeyModels = await fetchOpenAiCompatModels('pollinations', 'https://text.pollinations.ai', '');
+    expect(noKeyModels.ok).toBe(false);
+    expect(noKeyModels.error).toContain('enter.pollinations.ai');
   });
 
   it('автоматически убирает неподдерживаемые параметры на HTTP 400 и кэширует совместимость модели', async () => {
@@ -281,5 +291,53 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
     expect(raw).toBe('{"issues":[]}');
     expect(bodies[0].think).toBe(false);
     expect(bodies[1].think).toBeUndefined();
+  });
+
+  it('Gemini извлекает первый не-thought текстовый блок и отклоняет ответ, состоящий только из thought', async () => {
+    vi.stubGlobal('fetch', async () => {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: 'Внутреннее рассуждение модели...', thought: true },
+                  { text: '{"issues":[]}' },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const raw = await callGeminiJson(
+      { apiKey: 'test-key', model: 'gemini-3.5-flash-lite' },
+      { systemPrompt: 'sys', userPrompt: 'usr' }
+    );
+    expect(raw).toBe('{"issues":[]}');
+
+    vi.stubGlobal('fetch', async () => {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: 'Только рассуждение без ответа', thought: true }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    await expect(
+      callGeminiJson(
+        { apiKey: 'test-key', model: 'gemini-3.5-flash-lite' },
+        { systemPrompt: 'sys', userPrompt: 'usr' }
+      )
+    ).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
   });
 });

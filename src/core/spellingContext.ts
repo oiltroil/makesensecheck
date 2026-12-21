@@ -94,7 +94,7 @@ export function rankInContext(
 
   // The missing imperative vowel may fall below three similar indicative
   // forms. Only promote an actual dictionary imperative at a clause boundary.
-  if (request) {
+  if (request && words[0] !== typo.slice(0, -2) + 'ьте') {
     const candidate = typo.slice(0, -2) + 'ите';
     if (
       candidate !== typo &&
@@ -121,13 +121,6 @@ export function rankInContext(
     const finite = typo.replace(/ься$/, 'ся');
     if (dictParses(morph, finite).some(p => p.tag.POS === 'VERB' && p.tag.MOod === 'indc')) {
       return [finite, ...words.filter(w => w !== finite)].slice(0, 3);
-    }
-  }
-  if (/ат$/.test(typo) && nextLower === 'при' && prevLower &&
-      dictParses(morph, prevLower).some(p => p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing')) {
-    const present = typo.slice(0, -1) + 'ет';
-    if (dictParses(morph, present).some(p => p.tag.TEns === 'pres' && p.tag.PErs === '3per')) {
-      return [present, ...words.filter(w => w !== present)].slice(0, 3);
     }
   }
   if (words.length < 2) return words.slice(0, 3);
@@ -193,18 +186,6 @@ export function rankInContext(
     if (!prevLower && nextParses.some(v => v.tag.POS === 'VERB' && v.tag.MOod === 'indc' &&
         parses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn' && p.tag.NMbr === v.tag.NMbr)) &&
         nextParses.every(v => v.tag.POS === 'VERB')) score -= 0.52;
-    if (word === 'косплею' && prevLower === 'я') score -= 1.1;
-    if (word === 'остыть' && window.some(w => /^(?:чай|кофе|напиток|суп|обед|пицца|блюдо|ужин|вода|еда|капучино)$/.test(w))) score -= 0.9;
-    if (word === 'ранить' && MODAL_PREV.has(prevLower) && window.some(w => /^(?:слова|словами|слово|фраза|поступок)$/.test(w))) score -= 0.9;
-    if (word === 'решить' && MODAL_PREV.has(prevLower) && /^(?:это|задачу|вопрос|проблему)$/.test(nextLower)) score -= 0.32;
-    if (word === 'съехали' && /^(?:набок|вниз|вбок|влево|вправо)$/.test(nextLower)) score -= 0.85;
-    if (word === 'наведи' && /^(?:курсор|камеру|мышь|порядок)$/.test(nextLower)) score -= 0.9;
-    if (word === 'хватит' && prevLower === 'не') score -= 0.55;
-    if (word === 'предал' && prevLower === 'я' && /^(?:того|друга|подругу|его|её)$/.test(nextLower)) score -= 0.82;
-    if (word === 'предложение' && prevLower === 'за') score -= 0.6;
-    if (word === 'возвращает' && /^(?:код|результат|ответ|ошибку|значение|деньги)$/.test(nextLower)) score -= 0.67;
-    if (word === 'пройдёт' && /^(?:все|всё|платёж|платеж|перевод|оплата)$/.test(prevLower)) score -= 0.47;
-    if (word === 'простите' && /^(?:но|за|что|меня|нас)$/.test(nextLower)) score -= 0.9;
     if (prevIsNoun && prevParses.some(p => p.tag.CAse === 'nomn' && p.tag.NMbr === 'sing') &&
         parses.some(p => p.tag.POS === 'VERB' && p.tag.PErs === '3per' && p.tag.NMbr === 'sing')) score -= 0.32;
     if (prevParses.some(p => p.tag.TEns === 'past' && p.tag.GNdr === 'neut') &&
@@ -220,8 +201,6 @@ export function rankInContext(
         parses.some(p => p.tag.POS === 'VERB' && p.tag.TEns === 'past' && p.tag.NMbr === 'plur')) score -= 0.45;
     if (prevIsNoun && prevParses.some(p => p.tag.CAse === 'nomn' && p.tag.GNdr === 'neut') &&
         parses.some(p => p.tag.POS === 'VERB' && p.tag.TEns === 'past' && p.tag.GNdr === 'neut')) score -= 0.3;
-    if (/^(?:потеря|спутанность|состояние|потерял|лишился|лишилась|без)$/.test(prevLower) &&
-        word === 'сознания') score -= 0.7;
 
     // 1. Imperative request at sentence start
     if (

@@ -36,8 +36,8 @@ function copyRussianDictionaryPlugin(): Plugin {
       // Standalone archives must carry the terms of their bundled resources.
       const noticeDir = resolve(__dirname, 'dist/licenses');
       mkdirSync(noticeDir, { recursive: true });
-      for (const pkg of ['dictionary-ru', 'react', 'react-dom', 'scheduler', 'lucide-react']) {
-        const license = pkg === 'dictionary-ru' ? 'license' : 'LICENSE';
+      for (const pkg of ['dictionary-ru', 'nspell', 'react', 'react-dom', 'scheduler', 'lucide-react']) {
+        const license = pkg === 'dictionary-ru' || pkg === 'nspell' ? 'license' : 'LICENSE';
         copyFileSync(resolve(__dirname, 'node_modules', pkg, license), resolve(noticeDir, pkg + '.txt'));
       }
       copyFileSync(resolve(__dirname, 'LICENSE'), resolve(noticeDir, 'MakeSenseCheck.txt'));

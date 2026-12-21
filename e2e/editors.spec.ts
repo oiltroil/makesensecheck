@@ -42,6 +42,10 @@ const TEST_PAGE_HTML = `<!doctype html>
   <div id="ce-mention" contenteditable="true"><span contenteditable="false" class="mention">@Никита</span>, привет! Мы проверили ошыбка в заказе.</div>
 
   <div id="ce-zwsp" contenteditable="true"><p><span>Привет</span><span>&#8203;</span><span>, </span><span>мы проверили ошыбка</span><span>&#8203;</span><span> сегодня.</span></p></div>
+
+  <div id="ce-zwsp-inside" contenteditable="true"><p>Мы проверили ош&#8203;ыбка сегодня.</p></div>
+
+  <div id="ce-pm" contenteditable="true"><p>Привет как дела?</p></div>
 </body>
 </html>`;
 
@@ -159,6 +163,72 @@ test.describe('MakeSenseCheck Chromium E2E: редакторы и UI расши�
 
     const cleanedText = await ce.evaluate((el) => (el.textContent ?? '').replace(/\u200B/g, ''));
     expect(cleanedText).toBe('Привет, мы проверили ошибка сегодня.');
+    await page.close();
+  });
+
+  test('contenteditable с невидимым \\u200B внутри самого слова не срывает замену', async () => {
+    const page = await context.newPage();
+    await page.goto(baseUrl);
+
+    const ce = page.locator('#ce-zwsp-inside');
+    await ce.click();
+    await ce.dispatchEvent('input');
+
+    const badge = page.locator('#msc-shadow-host button').filter({ hasText: '1' }).first();
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+
+    await badge.click();
+    const fixAllBtn = page.locator('#msc-shadow-host button', { hasText: 'Исправить всё' });
+    await expect(fixAllBtn).toBeVisible({ timeout: 5_000 });
+    await fixAllBtn.click();
+
+    const cleanedText = await ce.evaluate((el) => (el.textContent ?? '').replace(/\u200B/g, ''));
+    expect(cleanedText).toBe('Мы проверили ошибка сегодня.');
+    await page.close();
+  });
+
+  test('ProseMirror-адаптер в MAIN world применяет свёрнутую чистую вставку запятой (domFrom === domTo)', async () => {
+    const page = await context.newPage();
+    await page.goto(baseUrl);
+
+    const ce = page.locator('#ce-pm');
+    await ce.evaluate((el) => {
+      const p = el.querySelector('p')!;
+      const calls: Array<{ text: string; from: number; to: number }> = [];
+      (window as unknown as { __pmCalls?: typeof calls }).__pmCalls = calls;
+      const view = {
+        focus: () => el.focus(),
+        posAtDOM: (_node: Node, offset: number) => offset,
+        state: {
+          tr: {
+            insertText: (text: string, from: number, to: number) => ({ text, from, to }),
+          },
+        },
+        dispatch: (tr: { text: string; from: number; to: number }) => {
+          calls.push(tr);
+          const cur = p.textContent ?? '';
+          p.textContent = cur.slice(0, tr.from) + tr.text + cur.slice(tr.to);
+        },
+      };
+      (el as unknown as { pmViewDesc?: { view: typeof view } }).pmViewDesc = { view };
+    });
+
+    await ce.click();
+    await ce.dispatchEvent('input');
+
+    const badge = page.locator('#msc-shadow-host button').filter({ hasText: '1' }).first();
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+
+    await badge.click();
+    const applyCommaBtn = page.locator('#msc-shadow-host button', { hasText: 'Привет, как' });
+    await expect(applyCommaBtn).toBeVisible({ timeout: 5_000 });
+    await applyCommaBtn.click();
+
+    await expect(ce).toHaveText('Привет, как дела?', { timeout: 5_000 });
+    const pmCalls = await page.evaluate(
+      () => (window as unknown as { __pmCalls?: Array<{ text: string; from: number; to: number }> }).__pmCalls ?? []
+    );
+    expect(pmCalls).toEqual([{ text: ',', from: 6, to: 6 }]);
     await page.close();
   });
 

@@ -35,6 +35,22 @@ export function conflict(a: { start: number; end: number }, b: { start: number; 
   return a.start === b.start && a.end === b.end || a.start < b.end && b.start < a.end;
 }
 
+function commaInsertionSlots(issue: TextIssue): number[] | null {
+  const { originalFragment: from, replacements, startOffset } = issue;
+  const to = replacements[0];
+  if (issue.category !== 'punctuation' || replacements.length !== 1 || !to || to.length <= from.length) {
+    return null;
+  }
+  let i = 0;
+  const slots: number[] = [];
+  for (let j = 0; j < to.length; j++) {
+    if (to[j] === from[i]) i++;
+    else if (to[j] === ',') slots.push(startOffset + i);
+    else return null;
+  }
+  return slots.length === to.length - from.length && i === from.length ? slots : null;
+}
+
 // A paired suggestion such as «проверьте, пожалуйста,» can also
 // include the comma proposed by a neighbouring clause rule at its edge.
 // Consider only pure insertions. Never collapse edits that change words.
@@ -42,20 +58,10 @@ export function distinctCommaEdits(issues: TextIssue[]): TextIssue[] {
   const claimed = new Set<number>();
   const accepted: TextIssue[] = [];
   for (const issue of issues) {
-    const { originalFragment: from, replacements, startOffset } = issue;
-    const to = replacements[0];
-    if (issue.category === 'punctuation' && replacements.length === 1 && to && to.length > from.length) {
-      let i = 0;
-      const slots: number[] = [];
-      for (let j = 0; j < to.length; j++) {
-        if (to[j] === from[i]) i++;
-        else if (to[j] === ',') slots.push(startOffset + i);
-        else break;
-      }
-      if (slots.length === to.length - from.length && i === from.length) {
-        if (slots.some(p => claimed.has(p))) continue;
-        for (const pos of slots) claimed.add(pos);
-      }
+    const slots = commaInsertionSlots(issue);
+    if (slots) {
+      if (slots.some(p => claimed.has(p))) continue;
+      for (const pos of slots) claimed.add(pos);
     }
     accepted.push(issue);
   }
@@ -63,20 +69,38 @@ export function distinctCommaEdits(issues: TextIssue[]): TextIssue[] {
 }
 
 // Apply one priority policy in the background and after a delayed field check.
-// The only local result a model may replace is a fuzzy dictionary guess
-// for the same word. Compare actual punctuation edits, not the display spans.
+// A model may replace a fuzzy dictionary guess for the same word, or a strict
+// subset of local pure-comma insertions when the AI supplies additional commas
+// without altering any words. Compare actual punctuation edits, not display spans.
 export function mergeReviewedIssues(local: TextIssue[], reviewed: TextIssue[]): TextIssue[] {
-  const localEdits = local.map(issue => ({ bounds: editBounds(issue), issue }));
+  const localEdits = local.map(issue => ({
+    bounds: editBounds(issue),
+    slots: commaInsertionSlots(issue),
+    issue,
+  }));
   const ai: TextIssue[] = [];
   for (const issue of reviewed) {
     const bounds = editBounds(issue);
-    const blocked = localEdits.some(edit => {
-      if (!conflict(edit.bounds, bounds)) return false;
-      const other = edit.issue;
-      return !/^msc-local-sp-\d+$/.test(other.id) || issue.category !== 'spelling' ||
-        !issue.replacements.length || issue.startOffset !== other.startOffset ||
-        issue.endOffset !== other.endOffset || issue.replacements[0] === other.replacements[0];
-    });
+    const conflicting = localEdits.filter(edit => conflict(edit.bounds, bounds));
+    let blocked = false;
+    if (conflicting.length > 0) {
+      const aiSlots = commaInsertionSlots(issue);
+      const isStrictCommaSuperset =
+        aiSlots !== null &&
+        conflicting.every(
+          edit => edit.slots !== null && edit.slots.every(p => aiSlots.includes(p))
+        ) &&
+        new Set(conflicting.flatMap(edit => edit.slots ?? [])).size < aiSlots.length;
+
+      if (!isStrictCommaSuperset) {
+        blocked = conflicting.some(edit => {
+          const other = edit.issue;
+          return !/^msc-local-sp-\d+$/.test(other.id) || issue.category !== 'spelling' ||
+            !issue.replacements.length || issue.startOffset !== other.startOffset ||
+            issue.endOffset !== other.endOffset || issue.replacements[0] === other.replacements[0];
+        });
+      }
+    }
     if (!blocked && !ai.some(other => conflict(editBounds(other), bounds))) ai.push(issue);
   }
   const aiBounds = ai.map(editBounds);

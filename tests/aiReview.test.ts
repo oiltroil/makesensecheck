@@ -85,11 +85,31 @@ it('оставляет предупреждение о противоречии 
   }
 });
 
-it('отличает пустой ответ от повреждённой схемы', () => {
+it('отличает пустой ответ от повреждённой схемы и сохраняет валидные замечания при одном битом элементе', () => {
   expect(parseCheckResponseJson('{"issues":[]}').issues).toEqual([]);
-  for (const invalid of ['{}', '{"issues":{}}', '{"issues":[{}]}', '{"issues":[null]}']) {
+  for (const invalid of ['{}', '{"issues":{}}', '{"issues":[{}]}', '{"issues":[null]}', 'not json']) {
     expect(() => parseCheckResponseJson(invalid)).toThrow();
   }
+  const partial = parseCheckResponseJson(
+    JSON.stringify({
+      issues: [
+        { category: 'grammar', originalFragment: 'а', replacements: ['б'], explanation: 'Невалидная категория.' },
+        {
+          category: 'spelling',
+          originalFragment: 'ошыбка',
+          contextSnippet: 'это ошыбка',
+          replacements: ['ошибка'],
+          explanation: 'Опечатка в корне.',
+        },
+      ],
+    })
+  );
+  expect(partial.issues).toHaveLength(1);
+  expect(partial.issues[0]).toMatchObject({
+    category: 'spelling',
+    originalFragment: 'ошыбка',
+    replacements: ['ошибка'],
+  });
 });
 
 it('разрешает конфликт по реальной правке и сохраняет локальную опечатку рядом с запятой', () => {
@@ -102,4 +122,98 @@ it('разрешает конфликт по реальной правке и с
   const spelling = check(text, 'Пожалуста', ['Пожалуйте'], 'spelling')!;
   expect(mergeReviewedIssues([typo], [spelling])).toEqual([typo]);
   expect(mergeReviewedIssues([{ ...typo, id: 'msc-local-sp-0' }], [spelling])).toEqual([spelling]);
+});
+
+it('пропускает исправления опечаток в причастиях, отрицаниях, датах, обещаниях и именах, но блокирует реальную подмену', () => {
+  const typoCases: Array<[string, string, string]> = [
+    ['Документ был подпиан директором вчера.', 'подпиан', 'подписан'],
+    ['Так делать нельза без согласования.', 'нельза', 'нельзя'],
+    ['Созвон перенесён на пятнцу.', 'пятнцу', 'пятницу'],
+    ['Мы обяательно ответим завтра.', 'обяательно', 'обязательно'],
+    ['Передайте письмо Алесандру до вечера.', 'Алесандру', 'Александру'],
+  ];
+  for (const [text, orig, fix] of typoCases) {
+    expect(check(text, orig, [fix], 'spelling')?.replacements).toEqual([fix]);
+    expect(rewriteRisk(text, text.replace(orig, fix))).toBeUndefined();
+  }
+
+  // Real tampering alongside or instead of a typo must still be rejected
+  expect(rewriteRisk('Передайте письмо Алесандру до 18 мая.', 'Передайте письмо Александру до 19 мая.')).toBeTruthy();
+  expect(rewriteRisk('Передайте письмо Анне до вечера.', 'Передайте письмо Алине до вечера.')).toBeTruthy();
+  expect(rewriteRisk('Передайте письмо Инне до вечера.', 'Передайте письмо Анне до вечера.')).toBeTruthy();
+  expect(rewriteRisk('Директор подписал документ вчера.', 'Документ был подписан директором вчера.')).toBeTruthy();
+  expect(rewriteRisk('Так делать нельза, мы не успеем.', 'Так делать нельзя, мы успеем.')).toBeTruthy();
+});
+
+it('пропускает атрибутивные причастия и снятие риторического «не просто X, а Y» в humanize, сохраняя защиту отрицаний и пассива', () => {
+  expect(
+    rewriteRisk(
+      'Вы опять прислали битый файл! Без нормального акта мы ничего не оплатим до понедельника.',
+      'Вы снова прислали повреждённый файл. Без корректного акта мы ничего не оплатим до понедельника.',
+      { style: 'soften' }
+    )
+  ).toBeUndefined();
+
+  expect(
+    rewriteRisk(
+      'Это не просто инструмент, а настоящий прорыв. Оптимизация процессов обеспечивается данной системой. Было принято решение о запуске.',
+      'Это прорывной инструмент. Оптимизация процессов держится на этой системе. Мы уже решили её запускать.',
+      { style: 'humanize' }
+    )
+  ).toBeUndefined();
+
+  // Negative cases: factual negation and real passive voice remain blocked even in humanize
+  expect(
+    rewriteRisk(
+      'Это не просто инструмент, а прорыв. Оплаты нет.',
+      'Это прорывной инструмент. Оплата есть.',
+      { style: 'humanize' }
+    )
+  ).toBeTruthy();
+  expect(
+    rewriteRisk('Это не возврат, а обмен.', 'Это возврат и обмен.', { style: 'humanize' })
+  ).toBeTruthy();
+  expect(
+    rewriteRisk('Мы починили файл.', 'Файл был починен.', { style: 'soften' })
+  ).toBeTruthy();
+});
+
+it('предпочитает более полную ИИ-правку пунктуации неполной локальной, но не затирает орфографию и равные локальные правки', () => {
+  const text = 'Проект который мы запустили приносит прибыль.';
+  const localOpen = {
+    ...check(text, 'Проект который', ['Проект, который'], 'punctuation')!,
+    source: 'local' as const,
+    id: 'msc-local-syn-clause-0',
+  };
+  const localClose = {
+    ...check(text, 'запустили приносит', ['запустили, приносит'], 'punctuation')!,
+    source: 'local' as const,
+    id: 'msc-local-boundary-27',
+  };
+  const aiBoth = check(text, text, ['Проект, который мы запустили, приносит прибыль.'], 'punctuation')!;
+
+  // AI adds the missing closing comma on top of local opening comma -> AI wins
+  expect(mergeReviewedIssues([localOpen], [aiBoth])).toEqual([aiBoth]);
+
+  // Negative 1: when local already supplies both commas, keep local (preserves batch fixability)
+  expect(mergeReviewedIssues([localOpen, localClose], [aiBoth])).toEqual([localOpen, localClose]);
+
+  // Negative 2: AI punctuation rewrite that also alters a word must NOT replace local comma
+  const aiReword = check(text, text, ['Проект, который мы открыли, приносит прибыль.'], 'punctuation')!;
+  expect(mergeReviewedIssues([localOpen], [aiReword])).toEqual([localOpen]);
+
+  // Negative 3: AI punctuation span covering a local spelling error must NOT drop the spelling fix
+  const typoText = 'Праект который мы запустили приносит прибыль.';
+  const localTypo = {
+    ...check(typoText, 'Праект', ['Проект'], 'spelling')!,
+    source: 'local' as const,
+    id: 'msc-local-sp-known-0',
+  };
+  const localComma = {
+    ...check(typoText, 'Праект который', ['Праект, который'], 'punctuation')!,
+    source: 'local' as const,
+    id: 'msc-local-syn-clause-0',
+  };
+  const aiSpan = check(typoText, typoText, ['Праект, который мы запустили, приносит прибыль.'], 'punctuation')!;
+  expect(mergeReviewedIssues([localTypo, localComma], [aiSpan])).toEqual([localTypo, localComma]);
 });

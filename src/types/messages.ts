@@ -112,11 +112,11 @@ export interface MscResponseMap {
   'msc:add-dictionary-word': { ok: boolean; dictionary: string[] };
   'msc:clear-cache': { ok: boolean };
   'msc:open-options': { ok: boolean };
-  'msc:switch-provider': { ok: boolean };
+  'msc:switch-provider': { ok: boolean; error?: string };
   'msc:trigger-deep-check': { ok: boolean };
   'msc:context-check': { ok: boolean };
   'msc:mark-sentences-clean': { ok: boolean; cached: number };
   'msc:check-update': UpdateCheckResult;
   'msc:dismiss-update': { ok: boolean };
-  'msc:set-cloud-consent': { ok: boolean; cloudConsentGranted: boolean };
+  'msc:set-cloud-consent': { ok: boolean; cloudConsentGranted: boolean; offlineOnly?: boolean };
 }

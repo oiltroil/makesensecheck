@@ -398,13 +398,49 @@ export async function runLocalSpellcheck(
             fixed += ch;
           }
         }
-        // A single switched key may not be a visual lookalike.
+        // A single switched key may not be a visual lookalike, or may sit next to a Cyrillic typo (e.g. "пhавила", "рhавила").
         if ((!allMapped || !checker.correctExact(fixed)) && options.enableLayoutFix &&
-          token.length >= 5 && token.match(/[a-z]/gi)?.length === 1) {
-          const candidate = token.replace(/[a-z]/i, c => convertTextLayout(c) ?? c);
-          if (checker.correctExact(candidate)) {
-            fixed = candidate;
-            allMapped = true;
+          token.length >= 4 && !/[а-яё][A-Z]|[a-z][А-ЯЁ]/.test(token)) {
+          const latMatches = token.match(/[a-z]/gi) ?? [];
+          const cyrCount = token.length - latMatches.length;
+          if (latMatches.length === 1 && cyrCount >= 3) {
+            const candidate = token.replace(/[a-z]/i, c => convertTextLayout(c) ?? LATIN_TO_CYRILLIC_LOOKALIKES[c] ?? c);
+            if (checker.correctExact(candidate)) {
+              fixed = candidate;
+              allMapped = true;
+            } else if (/^[А-Яа-яЁё]+$/.test(candidate)) {
+              const candLower = candidate.toLowerCase();
+              const isExact = (w: string) => checker.correctExact(w);
+              let sugs = suggestRussianWord(candLower, isExact, options.customDictionary);
+              if (sugs.length === 0 && candLower.length >= 5) {
+                // Visual Latin-Cyrillic confusion (e.g. Cyrillic 'р' typed for Latin 'p' -> 'п') or adjacent typo
+                const visualAlts: Record<string, string[]> = {
+                  р: ['п'],
+                  п: ['р', 'н'],
+                  с: ['ц', 'о'],
+                  х: ['ж', 'к'],
+                  у: ['и', 'ы'],
+                  н: ['п', 'и'],
+                  в: ['б'],
+                };
+                const recovered: string[] = [];
+                for (let idx = 0; idx < candLower.length; idx++) {
+                  const alts = visualAlts[candLower[idx]];
+                  if (!alts) continue;
+                  for (const alt of alts) {
+                    const variant = candLower.slice(0, idx) + alt + candLower.slice(idx + 1);
+                    if (isExact(variant) && !recovered.includes(variant)) {
+                      recovered.push(variant);
+                    }
+                  }
+                }
+                sugs = recovered;
+              }
+              if (sugs.length > 0 && russianPhoneticDistance(candLower, sugs[0]) <= 1.25) {
+                fixed = matchWordCase(token, sugs[0]);
+                allMapped = true;
+              }
+            }
           }
         }
         if (allMapped && fixed !== token && isCorrectRussianWord(checker, fixed, customSet)) {

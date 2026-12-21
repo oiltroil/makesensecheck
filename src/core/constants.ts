@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS: MscSettings = {
   overlayTheme: 'auto',
   tone: 'neutral',
   siteTones: {},
-  primaryProvider: 'pollinations',
+  primaryProvider: 'ollama',
   fallbackProvider: 'none',
   categories: {
     spelling: true,
@@ -61,7 +61,7 @@ export const DEFAULT_SETTINGS: MscSettings = {
   providers: {
     pollinations: {
       apiKey: '',
-      model: 'openai-fast',
+      model: 'openai',
     },
     zai: {
       apiKey: '',
@@ -179,19 +179,19 @@ export interface ProviderMeta {
 export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   pollinations: {
     id: 'pollinations',
-    name: 'Pollinations (Без ключа и VPN)',
+    name: 'Pollinations (по API-ключу)',
     shortName: 'Pollinations',
-    badge: 'Без VPN · Без ключа',
+    badge: 'Нужен API-ключ',
     vpnRequired: false,
-    vpnLabel: 'Без VPN · Без ключа',
-    russianRating: 5,
-    russianQualityLabel: 'Русский 5/5 (GPT-6 Luna)',
-    recommendedModel: 'openai-fast',
-    description: 'Работает в РФ сразу после установки: без VPN, без регистрации и без обязательного ключа (1 запрос раз в 45 сек без ключа).',
-    requiresKey: false,
+    vpnLabel: 'Без VPN · нужен ключ',
+    russianRating: 4,
+    russianQualityLabel: 'Зависит от модели',
+    recommendedModel: 'openai',
+    description: 'Облачный шлюз Pollinations (gen.pollinations.ai). Нужен API-ключ с enter.pollinations.ai: анонимный доступ без ключа на стороне сервиса ограничен или возвращает ошибку модели.',
+    requiresKey: true,
     defaultModels: [
-      { id: 'openai-fast', label: 'openai-fast (Русский 5/5 · GPT-6 Luna, без ключа)' },
-      { id: 'openai', label: 'openai (Русский 5/5 · Автовыбор GPT)' },
+      { id: 'openai', label: 'openai (Автовыбор модели, по API-ключу)' },
+      { id: 'openai/gpt-5.4-nano', label: 'openai/gpt-5.4-nano (Быстрая, по API-ключу)' },
     ],
   },
   zai: {

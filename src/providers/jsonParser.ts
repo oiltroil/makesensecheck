@@ -73,6 +73,8 @@ export function parseCheckResponseJson(rawText: string): {
   const rawList = obj.issues;
   const results: RawLlmIssue[] = [];
 
+  let invalidCount = 0;
+
   for (let i = 0; i < rawList.length; i++) {
     const item = rawList[i];
     const rec = item as Record<string, unknown> | null;
@@ -81,7 +83,8 @@ export function parseCheckResponseJson(rawText: string): {
         typeof rec.originalFragment !== 'string' || !rec.originalFragment.trim() ||
         !Array.isArray(rec.replacements) || !rec.replacements.every(r => typeof r === 'string') ||
         typeof rec.explanation !== 'string' || !rec.explanation.trim()) {
-      throw new Error('ИИ вернул неполное замечание. Сохранены результаты локальной проверки.');
+      invalidCount++;
+      continue;
     }
     const category = rawCat as IssueCategory;
     const originalFragment = rec.originalFragment.trim();
@@ -105,6 +108,10 @@ export function parseCheckResponseJson(rawText: string): {
       replacements,
       explanation,
     });
+  }
+
+  if (rawList.length > 0 && results.length === 0 && invalidCount > 0) {
+    throw new Error('ИИ вернул неполное замечание. Сохранены результаты локальной проверки.');
   }
 
   let detectedTone: DetectedTone | undefined;

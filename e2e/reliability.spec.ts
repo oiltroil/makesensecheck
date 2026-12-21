@@ -170,3 +170,76 @@ test('сжатый командный пакет копируется и воз�
   expect(await options.evaluate(async () =>
     (await chrome.storage.local.get('msc_custom_dictionary')).msc_custom_dictionary)).toHaveLength(60);
 });
+
+test('разделяет OFFLINE_ONLY и CONSENT_REQUIRED, валидирует switch-provider и не зацикливает Ctrl+Shift+Y', async () => {
+  await options.evaluate(async () => {
+    await chrome.storage.local.set({
+      msc_settings: { offlineOnly: true, cloudConsentGranted: false, primaryProvider: 'pollinations' },
+    });
+  });
+
+  // 1. Direct deep-check in offlineOnly mode returns OFFLINE_ONLY without error and finds local typo
+  const offlineRes = await deep('Мы проверили ошыбка в заказе.');
+  expect(offlineRes.errorCode).toBe('OFFLINE_ONLY');
+  expect(offlineRes.error).toBeUndefined();
+  expect(offlineRes.issues).toMatchObject([{ source: 'local', originalFragment: 'ошыбка' }]);
+  expect(requests).toHaveLength(0);
+
+  // 2. Ctrl+Shift+Y in offlineOnly shows local result without false CONSENT_REQUIRED error loop
+  await context.route('http://127.0.0.1/selection-test', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: '<!doctype html><html lang="ru"><meta charset="utf-8"><p id="src">Мы проверили ошыбка в заказе.</p></html>',
+  }));
+  const webPage = await context.newPage();
+  await webPage.goto('http://127.0.0.1/selection-test');
+  await webPage.evaluate(() => {
+    const p = document.getElementById('src')!;
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+  await webPage.keyboard.press('Control+Shift+Y');
+  const modal = webPage.locator('#msc-shadow-host');
+  await expect(modal).toContainText('Проверка выделенного текста', { timeout: 10_000 });
+  await expect(modal).toContainText('ошибка', { timeout: 10_000 });
+  await expect(modal).toContainText('Только офлайн');
+  await expect(modal.getByRole('button', { name: 'Разрешить отправку' })).toHaveCount(0);
+  await webPage.close();
+
+  // 3. Invalid provider in msc:switch-provider is rejected without modifying settings
+  const invalidSwitch = await options.evaluate(() =>
+    chrome.runtime.sendMessage({ type: 'msc:switch-provider', provider: 'nonexistent-provider' })
+  ) as { ok: boolean };
+  expect(invalidSwitch.ok).toBe(false);
+  expect(await options.evaluate(async () =>
+    (await chrome.storage.local.get('msc_settings')).msc_settings.primaryProvider
+  )).toBe('pollinations');
+
+  // 4. Cloud mode without consent returns CONSENT_REQUIRED; granting consent unlocks both flags consistently
+  await options.evaluate(async () => {
+    await chrome.storage.local.set({
+      msc_settings: { offlineOnly: false, cloudConsentGranted: false, primaryProvider: 'pollinations' },
+    });
+  });
+  const consentRes = await deep('Мы проверили ошыбка в заказе.');
+  expect(consentRes.errorCode).toBe('CONSENT_REQUIRED');
+  expect(consentRes.error).toBeTruthy();
+
+  // Even if offlineOnly were true, msc:set-cloud-consent(true) clears offlineOnly atomically
+  await options.evaluate(async () => {
+    await chrome.storage.local.set({
+      msc_settings: { offlineOnly: true, cloudConsentGranted: false, primaryProvider: 'pollinations' },
+    });
+  });
+  const granted = await options.evaluate(() =>
+    chrome.runtime.sendMessage({ type: 'msc:set-cloud-consent', granted: true })
+  ) as { ok: boolean; cloudConsentGranted: boolean; offlineOnly: boolean };
+  expect(granted).toMatchObject({ ok: true, cloudConsentGranted: true, offlineOnly: false });
+  const stored = await options.evaluate(async () =>
+    (await chrome.storage.local.get('msc_settings')).msc_settings
+  ) as { cloudConsentGranted: boolean; offlineOnly: boolean };
+  expect(stored.cloudConsentGranted).toBe(true);
+  expect(stored.offlineOnly).toBe(false);
+});

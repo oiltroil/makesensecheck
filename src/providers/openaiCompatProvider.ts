@@ -277,28 +277,7 @@ export async function callOpenAiCompatJson(
     const preview = await response.clone().text().catch(() => '');
     const isInvalidModel = /invalid model|unknown model|model.*not found|does not exist/i.test(preview);
 
-    // Pollinations anonymous endpoint occasionally breaks the "openai-fast" alias -> fall back once to "openai"
-    if (
-      isInvalidModel &&
-      config.provider === 'pollinations' &&
-      !isPollinationsWithKey &&
-      activeModel !== 'openai'
-    ) {
-      activeModel = 'openai';
-      useJsonFormat = false;
-      useTemperature = false;
-      usePrivate = false;
-      saveCompatHints(cacheKey, {
-        fallbackModel: 'openai',
-        noJsonFormat: true,
-        noTemperature: true,
-        noPrivate: true,
-      });
-      response = await doFetch();
-      continue;
-    }
-
-    // Invalid model/alias cannot be fixed by stripping optional parameters.
+    // Invalid model/alias cannot be fixed by stripping optional parameters; avoid burning anonymous IP rate limits on retries.
     if (isInvalidModel) {
       break;
     }
@@ -543,6 +522,15 @@ export async function fetchOpenAiCompatModels(
   const baseUrl = baseUrlInput.trim().replace(/\/+$/, '');
   const apiKey = apiKeyInput.trim();
   const name = getProviderDisplayName(provider);
+
+  if (provider === 'pollinations' && !apiKey) {
+    return {
+      ok: false,
+      models: [],
+      error:
+        'Для загрузки моделей Pollinations введите API-ключ (enter.pollinations.ai): анонимный вход без ключа сейчас нестабилен на стороне сервиса.',
+    };
+  }
 
   if ((provider === 'groq' || provider === 'zai') && !apiKey) {
     return { ok: false, models: [], error: `Сначала введите API-ключ ${name}.` };

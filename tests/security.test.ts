@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS } from '../src/core/constants';
+import { DEFAULT_SETTINGS, PROVIDER_META } from '../src/core/constants';
 import { deepMergeSettings } from '../src/core/storage';
 import {
   applyPrivacyGateToSettings,
@@ -134,9 +134,22 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(DEFAULT_SETTINGS.enableHumanizerFilter).toBe(false);
     expect(DEFAULT_SETTINGS.enableSelectionToolbar).toBe(false);
 
-    // Default clean install has offlineOnly=true & consent=false -> MUST be blocked
+    // Default clean install has offlineOnly=true & consent=false -> MUST be blocked with OFFLINE_ONLY
     expect(canSendTextToProvider('pollinations', DEFAULT_SETTINGS)).toBe(false);
-    expect(applyPrivacyGateToSettings(DEFAULT_SETTINGS).allowed).toBe(false);
+    const defaultGate = applyPrivacyGateToSettings(DEFAULT_SETTINGS);
+    expect(defaultGate.allowed).toBe(false);
+    expect(defaultGate.reason).toBe('OFFLINE_ONLY');
+
+    // Cloud provider with offlineOnly=false and consent=false -> blocked with CONSENT_REQUIRED
+    const cloudNoConsent = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      offlineOnly: false,
+      primaryProvider: 'pollinations' as const,
+      cloudConsentGranted: false,
+    };
+    const consentGate = applyPrivacyGateToSettings(cloudNoConsent);
+    expect(consentGate.allowed).toBe(false);
+    expect(consentGate.reason).toBe('CONSENT_REQUIRED');
 
     // Local Ollama works without cloud consent when offlineOnly=false AND strips cloud fallback
     const ollamaSettings = {
@@ -161,9 +174,15 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(consentedGate.allowed).toBe(true);
     expect(consentedGate.effectiveSettings.fallbackProvider).toBe('zai');
 
-    // Backward-compatible migration: existing users with cloudConsentGranted keep offlineOnly=false
+    // Backward-compatible migration: existing users with cloudConsentGranted keep offlineOnly=false,
+    // while empty/legacy configs without consent or explicit ollama stay offlineOnly=true
     const legacyConsented = deepMergeSettings({ cloudConsentGranted: true });
     expect(legacyConsented.offlineOnly).toBe(false);
+    expect(deepMergeSettings({}).offlineOnly).toBe(true);
+    expect(deepMergeSettings({ primaryProvider: 'ollama' }).offlineOnly).toBe(false);
+    expect(PROVIDER_META.pollinations.requiresKey).toBe(true);
+    expect(PROVIDER_META.pollinations.name).not.toMatch(/без ключа/i);
+    expect(PROVIDER_META.pollinations.russianQualityLabel).not.toMatch(/GPT-6/i);
   });
 
   it('санитизирует sentinel-символ U+FFFC перед отправкой в LLM', () => {

@@ -157,7 +157,7 @@ export async function callGeminiJson(
   const rawBody = await response.text().catch(() => '');
   let data: {
     candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
+      content?: { parts?: Array<{ text?: string; thought?: boolean }> };
     }>;
   };
   try {
@@ -172,7 +172,10 @@ export async function callGeminiJson(
       retryableForFallback: true,
     });
   }
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const text = parts.find(
+    (p) => !p.thought && typeof p.text === 'string' && p.text.trim().length > 0
+  )?.text;
   if (!text) {
     throw new ProviderError({
       provider: 'gemini',

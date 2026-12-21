@@ -714,7 +714,7 @@ function performReplacement(
   let range = createContentEditableRange(el, startOffset, endOffset);
   if (!range) return false;
   // Limit changes spanning markup to the actual difference. Never flatten mixed styles.
-  if (range.startContainer !== range.endContainer || range.toString() !== targetSlice) {
+  if (range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) {
     let prefix = 0;
     for (const cp of targetSlice) {
       if (!replacement.startsWith(cp, prefix)) break;
@@ -731,7 +731,7 @@ function performReplacement(
     endOffset -= suffix;
     targetSlice = beforeText.slice(startOffset, endOffset);
     range = createContentEditableRange(el, startOffset, endOffset);
-    if (!range || range.startContainer !== range.endContainer || range.toString() !== targetSlice) return false;
+    if (!range || range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) return false;
   }
 
   const rangeMatchesTarget = (candidate: Range | null): boolean => {

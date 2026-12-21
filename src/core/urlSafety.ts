@@ -95,16 +95,22 @@ export function canSendTextToProvider(provider: ProviderId, settings: MscSetting
   return settings.cloudConsentGranted === true;
 }
 
+export type PrivacyGateReason = 'OFFLINE_ONLY' | 'CONSENT_REQUIRED';
+
 /**
  * Returns an effective copy of settings where cloud fallback is stripped to 'none'
  * when cloud consent has not been granted, preventing silent cloud leaks if a local model fails.
  */
 export function applyPrivacyGateToSettings(settings: MscSettings): {
   allowed: boolean;
+  reason?: PrivacyGateReason;
   effectiveSettings: MscSettings;
 } {
+  if (settings.offlineOnly) {
+    return { allowed: false, reason: 'OFFLINE_ONLY', effectiveSettings: settings };
+  }
   if (!canSendTextToProvider(settings.primaryProvider, settings)) {
-    return { allowed: false, effectiveSettings: settings };
+    return { allowed: false, reason: 'CONSENT_REQUIRED', effectiveSettings: settings };
   }
   if (
     settings.fallbackProvider !== 'none' &&

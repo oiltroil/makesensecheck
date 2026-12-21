@@ -314,6 +314,50 @@ export function runRussianGrammarCheck(
       pushIssue('msc-local-morph-pronoun-' + m.index, 'spelling', m.index, m.index + m[0].length,
         m[0], [stem + '-' + m[1]], 'Неопределённое местоимение с этой частицей пишется через дефис.');
     }
+    for (const m of text.matchAll(/(?<![\p{L}\d_-])(что-бы|то-же|так-же)(?![\p{L}\d_-])/giu)) {
+      const lower = m[1].toLowerCase();
+      const start = m.index;
+      const end = start + m[0].length;
+      const tail = text.slice(end, end + 60);
+      const prefix = text.slice(Math.max(0, start - 40), start);
+      let reps: string[];
+      let explanation: string;
+      if (lower === 'что-бы') {
+        const isParticle =
+          /^[ \t]+(?:ни|то[ \t]+ни)(?![а-яё])/i.test(tail) ||
+          ((start === 0 || /[.!?\n][ \t]*$/.test(prefix)) && /^[^.!?\n]{1,60}\?/.test(tail));
+        reps = isParticle ? ['что бы'] : ['чтобы'];
+        explanation = isParticle
+          ? '«Что бы» с частицей «бы» пишется раздельно, без дефиса.'
+          : 'Союз «чтобы» пишется слитно, без дефиса.';
+      } else if (lower === 'то-же') {
+        const isSeparated =
+          /^[ \t]+(?:самое|самая|самые|время|место|дело|решение|что)(?![а-яё])/i.test(tail) ||
+          /^[ \t]*,[ \t]*что(?![а-яё])/i.test(tail) ||
+          /(?:^|[\s,;(])в[ \t]+$/i.test(prefix);
+        reps = isSeparated ? ['то же'] : ['тоже', 'то же'];
+        explanation = isSeparated
+          ? 'В этом сочетании «то же» пишется раздельно, без дефиса.'
+          : 'Дефисное написание «то-же» ошибочно: выберите «тоже» или «то же».';
+      } else {
+        const isSeparated =
+          /^[ \t]+как(?![а-яё])/i.test(tail) ||
+          /^[ \t]+[а-яё]+[ \t]*,[ \t]*как(?![а-яё])/i.test(tail);
+        reps = isSeparated ? ['так же'] : ['также', 'так же'];
+        explanation = isSeparated
+          ? 'Перед сравнением с «как» пишется раздельно «так же», без дефиса.'
+          : 'Дефисное написание «так-же» ошибочно: выберите «также» или «так же».';
+      }
+      pushIssue(
+        `msc-local-gram-hyphen-${start}`,
+        'spelling',
+        start,
+        end,
+        m[0],
+        reps.map((r) => matchInitialCase(m[0], r)),
+        explanation
+      );
+    }
   }
 
   // 1. -тся / -ться after unambiguous infinitive triggers
