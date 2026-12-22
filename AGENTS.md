@@ -17,7 +17,7 @@
 
 В чистой копии нужны Node.js 22, npm, Python 3 и Chromium Playwright. Установи зависимости через `npm ci` и `npx playwright install chromium`. На Linux в CI используется `--with-deps`. В PowerShell при блокировке скриптов используй npm.cmd и npx.cmd.
 
-- В процессе запусти затронутые тесты. Для сайта — `npx playwright test e2e/landing.spec.ts`. При изменении словаря — `npm run dict:validate`, правил — `npm run benchmark:quality`. Не перезаписывай эталонные результаты.
+- В процессе запусти затронутые тесты. При изменениях в site/ собери главную из корня через `npm --prefix site ci` и `npm --prefix site run build`. Проверяй результат в docs/index.html и docs/_next/. Для сайта запусти `npx playwright test e2e/landing.spec.ts`. При изменении словаря — `npm run dict:validate`, правил — `npm run benchmark:quality`. Не перезаписывай эталонные результаты.
 - Перед сдачей изменений кода или сайта выполни `npm run qa:agent` и ещё три шага из [.github/workflows/ci.yml](.github/workflows/ci.yml) — `python3 benchmark/data/verify.py`, `node --test benchmark/score.test.mjs`, `node benchmark/replay.mjs`. В Windows можно использовать python. Сверяй список с CI при его изменении.
 - Для всех задач проверь ссылки изменённых документов, `git diff --check`, итоговый diff и новые файлы. Укажи результаты, пропуски и ограничения. Локальный прогон и статус GitHub Actions сообщай отдельно.
 

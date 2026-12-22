@@ -120,6 +120,16 @@ test('Сайт работает с локальными шрифтами без 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (process.env.MSC_SCREENSHOTS) await page.screenshot({path:'tmp/site-' + width + '.png'});
   }
+  const landscape = page.locator('.endplate img');
+  await landscape.scrollIntoViewIfNeeded();
+  await expect(landscape).toHaveAttribute('src', './assets/dusk-field.webp');
+  await landscape.evaluate((img: HTMLImageElement) => img.decode());
+  expect(await landscape.evaluate(async (img: HTMLImageElement) => {
+    const source = new Image();
+    source.src = img.currentSrc;
+    await source.decode();
+    return source.naturalWidth;
+  })).toBe(2172);
   expect(fonts).toEqual([]);
   const old = await page.locator('html').getAttribute('class');
   await page.locator('#theme-toggle').click();
@@ -148,19 +158,21 @@ test('Демо позволяет проверить подсказку с кл�
   await expect(issue).toHaveText('Восколько');
 });
 
-test('При уменьшенном движении выноски и выбор настроения работают без анимации', async ({page}) => {
+test('При уменьшенном движении маскот в заголовке и выбор настроения работают без анимации', async ({page}) => {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:360,height:800});
   await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
-  await expect(page.locator('.specimen img')).toHaveJSProperty('complete',true);
-  expect(await page.locator('.specimen img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-  await page.locator('.fauna').click();
+  await expect(page.locator('.meadow img')).toHaveJSProperty('complete',true);
+  expect(await page.locator('.meadow img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('.specimen, .bloom, .callout, .grass')).toHaveCount(0);
+  await expect(page.locator('.title-mascot img')).toHaveAttribute('src','./assets/mascots/idle.png');
+  await page.locator('.title-mascot').click();
   await expect(page).toHaveURL(/#mascot$/);
   await page.locator('#mood-tab-thinking').press('ArrowRight');
   const mascot = page.locator('#mood-mascot');
   await expect(mascot).toHaveAttribute('data-mood', 'alert');
   expect(await mascot.evaluate(el => el.getAnimations().length)).toBe(0);
-  await page.locator('.pencil').click();
+  await page.locator('.hero-demo-cta').click();
   await expect(page).toHaveURL(/#demo$/);
   await page.locator('#demo-fix-all').click();
   await expect(page.locator('.demo-fixed').first()).toHaveCSS('animation-name','none');
@@ -171,4 +183,123 @@ test('При уменьшенном движении выноски и выбо�
   await page.locator('#demo-fix-all').click();
   await expect(page.locator('.demo-fixed')).toHaveText(['Если вам не сложно,', 'пришлите, пожалуйста, чек', 'свяжется']);
   expect(await page.locator('.demo-fixed').first().evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+});
+
+test('Карта поля и результаты офлайн-проверки работают с клавиатуры и без сети', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.route(/^https?:/, route => route.abort());
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({width, height:800});
+    await page.evaluate(() => document.fonts.ready);
+    const pins = page.locator('.trail-points button');
+    await expect(pins).toHaveCount(5);
+    await pins.first().focus();
+    for (const [i, title] of ['Ошибки и опечатки','Стиль и ясность','Проверка в браузере','Свои правила и команда','Помощь ИИ по запросу'].entries()) {
+      if (i) await page.keyboard.press('ArrowRight');
+      else await page.keyboard.press('Home');
+      await expect(pins.nth(i)).toBeFocused();
+      await expect(pins.nth(i)).toHaveAttribute('aria-pressed','true');
+      await expect(page.locator('#trail-title')).toHaveText(title);
+      await expect(page.locator('.daily-features-list li')).toHaveCount(3);
+    }
+    await pins.first().click();
+    await expect(page.locator('#trail-title')).toHaveText('Ошибки и опечатки');
+    const chart = page.locator('#quality');
+    await expect(chart.locator('li b')).toHaveText(['493','243','148']);
+    await expect(chart.locator('li span')).toHaveText(['MakeSenseCheck 2.8.1','LanguageTool 6.6','Словарь nspell 2.1.5']);
+    await expect(chart.locator('.limits')).toContainText('469');
+    await expect(chart.locator('.limits')).toContainText('30, nspell — 32');
+    await expect(chart.locator('[data-sample]')).toHaveCount(0);
+    await chart.locator('summary').press('Enter');
+    await expect(chart.locator('details p').first()).toBeVisible();
+    await expect(chart.locator('details')).toContainText('425');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.locator('#quality summary').click();
+  }
+});
+
+test('Широкий экран получает две панорамы шириной 3840 пикселей', async ({page}) => {
+  await page.setViewportSize({width:3840,height:2160});
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
+  for (const selector of ['.meadow img','.endplate img']) {
+    await page.locator(selector).scrollIntoViewIfNeeded();
+    await page.locator(selector).evaluate((img:HTMLImageElement) => img.decode());
+  }
+  const widths = await page.evaluate(async () => {
+    return Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.meadow img,.endplate img'), i=>i.currentSrc).map(async src => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img.naturalWidth;
+    }));
+  });
+  expect(widths).toEqual([3840,3840]);
+});
+
+test('Пейзаж движется при прокрутке и реагирует на смену настроек движения', async ({page}) => {
+  const errors: string[] = [];
+  page.on('pageerror', err => errors.push(err.message));
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
+  await expect(page.locator('.grass')).toBeVisible();
+  await page.evaluate(() => scrollTo({top:250,behavior:'instant'}));
+  const offset = () => page.locator('.meadow img').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42);
+  await expect.poll(offset).toBeGreaterThan(0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(page.locator('.grass')).toHaveCount(0);
+  await expect.poll(offset).toBe(0);
+  await page.locator('.trail-points button').last().click();
+  await expect(page.locator('#trail-title')).toHaveText('Помощь ИИ по запросу');
+  expect(errors).toEqual([]);
+});
+
+test('При открытии ссылки карта остаётся под шапкой, светлая тема читаема на телефоне', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href + '#features');
+  await expect(page.locator('#demo-editor')).toBeAttached();
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(async () => page.locator('#features').evaluate(el =>
+    Math.abs(el.getBoundingClientRect().top - document.querySelector('header')!.getBoundingClientRect().bottom)
+  )).toBeLessThan(3);
+  await page.locator('#theme-toggle').click();
+  await expect(page.locator('#top .hero-subtitle')).toHaveCSS('color','rgb(32, 34, 22)');
+  await expect(page.locator('#top .hero-install-cta')).toHaveCSS('color','rgb(32, 34, 22)');
+  await expect(page.locator('#top .hero-title')).toHaveCSS('color','rgb(245, 240, 215)');
+});
+
+test('На страницах каталога, статистики и приватности загружается локальный Unbounded', async ({page}) => {
+  await page.route(/^https?:/, route => route.abort());
+  for (const name of ['features','stats','privacy']) {
+    await page.goto(pathToFileURL(path.resolve('docs',name+'.html')).href);
+    const fonts = await page.evaluate(async () => (await document.fonts.load('480 32px Unbounded','Поле A')).length);
+    expect(fonts, name).toBeGreaterThan(0);
+    for (const width of [320, 390, 1024]) {
+      await page.setViewportSize({width,height:800});
+      expect(await page.evaluate(() => document.documentElement.scrollWidth),name).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test('Маршрут карты, кнопки шагов и разбор бенчмарка работают без ошибок в консоли', async ({page}) => {
+  const errors: string[] = [];
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto(pathToFileURL(path.resolve('docs/index.html')).href);
+  await page.getByRole('button', {name:'Следующая тема'}).click();
+  await expect(page.locator('#trail-title')).toHaveText('Стиль и ясность');
+  await expect(page.locator('.trail-mode-line')).toContainText('Офлайн');
+  await page.locator('.trail-points button').nth(4).click();
+  await expect(page.locator('#trail-title')).toHaveText('Помощь ИИ по запросу');
+  await page.getByRole('button', {name:'Предыдущая тема'}).click();
+  await expect(page.locator('#trail-title')).toHaveText('Свои правила и команда');
+  const quality = page.locator('#quality');
+  await expect(quality.locator('.quality-inline-facts')).toContainText('425 из 519');
+  await expect(quality.locator('.quality-reality')).toContainText('386');
+  await expect(quality.locator('.quality-reality')).toContainText('регрессионные');
+  await page.locator('#theme-toggle').click();
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+  expect(errors).toEqual([]);
 });

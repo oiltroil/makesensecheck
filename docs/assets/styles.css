@@ -1849,3 +1849,44 @@ body, .section-alt, .site-header, .site-footer, #demo.msc-proof-section {
   background-size: 160px 160px;
   background-repeat: repeat;
 }
+
+@font-face {
+  font-family: Unbounded;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./fonts/unbounded-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: Unbounded;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("./fonts/unbounded-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Companion pages use the same type, ground and proportions as the field. */
+html.dark { --bg:#181c12; --header-bg:#181c12fa; --accent:#d1dba4; --poppy:#f39a7b }
+html body .site-header .brand {color:var(--text);font-size:clamp(16px,1.52vw,23px)}
+html body main h1:is(.section-title,.stats-title),html .policy-wrap h1 {
+  font:480 clamp(26px,4vw,56px)/1.16 Unbounded,"Golos Text",sans-serif;
+  color:var(--accent);letter-spacing:-.045em;text-transform:none;
+  text-wrap:balance;overflow-wrap:anywhere;
+}
+html .detail-main .capability-group-title,html .policy-wrap h2,html .stats-panel h2 {
+  font:500 clamp(18px,2vw,24px)/1.32 Unbounded,"Golos Text",sans-serif;
+  letter-spacing:-.035em;color:var(--text);
+}
+html .policy-wrap .policy-card,html .kpi-grid .kpi-card,html body .stats-panel {
+  background:transparent;border:0;border-radius:0;box-shadow:none;
+}
+html .policy-wrap .policy-card {padding:24px 0;border-block:1px solid var(--border)}
+html .policy-wrap p,html .policy-wrap li {font-size:17px;line-height:1.75}
+html .policy-wrap h2 {margin-top:48px}
+html .kpi-grid .kpi-card {padding-inline:0}
+html body .stats-panel {border-block:1px solid var(--border)}
+html .kpi-grid .kpi-value {color:var(--accent);font-variant-numeric:tabular-nums}
+html body .github-btn,html body .stats-actions .btn {font:500 15px/1.35 "Golos Text",sans-serif;letter-spacing:0;text-transform:none}
+@media(max-width:480px){
+  html body main h1:is(.section-title,.stats-title),html .policy-wrap h1 {font-size:clamp(22px,6.6vw,30px)}
+}
+html .policy-wrap .policy-meta {font-size:14px;overflow-wrap:anywhere}

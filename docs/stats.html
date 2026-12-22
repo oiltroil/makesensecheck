@@ -14,15 +14,14 @@
     (function () {
       try {
         var saved = localStorage.getItem('msc_site_theme');
-        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (saved === 'dark' || (!saved && prefersDark)) {
+        if (saved !== 'light') {
           document.documentElement.classList.add('dark');
         }
       } catch (e) {}
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css" />
+  <link rel="stylesheet" href="./assets/styles.css?v=map-1" />
   <style>
     .stats-page {
       padding: 48px 0 72px;
@@ -470,6 +469,8 @@
         statsStatus.appendChild(retry);
         statsTableWrap.hidden = true;
         statsUpdated.textContent = 'Ошибка загрузки';
+        document.querySelectorAll('.kpi-value').forEach(el => { el.textContent = '—'; });
+        kpiLatestTag.textContent = 'Нет данных';
       }
 
       async function loadStats() {
@@ -612,7 +613,7 @@
               second: '2-digit',
             });
         } catch (err) {
-          setErrorState(err && err.message ? err.message : 'Не удалось загрузить статистику.');
+          setErrorState(err instanceof TypeError ? 'Не удалось связаться с GitHub. Проверьте подключение и повторите попытку.' : err.message || 'Не удалось загрузить статистику.');
         } finally {
           if (refreshBtn) refreshBtn.disabled = false;
         }

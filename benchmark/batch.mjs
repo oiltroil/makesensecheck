@@ -26,7 +26,9 @@ function acceptable({ text, errors }) {
 for (const split of ['holdout', 'blind']) {
   const rows = read(split === 'blind' ? 'blind/rows' : 'data/holdout');
   validate(rows);
-  for (const name of ['next', 'refined']) {
+  const names = ['next', 'refined'];
+  if (split === 'holdout') names.push('languagetool', 'nspell');
+  for (const name of names) {
     const raw = read('results/' + name + (split === 'blind' ? '-blind' : '') + '-predictions');
     const predictions = new Map(raw);
     assert.equal(predictions.size, raw.length);
