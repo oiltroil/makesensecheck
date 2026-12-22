@@ -29,6 +29,7 @@ async function openDraft(text: string) {
   await input.fill(text);
   const badge = page.locator('#msc-shadow-host [data-msc-badge]');
   await expect(badge).toContainText('2', { timeout: 10_000 });
+  await expect(badge.locator('img[data-mood="alert"]')).toHaveJSProperty('naturalWidth', 48);
   return { input, badge };
 }
 

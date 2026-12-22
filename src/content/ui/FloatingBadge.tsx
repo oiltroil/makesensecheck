@@ -392,7 +392,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           isDrawerOpen ? 'ring-2 ring-brand-600 dark:ring-brand-400' : ''
         }`}
       >
-        <BrandLogo key={badgeMood} size={20} variant="face" mood={badgeMood} className="msc-mood shrink-0" />
+        <BrandLogo key={badgeMood} size={20} mood={badgeMood} className="msc-mood shrink-0" />
 
         {isBusy ? (
           <span className="inline-flex h-[20px] w-[20px] items-center justify-center rounded-full text-brand-600 dark:text-brand-400">

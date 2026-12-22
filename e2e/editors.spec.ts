@@ -304,6 +304,7 @@ test.describe('MakeSenseCheck Chromium E2E: редакторы и UI расши�
     popupPage.on('pageerror', (err) => consoleErrors.push(`popup pageerror: ${err.message}`));
     await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
     await expect(popupPage.locator('#msc-quick-check-input')).toBeVisible();
+    await expect(popupPage.locator('img[data-mood="idle"]')).toHaveJSProperty('naturalWidth', 48);
     await popupPage.close();
 
     // 3. Side Panel (?panel=1: Quick Check open immediately)

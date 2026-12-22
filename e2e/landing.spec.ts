@@ -28,12 +28,17 @@ test('На телефоне правка не закрывает кнопки, �
     await nav.click();
     await expect(page).toHaveURL(/#mascot$/);
     await expect(nav).toHaveAttribute('aria-current','location');
-    for (const mood of ['alert','happy','error','idle','thinking']) {
+    const images = {alert:'found', happy:'clean', error:'error', idle:'idle', thinking:'analyzing'};
+    for (const [mood, file] of Object.entries(images)) {
       await page.locator('#mood-tab-' + mood).click();
-      const svg = page.locator('#mood-mascot-svg');
-      await expect(svg).toHaveAttribute('data-mood',mood);
-      await expect(svg).toBeInViewport({ratio:1});
-      expect(await svg.evaluate(el => el.getBoundingClientRect().top >=
+      const mascot = page.locator('#mood-mascot');
+      await expect(mascot).toHaveAttribute('data-mood',mood);
+      for (const img of [mascot, page.locator('#mood-live-pill img'), page.locator('#mood-tab-' + mood + ' img')]) {
+        await expect(img).toHaveAttribute('src', './assets/mascots/' + file + '.png');
+        await expect(img).toHaveJSProperty('naturalWidth', 256);
+      }
+      await expect(mascot).toBeInViewport({ratio:1});
+      expect(await mascot.evaluate(el => el.getBoundingClientRect().top >=
         document.querySelector('header')!.getBoundingClientRect().bottom)).toBe(true);
     }
   }
@@ -152,7 +157,7 @@ test('При уменьшенном движении выноски и выбо�
   await page.locator('.fauna').click();
   await expect(page).toHaveURL(/#mascot$/);
   await page.locator('#mood-tab-thinking').press('ArrowRight');
-  const mascot = page.locator('#mood-mascot-svg');
+  const mascot = page.locator('#mood-mascot');
   await expect(mascot).toHaveAttribute('data-mood', 'alert');
   expect(await mascot.evaluate(el => el.getAnimations().length)).toBe(0);
   await page.locator('.pencil').click();

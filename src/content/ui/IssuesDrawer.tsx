@@ -165,7 +165,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         <div className="flex min-w-0 items-center gap-[8px]">
           <BrandLogo
             size={22}
-            mood={checking ? 'thinking' : issues.length > 0 || error ? 'alert' : 'happy'}
+            mood={checking ? 'thinking' : error ? 'error' : issues.length > 0 ? 'alert' : 'happy'}
             className="shrink-0"
           />
           <div className="flex min-w-0 items-center gap-[7px]">
@@ -299,7 +299,7 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
         )}
         {filteredIssues.length === 0 ? (
           <div role="status" className="flex flex-col items-center justify-center gap-[8px] py-[18px] text-center">
-            <BrandLogo size={52} variant="mascot" mood={checking ? 'thinking' : error ? 'alert' : 'happy'} />
+            <BrandLogo size={52} mood={checking ? 'thinking' : error ? 'error' : 'happy'} />
             <div className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100">
               {checking ? 'Проверяем текст…' : error || 'Замечаний нет'}
             </div>

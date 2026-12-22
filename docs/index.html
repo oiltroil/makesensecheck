@@ -441,47 +441,6 @@ html.dark .icon-moon { display: none; }
   background: var(--surface-soft);
 }
 
-/* Shared Guinea Pig SVG Mood State Rules */
-.gp-eyes-happy,
-.gp-glasses,
-.gp-brows-error,
-.gp-mouth-error {
-  display: none;
-}
-
-.gp-ear-right-group {
-  transform-origin: 102px 59px;
-  transition: transform 0.22s ease;
-}
-
-[data-mood="alert"] .gp-ear-right-group {
-  transform: translateY(-4px) rotate(10deg);
-}
-
-[data-mood="happy"] .gp-eyes-open {
-  display: none;
-}
-
-[data-mood="happy"] .gp-eyes-happy {
-  display: block;
-}
-
-[data-mood="thinking"] .gp-glasses {
-  display: block;
-}
-
-[data-mood="error"] .gp-brows-error {
-  display: block;
-}
-
-[data-mood="error"] .gp-mouth-smile {
-  display: none;
-}
-
-[data-mood="error"] .gp-mouth-error {
-  display: block;
-}
-
 /* Workbench / Interactive Demo */
 .proof { color: var(--text); background: var(--bg); padding: 54px 0 76px; scroll-margin-top: 76px; }
 .proof .demo-composer { background: transparent; border-inline: none; overflow: visible; }
@@ -1668,7 +1627,7 @@ html.dark .icon-moon { display: none; }
   .proof .demo-editor { font-size: 19px; padding-block: 22px; }
   .demo-composer-bar, .demo-composer-footer { padding: 9px; }
   .demo-badge { padding: 0 5px; gap: 3px; }
-  .demo-badge svg { width: 22px; }
+  .demo-badge img { width: 22px; height: 22px; }
   .demo-action-btn { padding: 0 9px; font-size: 12px; }
   .demo-stats { font-size: 11px; }
 
@@ -1803,7 +1762,7 @@ html.dark .icon-moon { display: none; }
   .capability-row { padding-block: 16px; }
 
   .capabilities-grid, .faq-grid { gap: 20px; }
-  .mood-mascot-large svg { width: 140px; height: 140px; }
+  .mood-mascot-large { width: 140px; height: 140px; }
   .mood-badge-preview-row { padding-top: 12px; }
   .proof .workbench-head { margin-bottom: 16px; }
 }
@@ -2529,7 +2488,7 @@ main>.msc-install{width:var(--inner);gap:34px}
 
         <figure class="specimen">
           <div class="mascot-render">
-            <img src="./assets/field-ab1fcd7f1502.webp" width="1536" height="1280" fetchpriority="high" alt="Морская свинка с травинкой на мху и рукописях" />
+            <img src="./assets/hero-guinea-pig.webp" width="1000" height="1020" fetchpriority="high" alt="Морская свинка на покрытом мхом островке земли" />
           </div>
           <svg viewBox="0 0 600 560" class="pointers" fill="none" stroke="currentColor" aria-hidden="true">
             <path d="M7 0v14M0 7h14M586 553h14m-7-7v14M7 546v14m-7-7h14M586 7h14m-7-7v14"/>
@@ -2823,48 +2782,6 @@ h1,h2,h3,p,figure { margin: 0; }
 #popover-ignore { font-size: 14px; color: var(--text-muted); padding-block: 10px; }
 button:disabled { cursor: default; }
 
-.gp-eyes-happy,
-.gp-glasses,
-.gp-brows-error,
-.gp-mouth-error {
-  display: none;
-}
-
-.gp-ear-right-group {
-  transform-origin: 102px 59px;
-  transition: transform 0.22s ease;
-}
-
-[data-mood="alert"] .gp-ear-right-group {
-  transform: translateY(-4px) rotate(10deg);
-}
-
-[data-mood="happy"] .gp-eyes-open {
-  display: none;
-}
-
-[data-mood="happy"] .gp-eyes-happy {
-  display: block;
-}
-
-[data-mood="thinking"] .gp-glasses {
-  display: block;
-}
-
-[data-mood="error"] .gp-brows-error {
-  display: block;
-}
-
-[data-mood="error"] .gp-mouth-smile {
-  display: none;
-}
-
-[data-mood="error"] .gp-mouth-error {
-  display: block;
-}
-
-
-
 :host{display:block;position:relative;margin:0 auto;width:100%;color:var(--ink);font:400 16px/1.48 'Golos Text',sans-serif;text-align:left; -webkit-font-smoothing:antialiased;}
 *,*::after,*::before{box-sizing:border-box}
 @media(prefers-reduced-motion:no-preference){.just-fixed{animation:msc-ink .36s ease-out backwards}@keyframes msc-ink{from{background:var(--light)}to{background:transparent}}}
@@ -2974,38 +2891,7 @@ button:disabled { cursor: default; }
                     title="Все замечания в примере"
                     aria-label="Все замечания в примере"
                   >
-                    <svg viewBox="10 16 108 96" width="26" height="24" fill="none" aria-hidden="true">
-                      <defs>
-                        <clipPath id="demo-badge-gp">
-                          <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
-                        </clipPath>
-                      </defs>
-                      <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
-                      <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
-                      <g class="gp-ear-right-group">
-                        <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
-                        <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
-                      </g>
-                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
-                      <g clip-path="url(#demo-badge-gp)">
-                        <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                        <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                        <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
-                      </g>
-                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-                      <g class="gp-eyes-open">
-                        <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
-                        <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                        <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
-                        <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                      </g>
-                      <g class="gp-eyes-happy">
-                        <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                        <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                      </g>
-                      <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
-                      <path d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
+                    <img src="./assets/mascots/found.png" width="26" height="26" alt="" />
                     <span class="demo-badge-label" aria-hidden="true">Подсказки</span>
                     <span class="demo-badge-counter" id="demo-badge-counter" aria-hidden="true">4</span>
                   </button>
@@ -3430,6 +3316,7 @@ button:disabled { cursor: default; }
     counter.classList.toggle('is-clean', clean);
     counter.classList.toggle('is-reviewed', done && !clean);
     badge.dataset.mood = clean ? 'happy' : done ? 'neutral' : 'alert';
+    badge.querySelector('img').src = './assets/mascots/' + (clean ? 'clean' : done ? 'idle' : 'found') + '.png';
     badge.setAttribute('aria-label', done ? summary : 'Все замечания. Осталось ' + pending);
     badge.title = badge.getAttribute('aria-label');
     undo.hidden = !stack.length;
@@ -3644,69 +3531,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
           <!-- Active Live Stage -->
           <div class="mood-stage" id="mood-stage-panel" role="tabpanel" aria-labelledby="mood-tab-thinking" data-mood="thinking">
             <div class="mood-stage-art">
-              <div class="mood-mascot-large" id="mood-mascot-svg" data-mood="thinking" aria-hidden="true">
-                <svg viewBox="0 0 128 128" width="168" height="168" fill="none">
-                  <defs>
-                    <clipPath id="stage-gp-head">
-                      <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
-                    </clipPath>
-                  </defs>
-                  <!-- Left ear -->
-                  <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
-                  <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
-                  <!-- Right ear (lifts on alert) -->
-                  <g class="gp-ear-right-group">
-                    <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
-                    <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
-                  </g>
-                  <!-- Plump cream head -->
-                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
-                  <!-- Ginger-and-white coat patches -->
-                  <g clip-path="url(#stage-gp-head)">
-                    <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                    <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                    <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
-                  </g>
-                  <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-                  <!-- Rosy cheeks -->
-                  <ellipse cx="37" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
-                  <ellipse cx="91" cy="74" rx="5.5" ry="3.2" fill="#E89A8B" fill-opacity="0.45"/>
-                  <!-- Eyes: default open -->
-                  <g class="gp-eyes-open">
-                    <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
-                    <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                    <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
-                    <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                  </g>
-                  <!-- Eyes: happy smiling arcs -->
-                  <g class="gp-eyes-happy">
-                    <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                    <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                  </g>
-                  <!-- Editorial glasses (thinking) -->
-                  <g class="gp-glasses" stroke="#535E32" stroke-width="3.2" fill="none">
-                    <circle cx="45.5" cy="61" r="11.5"/>
-                    <circle cx="82.5" cy="61" r="11.5"/>
-                    <path d="M57 61H71" stroke-linecap="round"/>
-                  </g>
-                  <!-- Puzzled eyebrows (error) -->
-                  <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.2" stroke-linecap="round">
-                    <path d="M39 50L50 53"/>
-                    <path d="M89 50L78 53"/>
-                  </g>
-                  <!-- Nose -->
-                  <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
-                  <!-- Mouth: smile vs frown -->
-                  <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
-                  <!-- Tiny cream paws -->
-                  <g>
-                    <ellipse cx="42" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                    <ellipse cx="86" cy="105" rx="11" ry="7.5" fill="#F6F0D8" stroke="#111816" stroke-opacity="0.22" stroke-width="2.2"/>
-                    <path d="M38.5 103V109M45.5 103V109M82.5 103V109M89.5 103V109" stroke="#C8B9A6" stroke-width="2" stroke-linecap="round"/>
-                  </g>
-                </svg>
-              </div>
+              <img class="mood-mascot-large" id="mood-mascot" data-mood="thinking" src="./assets/mascots/analyzing.png" width="168" height="168" alt="" />
             </div>
 
             <div class="mood-stage-info">
@@ -3722,48 +3547,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
               <div class="mood-badge-preview-row">
                 <span class="mood-preview-caption">Так она выглядит в поле ввода</span>
                 <div class="live-pill-preview" id="mood-live-pill" data-mood="thinking" aria-live="polite">
-                  <svg viewBox="10 16 108 96" width="26" height="24" fill="none" aria-hidden="true">
-                    <defs>
-                      <clipPath id="preview-pill-gp">
-                        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
-                      </clipPath>
-                    </defs>
-                    <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
-                    <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
-                    <g class="gp-ear-right-group">
-                      <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
-                      <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
-                    </g>
-                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
-                    <g clip-path="url(#preview-pill-gp)">
-                      <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                      <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
-                      <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
-                    </g>
-                    <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-                    <g class="gp-eyes-open">
-                      <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
-                      <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                      <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
-                      <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-                    </g>
-                    <g class="gp-eyes-happy">
-                      <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                      <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.2" stroke-linecap="round"/>
-                    </g>
-                    <g class="gp-glasses" stroke="#535E32" stroke-width="3.6" fill="none">
-                      <circle cx="45.5" cy="61" r="11.5"/>
-                      <circle cx="82.5" cy="61" r="11.5"/>
-                      <path d="M57 61H71" stroke-linecap="round"/>
-                    </g>
-                    <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.6" stroke-linecap="round">
-                      <path d="M39 50L50 53"/>
-                      <path d="M89 50L78 53"/>
-                    </g>
-                    <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
-                    <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
-                  </svg>
+                  <img src="./assets/mascots/analyzing.png" width="26" height="26" alt="" />
                   <span class="live-pill-indicator" id="mood-pill-indicator">...</span>
                   <span class="live-pill-text" id="mood-pill-text">Проверяю</span>
                 </div>
@@ -4152,6 +3936,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
   const MOOD_ORDER = ['idle', 'thinking', 'alert', 'happy', 'error'];
   const MOOD_DATA = {
     idle: {
+      image: './assets/mascots/idle.png',
       trigger: 'Поле пустое или пауза',
       title: 'Ждёт ввода',
       desc: 'После паузы проверка ждёт продолжения ввода. В пустом поле значок может скрыться',
@@ -4159,6 +3944,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
       pillText: 'Готова',
     },
     thinking: {
+      image: './assets/mascots/analyzing.png',
       trigger: '',
       title: 'Проверяет текст',
       desc: 'Пока свинка в очках, можно продолжать писать. Когда проверка закончится, рядом появится число замечаний или зелёная галочка',
@@ -4166,6 +3952,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
       pillText: 'Проверяю',
     },
     alert: {
+      image: './assets/mascots/found.png',
       trigger: 'Найдены ошибки или правки',
       title: 'Есть замечания',
       desc: 'Нажмите на счётчик, чтобы посмотреть все замечания. Выберите одно из них, и расширение покажет его в тексте',
@@ -4173,6 +3960,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
       pillText: '6 замечаний',
     },
     happy: {
+      image: './assets/mascots/clean.png',
       trigger: 'Ошибок нет',
       title: 'Замечаний нет',
       desc: 'Зелёная галочка означает, что включённые проверки не нашли ошибок',
@@ -4180,6 +3968,7 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
       pillText: 'Текст чист',
     },
     error: {
+      image: './assets/mascots/error.png',
       trigger: 'Провайдер ИИ недоступен',
       title: 'Нет связи с ИИ',
       desc: 'Офлайн-проверка продолжает работать. Если вы настроили запасную модель, можно переключиться на неё',
@@ -4188,62 +3977,18 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
     },
   };
 
-  function buildThumbSvg(mood) {
-    const uid = `thumb-gp-${mood}`;
-    return `
-      <svg viewBox="10 16 108 96" width="32" height="29" fill="none" aria-hidden="true">
-        <defs>
-          <clipPath id="${uid}">
-            <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z"/>
-          </clipPath>
-        </defs>
-        <ellipse cx="26" cy="59" rx="11.5" ry="17" transform="rotate(24 26 59)" fill="#835834"/>
-        <ellipse cx="27" cy="61" rx="6.5" ry="10.5" transform="rotate(24 27 61)" fill="#513421"/>
-        <g class="gp-ear-right-group">
-          <ellipse cx="102" cy="59" rx="11.5" ry="17" transform="rotate(-24 102 59)" fill="#835834"/>
-          <ellipse cx="101" cy="61" rx="6.5" ry="10.5" transform="rotate(-24 101 61)" fill="#513421"/>
-        </g>
-        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" fill="#F6F0D8"/>
-        <g clip-path="url(#${uid})">
-          <ellipse cx="32" cy="48" rx="26" ry="30" fill="#B6834A"/>
-          <ellipse cx="96" cy="48" rx="26" ry="30" fill="#B6834A"/>
-          <ellipse cx="64" cy="106" rx="34" ry="10" fill="#EAE3D7"/>
-        </g>
-        <path d="M64 25C84 25 99 42 102 65C105 88 89 104 64 104C39 104 23 88 26 65C29 42 44 25 64 25Z" stroke="#111816" stroke-width="2.5" stroke-opacity="0.22"/>
-        <g class="gp-eyes-open">
-          <circle cx="45.5" cy="61" r="6.2" fill="#111816"/>
-          <circle cx="43.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-          <circle cx="82.5" cy="61" r="6.2" fill="#111816"/>
-          <circle cx="80.6" cy="58.8" r="2.1" fill="#FFFFFF"/>
-        </g>
-        <g class="gp-eyes-happy">
-          <path d="M39 62C41.2 57.5 49.8 57.5 52 62" stroke="#111816" stroke-width="4.4" stroke-linecap="round"/>
-          <path d="M76 62C78.2 57.5 86.8 57.5 89 62" stroke="#111816" stroke-width="4.4" stroke-linecap="round"/>
-        </g>
-        <g class="gp-glasses" stroke="#535E32" stroke-width="3.6" fill="none">
-          <circle cx="45.5" cy="61" r="11.5"/>
-          <circle cx="82.5" cy="61" r="11.5"/>
-          <path d="M57 61H71" stroke-linecap="round"/>
-        </g>
-        <g class="gp-brows-error" stroke="#3B2B26" stroke-width="3.6" fill="none" stroke-linecap="round">
-          <path d="M39 50L50 53"/>
-          <path d="M89 50L78 53"/>
-        </g>
-        <ellipse cx="64" cy="72.5" rx="6.2" ry="4.4" fill="#9D553F"/>
-        <path class="gp-mouth-smile" d="M64 76.5V82.5M64 82.5C61.5 85 57.5 85 55.5 83M64 82.5C66.5 85 70.5 85 72.5 83" stroke="#3B2B26" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        <path class="gp-mouth-error" d="M58 84C60.5 81 67.5 81 70 84" stroke="#3B2B26" stroke-width="3" stroke-linecap="round"/>
-      </svg>`;
-  }
-
   document.querySelectorAll('.mood-thumb[data-mood]').forEach((el) => {
     const mood = el.getAttribute('data-mood');
     if (mood && MOOD_DATA[mood]) {
-      el.innerHTML = buildThumbSvg(mood);
+      const thumb = new Image(40, 40);
+      thumb.alt = '';
+      thumb.src = MOOD_DATA[mood].image;
+      el.append(thumb);
     }
   });
 
   const moodStagePanel = document.getElementById('mood-stage-panel');
-  const moodMascotSvg = document.getElementById('mood-mascot-svg');
+  const moodMascot = document.getElementById('mood-mascot');
   const moodLivePill = document.getElementById('mood-live-pill');
   const moodStageTrigger = document.getElementById('mood-stage-trigger');
   const moodStageTitle = document.getElementById('mood-stage-title');
@@ -4258,15 +4003,17 @@ document.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(host))
   function selectMood(mood, focusTab = false) {
     const info = MOOD_DATA[mood];
     if (!info) return;
-    if (activeMood !== mood) revealChange(moodMascotSvg);
+    if (activeMood !== mood) revealChange(moodMascot);
     activeMood = mood;
 
     if (moodStagePanel) {
       moodStagePanel.setAttribute('data-mood', mood);
       moodStagePanel.setAttribute('aria-labelledby', `mood-tab-${mood}`);
     }
-    if (moodMascotSvg) moodMascotSvg.setAttribute('data-mood', mood);
-    if (moodLivePill) moodLivePill.setAttribute('data-mood', mood);
+    moodMascot.dataset.mood = mood;
+    moodMascot.src = info.image;
+    moodLivePill.dataset.mood = mood;
+    moodLivePill.querySelector('img').src = info.image;
     if (moodStageTrigger) { moodStageTrigger.textContent = info.trigger; moodStageTrigger.hidden = !info.trigger; }
     if (moodStageTitle) moodStageTitle.textContent = info.title;
     if (moodStageDesc) moodStageDesc.textContent = info.desc;
