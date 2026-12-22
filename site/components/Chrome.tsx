@@ -426,7 +426,6 @@ export function Closing({ quiet = false }: QuietProps) {
           width={2172}
           height={724}
           alt=""
-          loading="lazy"
           decoding="async"
         />
       </div>

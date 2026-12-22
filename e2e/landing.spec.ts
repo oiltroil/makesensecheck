@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import http from 'node:http';
+import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
@@ -302,4 +304,58 @@ test('Маршрут карты, кнопки шагов и разбор бен�
   await page.locator('#theme-toggle').click();
   await expect(page.locator('html')).not.toHaveClass(/dark/);
   expect(errors).toEqual([]);
+});
+
+test('На GitHub Pages в подпути /makesensecheck/ не ломаются картинки и ссылки на страницы', async ({page}) => {
+  const mime: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.webp': 'image/webp',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.woff2': 'font/woff2',
+    '.json': 'application/json',
+  };
+  const server = http.createServer((req, res) => {
+    const clean = (req.url || '/').split('?')[0];
+    if (!clean.startsWith('/makesensecheck')) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    let rel = clean.slice('/makesensecheck'.length);
+    if (!rel || rel === '/') rel = '/index.html';
+    const file = path.join(path.resolve('docs'), rel);
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const base = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/makesensecheck/`;
+  const failed: string[] = [];
+  page.on('response', r => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`); });
+  try {
+    await page.goto(base, { waitUntil: 'networkidle' });
+    expect(page.url()).toBe(base);
+    await page.locator('.endplate img').scrollIntoViewIfNeeded();
+    await expect.poll(() =>
+      page.locator('.endplate img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+    ).toBe(true);
+    await page.getByRole('link', { name: 'Все возможности', exact: true }).click();
+    await expect(page).toHaveURL(base + 'features.html');
+    await expect(page.locator('h1')).toBeVisible();
+    for (const sub of ['stats.html', 'privacy.html']) {
+      const resp = await page.goto(base + sub, { waitUntil: 'networkidle' });
+      expect(resp?.status(), sub).toBe(200);
+    }
+    expect(failed).toEqual([]);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
