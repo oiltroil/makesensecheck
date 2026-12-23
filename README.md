@@ -4,7 +4,7 @@
 
 На [карте поля](./docs/index.html#features) выберите одну из пяти тем, чтобы увидеть примеры и команды. В [сравнении](./docs/index.html#quality) видно, сколько сообщений полностью исправили MakeSenseCheck, LanguageTool и словарь nspell. Под графиком есть методика и ссылки на исходные данные.
 
-**[Попробовать на сайте](https://oiltroil.github.io/makesensecheck/#demo)** · [Скачать ZIP для ПК](https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip) · [Что нового в 2.9.0](https://github.com/oiltroil/makesensecheck/releases/tag/v2.9.0)
+**[Попробовать на сайте](https://oiltroil.github.io/makesensecheck/#demo)** · [Скачать ZIP для ПК](https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip) · [Что нового в 2.9.1](https://github.com/oiltroil/makesensecheck/releases/tag/v2.9.1)
 
 [![Поле правок: морская свинка с карандашом на фоне вечернего поля](./assets/screenshots/makesensecheck-hero.jpg)](https://oiltroil.github.io/makesensecheck/)
 
