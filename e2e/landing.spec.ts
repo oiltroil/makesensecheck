@@ -339,6 +339,24 @@ test('На GitHub Pages в подпути /makesensecheck/ не ломаются
   const addr = server.address();
   const base = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/makesensecheck/`;
   const failed: string[] = [];
+  await page.route('https://api.github.com/repos/oiltroil/makesensecheck**', async route => {
+    const isReleases = route.request().url().includes('/releases');
+    const body = isReleases
+      ? [
+          {
+            tag_name: 'v2.9.1',
+            html_url: 'https://github.com/oiltroil/makesensecheck/releases/tag/v2.9.1',
+            published_at: '2026-12-24T00:00:00Z',
+            assets: [{ name: 'makesensecheck.zip', download_count: 42, size: 6007483 }],
+          },
+        ]
+      : { stargazers_count: 10, forks_count: 2 };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json; charset=utf-8',
+      body: JSON.stringify(body),
+    });
+  });
   page.on('response', r => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`); });
   try {
     await page.goto(base, { waitUntil: 'networkidle' });
