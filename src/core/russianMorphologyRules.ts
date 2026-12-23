@@ -206,12 +206,15 @@ const SEPARATE_NEG_ADV_RE =
 const LOZHI_IMPR_RE =
   /(?:^|(?<=[.!?,;\n]\s*))(Ложи|Ложите)(?=[^\S\r\n]+[а-яё]{2,})/gi;
 
-// "далеко не(сложный)", "вовсе не(нужно)" -> separate "не"
+// "далеко не(сложный)", "вовсе не(нужно)", "никому ненужный", "ничем неоправданный" -> separate "не"
 const NE_INTENSIFIER_RE =
-  /(?<![А-Яа-яЁё])(далеко|вовсе|отнюдь|ничуть|нисколько)\s+не([а-яё]{4,})(?![А-Яа-яЁё])/gi;
+  /(?<![А-Яа-яЁё])(далеко|вовсе|отнюдь|ничуть|нисколько|никому|ничему|ничем|нигде|никогда|никуда|никоим\s+образом)\s+не([а-яё]{4,})(?![А-Яа-яЁё])/gi;
 // "не(дорогой), а дешёвый" -> separate "не"
 const NE_CONTRAST_A_RE =
   /(?<![А-Яа-яЁё])не([а-яё]{4,})(?=,\s+а\s+([а-яё]{2,}))/gi;
+// Separate "не <stem>" where <stem> is not a valid Russian word, while "не<stem>" is (e.g. "не обходимо", "не избежно", "не брежно", "не навидит")
+const NE_SPLIT_INSEPARABLE_RE =
+  /(?<![\p{L}\d_-])(не)[^\S\r\n]+([а-яё]{4,28})(?![\p{L}\d_-])/giu;
 
 // Extended -тся/-ться: ONLY unambiguous modal predicates (never adverbs like "легко открывается" or "приятно смотрится"!)
 const EXT_INF_TSYA_RE =
@@ -772,6 +775,36 @@ export function runRussianMorphologyCheck(
     );
   }
 
+  // 9b. Separate "не <stem>" when <stem> does not exist without "не" ("не избежно" -> "неизбежно", "не навидит" -> "ненавидит")
+  NE_SPLIT_INSEPARABLE_RE.lastIndex = 0;
+  while ((m = NE_SPLIT_INSEPARABLE_RE.exec(text)) !== null) {
+    const rawStem = m[2];
+    if (rawStem[0] !== rawStem[0].toLowerCase()) continue;
+    const stem = rawStem.toLowerCase();
+    const fused = `не${stem}`;
+    const isObsoleteObkhodim = /^обходим(?:о|ый|ая|ое|ые|ого|ой|ым|ых|ыми|ую|ому|ом|ост[иью])$/.test(stem);
+    if (!isObsoleteObkhodim && options.isValidWord?.(stem)) continue;
+    const stemReads = dictionaryReadings(stem);
+    // Allow rare obsolete PRTS like "обходимо" (absent from Hunspell) when the fused form is a standard word in Hunspell + OpenCorpora
+    const stemBlocked = stemReads.length > 0 && !stemReads.every((p) => p.tag.POS === 'PRTS');
+    if (stemBlocked) continue;
+    const fusedReads = dictionaryReadings(fused);
+    if (!fusedReads.some((p) => ['ADJF', 'ADJS', 'ADVB', 'VERB', 'INFN', 'NOUN', 'PRTF', 'PRED'].includes(p.tag.POS ?? ''))) {
+      continue;
+    }
+    if (options.isValidWord && !options.isValidWord(fused)) continue;
+    const fixed = matchInitialCase(m[1], fused);
+    pushIssue(
+      `msc-local-morph-ne-insep-${m.index}`,
+      'spelling',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      `Слово «${fixed}» не употребляется без «не» и пишется слитно.`
+    );
+  }
+
   // 10. "недорогой, а дешёвый" -> "не дорогой, а дешёвый" (guarded against new clauses after ", а"!)
   NE_CONTRAST_A_RE.lastIndex = 0;
   while ((m = NE_CONTRAST_A_RE.exec(text)) !== null) {
@@ -865,7 +898,7 @@ export function runRussianMorphologyCheck(
   }
 
   // Only split an unknown whole token if *all* dictionary readings of the
-  // remainder are verbs or short passive participles (PRTS: "не решена", "не сделана").
+  // remainder are verbs, short passive participles (PRTS), or comparatives (COMP: "нелучше" -> "не лучше").
   for (const match of text.matchAll(FUSED_NE)) {
     const [word, remainder] = match;
     const lower = word.toLowerCase();
@@ -873,14 +906,22 @@ export function runRussianMorphologyCheck(
     if (lower.startsWith('недо') || isInseparableNeWord(lower) || mask.isMasked(start, start + word.length)) continue;
     if (dictionaryReadings(lower).length || options.isValidWord?.(lower)) continue;
     const readings = dictionaryReadings(remainder);
-    if (!readings.length || !readings.every(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN' || p.tag.POS === 'PRTS')) continue;
+    if (!readings.length) continue;
+    const isVerbOrPrts = readings.every(p => p.tag.POS === 'VERB' || p.tag.POS === 'INFN' || p.tag.POS === 'PRTS');
+    const isComp =
+      !isVerbOrPrts &&
+      readings.some(p => p.tag.POS === 'COMP') &&
+      readings.every(p => p.tag.POS === 'COMP' || p.tag.POS === 'PRCL' || p.tag.POS === 'ADVB');
+    if (!isVerbOrPrts && !isComp) continue;
     const isParticiple = readings.some(p => p.tag.POS === 'PRTS');
     pushIssue(
       'msc-local-morph-ne-verb-' + start, 'spelling', start, start + word.length, word,
       [matchInitialCase(word, 'не ' + remainder.toLowerCase())],
-      isParticiple
-        ? 'Частица «не» с краткими причастиями пишется раздельно.'
-        : 'Частица «не» с этим глаголом пишется раздельно.'
+      isComp
+        ? 'Частица «не» со сравнительной степенью пишется раздельно.'
+        : isParticiple
+          ? 'Частица «не» с краткими причастиями пишется раздельно.'
+          : 'Частица «не» с этим глаголом пишется раздельно.'
     );
   }
 

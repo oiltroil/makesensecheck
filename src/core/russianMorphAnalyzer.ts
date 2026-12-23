@@ -45,10 +45,35 @@ interface RawAzModule {
     responseType: 'json' | 'arraybuffer',
     cb: (err: unknown, data?: unknown) => void
   ) => void;
+  DAWG?: {
+    load: (
+      url: string,
+      format: string,
+      cb: (err: unknown, dawg?: unknown) => void
+    ) => void;
+    __mscPatched?: boolean;
+  };
   Morph: {
     (word: string, opts?: Record<string, unknown>): MorphParse[];
     init: (pathOrCb: string | ((err: unknown) => void), cb?: (err: unknown) => void) => void;
   };
+}
+
+const PREDICTION_SUFFIX_DAWG_RE = /(?:^|[\\/])prediction-suffixes-\d+\.dawg$/i;
+const DICTIONARY_ONLY_OPTS = { parsers: ['Dictionary'] };
+const EMPTY_PREDICTION_DAWG = { findAll: () => null };
+
+function skipPredictionSuffixDawgLoads(Az: RawAzModule): void {
+  if (!Az.DAWG || Az.DAWG.__mscPatched) return;
+  const origLoad = Az.DAWG.load;
+  Az.DAWG.load = (url, format, callback) => {
+    if (PREDICTION_SUFFIX_DAWG_RE.test(url)) {
+      callback(null, EMPTY_PREDICTION_DAWG);
+      return;
+    }
+    origLoad(url, format, callback);
+  };
+  Az.DAWG.__mscPatched = true;
 }
 
 let analyzerInstance: RussianMorphAnalyzer | null = null;
@@ -60,7 +85,7 @@ function createCachedAnalyzer(rawMorph: RawAzModule['Morph']): RussianMorphAnaly
 
   return {
     parse(word: string): MorphParse[] {
-      // Avoid running Az's suffix prediction on pasted IDs / unbroken input.
+      // Avoid running morphological lookup on pasted IDs / unbroken input.
       if (!word || word.length > 64) return [];
       const key = word.toLowerCase();
       const hit = cache.get(key);
@@ -70,7 +95,7 @@ function createCachedAnalyzer(rawMorph: RawAzModule['Morph']): RussianMorphAnaly
         return hit;
       }
 
-      const parsed = rawMorph(key) ?? [];
+      const parsed = rawMorph(key, DICTIONARY_ONLY_OPTS) ?? [];
       if (cache.size >= capacity) {
         // Evict incrementally so a long document cannot flush the whole dictionary.
         const oldest = cache.keys().next();
@@ -96,6 +121,8 @@ export async function ensureRussianMorphLoaded(): Promise<RussianMorphAnalyzer |
       const Az: RawAzModule = imported?.default ?? imported;
       if (!Az || !Az.Morph) return null;
 
+      skipPredictionSuffixDawgLoads(Az);
+
       const isBrowserExtension =
         typeof chrome !== 'undefined' &&
         Boolean(chrome.runtime?.getURL) &&
@@ -104,6 +131,10 @@ export async function ensureRussianMorphLoaded(): Promise<RussianMorphAnalyzer |
       if (isBrowserExtension) {
         const baseDir = chrome.runtime.getURL('morph-dicts').replace(/\/$/, '');
         Az.load = (url, responseType, callback) => {
+          if (PREDICTION_SUFFIX_DAWG_RE.test(url)) {
+            callback(null, new ArrayBuffer(8));
+            return;
+          }
           fetch(url)
             .then((resp) => {
               if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
@@ -155,7 +186,7 @@ export function personalNameLemmas(word: string): string[] {
   if (!analyzerInstance || !/^[А-ЯЁ][а-яё]{1,63}$/.test(word)) return [];
   const imported = rawAzImport as unknown as { default?: RawAzModule } & RawAzModule;
   const lemmas = new Set<string>();
-  for (const p of (imported.default ?? imported).Morph(word)) {
+  for (const p of (imported.default ?? imported).Morph(word, DICTIONARY_ONLY_OPTS)) {
     if (p.parser === 'Dictionary' && p.tag.stat.some(t => ['Name', 'Surn', 'Patr'].includes(t))) {
       lemmas.add(p.normalize().word.toLowerCase());
     }

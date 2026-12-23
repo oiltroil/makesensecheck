@@ -3,10 +3,7 @@ import { redactErrorSecrets, validateProviderBaseUrl } from '../core/urlSafety';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 export interface OpenAiCompatConfig {
-  provider: Extract<
-    ProviderId,
-    'pollinations' | 'zai' | 'github' | 'openrouter' | 'groq' | 'custom'
-  >;
+  provider: Extract<ProviderId, 'pollinations' | 'custom'>;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -17,14 +14,6 @@ function getProviderDisplayName(provider: OpenAiCompatConfig['provider']): strin
   switch (provider) {
     case 'pollinations':
       return 'Pollinations';
-    case 'zai':
-      return 'Z.ai (GLM)';
-    case 'github':
-      return 'GitHub Models';
-    case 'openrouter':
-      return 'OpenRouter';
-    case 'groq':
-      return 'Groq';
     case 'custom':
       return 'Кастомный API';
   }
@@ -173,7 +162,7 @@ export async function callOpenAiCompatJson(
       headers['OpenAI-Project'] = folderMatch[1];
     }
   }
-  if (config.provider === 'openrouter') {
+  if (/openrouter\.ai/i.test(baseUrl)) {
     headers['HTTP-Referer'] = 'https://makesensecheck.local';
     headers['X-Title'] = 'MakeSenseCheck';
   }
@@ -181,7 +170,7 @@ export async function callOpenAiCompatJson(
   const cacheKey = `${endpoint}|${model}`;
   const cached = getCompatHints(cacheKey);
   const supportsZaiThinking =
-    config.provider === 'zai' || (config.provider === 'custom' && ZAI_THINKING_MODEL_RE.test(model));
+    config.provider === 'custom' && ZAI_THINKING_MODEL_RE.test(model);
   const supportsReasoningEffort =
     !supportsZaiThinking &&
     (isPollinationsWithKey || REASONING_EFFORT_MODEL_RE.test(model));
@@ -340,35 +329,25 @@ export async function callOpenAiCompatJson(
     response = await doFetch();
   }
 
-  // Single brief retry on transient gateway blips (502/503/504) or Z.ai 1305 high-load
+  // Single brief retry on transient gateway blips (502/503/504)
   const shouldTransientRetry =
     !req.signal?.aborted &&
-    (response.status === 502 ||
-      response.status === 503 ||
-      response.status === 504 ||
-      (config.provider === 'zai' && response.status === 429));
+    (response.status === 502 || response.status === 503 || response.status === 504);
 
   if (shouldTransientRetry) {
-    let allowRetry = response.status !== 429;
-    if (response.status === 429) {
-      const preview = await response.clone().text().catch(() => '');
-      allowRetry = /1305/.test(preview);
-    }
-    if (allowRetry) {
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, response.status === 429 ? 1200 : 900);
-        req.signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(t);
-            resolve();
-          },
-          { once: true }
-        );
-      });
-      if (!req.signal?.aborted) {
-        response = await doFetch();
-      }
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, 900);
+      req.signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(t);
+          resolve();
+        },
+        { once: true }
+      );
+    });
+    if (!req.signal?.aborted) {
+      response = await doFetch();
     }
   }
 
@@ -394,20 +373,10 @@ export async function callOpenAiCompatJson(
       });
     }
     if (response.status === 401 || response.status === 403) {
-      let authMsg = `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`;
-      if (config.provider === 'pollinations') {
-        authMsg =
-          'Pollinations требует действующий API-ключ (получите на enter.pollinations.ai) или переключитесь на Ollama / свой API.';
-      } else if (config.provider === 'groq' && response.status === 403) {
-        authMsg =
-          'Groq вернул 403: в РФ сервис обычно требует VPN (либо неверный ключ). Без VPN работают Ollama и совместимые прокси.';
-      } else if (config.provider === 'openrouter' && response.status === 403) {
-        authMsg =
-          'OpenRouter вернул 403: для запросов из РФ обычно нужен VPN. Без VPN работают Ollama и совместимые прокси.';
-      } else if (config.provider === 'github' && response.status === 403) {
-        authMsg =
-          'GitHub Models вернул 403: нужен VPN (для РФ) или проверьте право models:read у токена GitHub.';
-      }
+      const authMsg =
+        config.provider === 'pollinations'
+          ? 'Pollinations требует действующий API-ключ (получите на enter.pollinations.ai) или переключитесь на Ollama / свой API.'
+          : `Ошибка авторизации ${name} (${response.status}). Проверьте API-ключ в настройках.`;
       throw new ProviderError({
         provider: config.provider,
         code: 'AUTH_ERROR',
@@ -515,7 +484,7 @@ export async function callOpenAiCompatJson(
 const NON_CHAT_MODEL_RE = /whisper|tts|guard|safeguard|embed|moderation|audio|playai|orpheus|speech|vision-preview/i;
 
 export async function fetchOpenAiCompatModels(
-  provider: 'pollinations' | 'zai' | 'github' | 'groq' | 'openrouter' | 'custom',
+  provider: 'pollinations' | 'custom',
   baseUrlInput: string,
   apiKeyInput: string
 ): Promise<OllamaModelsResult> {
@@ -532,10 +501,6 @@ export async function fetchOpenAiCompatModels(
     };
   }
 
-  if ((provider === 'groq' || provider === 'zai') && !apiKey) {
-    return { ok: false, models: [], error: `Сначала введите API-ключ ${name}.` };
-  }
-
   if (provider === 'custom') {
     const urlCheck = validateProviderBaseUrl(baseUrl);
     if (!urlCheck.ok) {
@@ -548,11 +513,9 @@ export async function fetchOpenAiCompatModels(
       ? apiKey
         ? 'https://gen.pollinations.ai/v1/models'
         : 'https://text.pollinations.ai/models'
-      : provider === 'github'
-        ? 'https://models.github.ai/catalog/models'
-        : baseUrl.endsWith('/models')
-          ? baseUrl
-          : `${baseUrl}/models`;
+      : baseUrl.endsWith('/models')
+        ? baseUrl
+        : `${baseUrl}/models`;
   const isYandexCloud = /api\.cloud\.yandex\.net/i.test(baseUrl);
   const headers: Record<string, string> = {};
   if (apiKey) {
@@ -564,14 +527,10 @@ export async function fetchOpenAiCompatModels(
   try {
     const resp = await fetch(endpoint, { method: 'GET', headers, signal: ctrl.signal });
     if (!resp.ok) {
-      const geoHint =
-        (provider === 'groq' || provider === 'openrouter') && resp.status === 403
-          ? ' В РФ для этого провайдера обычно нужен VPN.'
-          : '';
       return {
         ok: false,
         models: [],
-        error: `${name} ответил ошибкой HTTP ${resp.status}.${geoHint} Проверьте ключ и доступ.`,
+        error: `${name} ответил ошибкой HTTP ${resp.status}. Проверьте ключ и доступ.`,
       };
     }
 
@@ -608,11 +567,6 @@ export async function fetchOpenAiCompatModels(
       .map((m) => m.id)
       .filter((id) => !NON_CHAT_MODEL_RE.test(id));
 
-    if (provider === 'openrouter') {
-      const freeOnly = models.filter((id) => id.endsWith(':free'));
-      if (freeOnly.length > 0) models = freeOnly;
-    }
-
     models.sort((a, b) => {
       const score = (id: string) =>
         /gpt-5\.4-nano|openai-fast|glm-4\.[57]-flash|glm-4-flash|gpt-4\.1-mini|gpt-4o-mini|qwen|gpt-oss-120b|gemma-3-27b|llama-3\.3-70b/i.test(id)
@@ -623,12 +577,6 @@ export async function fetchOpenAiCompatModels(
       const diff = score(a) - score(b);
       return diff !== 0 ? diff : a.localeCompare(b);
     });
-
-    // Z.ai's /models endpoint often omits its free Flash aliases -> keep them pinned at the top
-    if (provider === 'zai') {
-      const freeZai = ['glm-4.5-flash', 'glm-4.7-flash', 'glm-4-flash'];
-      models = [...freeZai, ...models.filter((id) => !freeZai.includes(id))];
-    }
 
     if (provider === 'pollinations') {
       const pinned = apiKey ? ['openai', 'openai/gpt-5.4-nano'] : ['openai-fast', 'openai'];

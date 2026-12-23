@@ -18,7 +18,12 @@ function makeSettings(
   const s = structuredClone(DEFAULT_SETTINGS);
   s.primaryProvider = primary;
   s.fallbackProvider = fallback;
-  s.providers.zai.apiKey = 'test-zai-key';
+  s.providers.custom = {
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'test-custom-key',
+    model: 'gpt-4.1-mini',
+    label: 'Custom API',
+  };
   s.providers.gemini.apiKey = 'test-gemini-key';
   return s;
 }
@@ -49,16 +54,16 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       return okOpenAiResponse('{"issues":[]}');
     });
 
-    const settings = makeSettings('pollinations', 'zai');
+    const settings = makeSettings('pollinations', 'custom');
     const result = await executeWithFallback(settings, {
       systemPrompt: 'sys',
       userPrompt: 'usr',
     });
 
     expect(calls).toBe(2);
-    expect(result.providerUsed).toBe('zai');
+    expect(result.providerUsed).toBe('custom');
     expect(result.fallbackNotice?.fromProvider).toBe('pollinations');
-    expect(result.fallbackNotice?.toProvider).toBe('zai');
+    expect(result.fallbackNotice?.toProvider).toBe('custom');
     expect(result.fallbackNotice?.reason).toContain('429');
   });
 
@@ -76,14 +81,14 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       return okOpenAiResponse('{"issues":[]}');
     });
 
-    // 1. Timeout on primary -> automatic fallback to Z.ai!
-    const settings = makeSettings('pollinations', 'zai');
+    // 1. Timeout on primary -> automatic fallback to custom API!
+    const settings = makeSettings('pollinations', 'custom');
     const res = await executeWithFallback(settings, {
       systemPrompt: 'sys',
       userPrompt: 'usr',
       timeoutMs: 40,
     });
-    expect(res.providerUsed).toBe('zai');
+    expect(res.providerUsed).toBe('custom');
     expect(res.fallbackNotice?.reason).toContain('время ожидания');
 
     // 2. User-initiated abort -> must throw immediately WITHOUT hitting fallback!
@@ -106,7 +111,7 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       return okOpenAiResponse('{"issues":[]}');
     });
 
-    const settings = makeSettings('pollinations', 'zai');
+    const settings = makeSettings('pollinations', 'custom');
     const res = await executeWithFallback(
       settings,
       { systemPrompt: 'sys', userPrompt: 'usr' },
@@ -115,8 +120,8 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       }
     );
 
-    expect(res.providerUsed).toBe('zai');
-    expect(res.fallbackNotice?.toProvider).toBe('zai');
+    expect(res.providerUsed).toBe('custom');
+    expect(res.fallbackNotice?.toProvider).toBe('custom');
   });
 
   it('отправляет корректные заголовки Api-Key и OpenAI-Project для Yandex AI Studio', async () => {
@@ -149,7 +154,7 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       });
     });
 
-    const settings = makeSettings('zai', 'gemini');
+    const settings = makeSettings('custom', 'gemini');
     try {
       await executeWithFallback(settings, { systemPrompt: 'sys', userPrompt: 'usr' });
       expect.unreachable('Expected ProviderError');

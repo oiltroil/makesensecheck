@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { runLocalSpellcheck, type LocalCheckOptions } from '../src/core/localSpellcheck';
+import { ensureRussianMorphLoaded } from '../src/core/russianMorphAnalyzer';
 
 const BASE_OPTS: LocalCheckOptions = {
   customDictionary: [],
@@ -161,6 +162,97 @@ describe('Offline Russian Syntax Engine (OpenCorpora Az.Morph)', () => {
     ];
 
     for (const s of cleanSentences) {
+      const issues = await runLocalSpellcheck(s, BASE_OPTS);
+      expect(issues, `Unexpected FP on "${s}": ${JSON.stringify(issues)}`).toEqual([]);
+    }
+  });
+
+  it('uses Dictionary-only Az.Morph without suffix prediction and lazy-loads optional stylistic filters', async () => {
+    const morph = await ensureRussianMorphLoaded();
+    expect(morph).not.toBeNull();
+    const known = morph!.parse('договору');
+    expect(known.length).toBeGreaterThan(0);
+    expect(known.every((p) => p.parser === 'Dictionary')).toBe(true);
+    // Out-of-vocabulary word must NOT produce SuffixKnown guesses
+    expect(morph!.parse('квазихрюкозябра')).toEqual([]);
+
+    // Stylistic filters stay quiet by default and fire when explicitly enabled
+    const bureaucracy = 'В настоящее время осуществляется доставка заказа.';
+    expect(await runLocalSpellcheck(bureaucracy, BASE_OPTS)).toEqual([]);
+    const withFilters = await runLocalSpellcheck(bureaucracy, {
+      ...BASE_OPTS,
+      enableGlavredFilter: true,
+      enableHumanizerFilter: true,
+    });
+    expect(withFilters.length).toBeGreaterThan(0);
+  });
+
+  it('catches declarative verb/noun government errors and preserves valid usage', async () => {
+    const errorCases: Array<[string, string]> = [
+      ['Мы обсудили о новом проекте на встрече.', 'новый проект'],
+      ['Нужно обсудить о деталях доставки.', 'детали'],
+      ['Мы уделили особое внимание деталей договора.', 'деталям'],
+      ['Она уделяет внимание на каждую мелочь.', 'каждой мелочи'],
+      ['Хочу поделиться о впечатлениях после поездки.', 'впечатлениями'],
+      ['Он описал о проблеме в письме.', 'проблему'],
+      ['Мы прокомментировали о результатах теста.', 'результаты'],
+      ['Система предотвратила от сбоя.', 'сбой'],
+      ['У нас полная уверенность о правильности решения.', 'уверенность в'],
+      ['Заведующий отделения подписал справку.', 'отделением'],
+    ];
+
+    for (const [text, expectedFix] of errorCases) {
+      const issues = await runLocalSpellcheck(text, BASE_OPTS);
+      expect(
+        issues.some((i) => i.replacements[0]?.toLowerCase() === expectedFix.toLowerCase()),
+        `Expected "${expectedFix}" for "${text}", got: ${JSON.stringify(issues.map((i) => [i.originalFragment, i.replacements]))}`
+      ).toBe(true);
+    }
+
+    const cleanGovernment = [
+      'Мы обсудили новый проект на встрече.',
+      'Мы уделили особое внимание деталям договора.',
+      'Хочу поделиться впечатлениями после поездки.',
+      'Они рассказали о новом проекте на встрече.',
+      'У нас полная уверенность в правильности решения.',
+      'Заведующий отделением подписал справку.',
+      'Система предотвратила сбой при запуске.',
+    ];
+    for (const s of cleanGovernment) {
+      const issues = await runLocalSpellcheck(s, BASE_OPTS);
+      expect(issues, `Unexpected FP on "${s}": ${JSON.stringify(issues)}`).toEqual([]);
+    }
+  });
+
+  it('handles ne with negative intensifiers, comparatives, and inseparable stems without touching valid ne phrases', async () => {
+    const cases: Array<[string, string]> = [
+      ['Этот вариант никому ненужный.', 'никому не нужный'],
+      ['Такой шаг ничем неоправданный.', 'ничем не оправданный'],
+      ['Новый тариф нелучше прежнего.', 'не лучше'],
+      ['Этот способ непроще старого.', 'не проще'],
+      ['Нам не обходимо проверить договор.', 'необходимо'],
+      ['Это решение не избежно приведёт к задержке.', 'неизбежно'],
+      ['Он выполнил работу не брежно.', 'небрежно'],
+      ['Она не навидит ждать.', 'ненавидит'],
+    ];
+    for (const [text, expectedFix] of cases) {
+      const issues = await runLocalSpellcheck(text, BASE_OPTS);
+      expect(
+        issues.some((i) => i.replacements[0]?.toLowerCase() === expectedFix.toLowerCase()),
+        `Expected "${expectedFix}" for "${text}", got: ${JSON.stringify(issues.map((i) => [i.originalFragment, i.replacements]))}`
+      ).toBe(true);
+    }
+
+    const cleanNe = [
+      'Эта задача не сложная.',
+      'Эта задача несложная.',
+      'Этот вариант никому не нужный.',
+      'Новый тариф не лучше прежнего.',
+      'Нам необходимо проверить договор.',
+      'Это решение неизбежно приведёт к задержке.',
+      'Она ненавидит ждать.',
+    ];
+    for (const s of cleanNe) {
       const issues = await runLocalSpellcheck(s, BASE_OPTS);
       expect(issues, `Unexpected FP on "${s}": ${JSON.stringify(issues)}`).toEqual([]);
     }

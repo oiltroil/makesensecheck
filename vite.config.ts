@@ -48,14 +48,13 @@ function copyRussianDictionaryPlugin(): Plugin {
         console.log('[MakeSenseCheck] Русский словарь (ru.aff, ru.dic) скопирован в dist/dictionaries/');
       }
 
-      // Copy OpenCorpora morphological analyzer dictionaries (az/dicts) into dist/morph-dicts
+      // Copy OpenCorpora morphological analyzer dictionaries (az/dicts) into dist/morph-dicts.
+      // Suffix prediction DAWGs (~2.5 MB raw / ~1.55 MB in ZIP) are excluded because the analyzer
+      // runs exclusively in Dictionary-only mode.
       const morphSrcDir = resolve(__dirname, 'node_modules/az/dicts');
       const morphDestDir = resolve(__dirname, 'dist/morph-dicts');
       const morphFiles = [
         'words.dawg',
-        'prediction-suffixes-0.dawg',
-        'prediction-suffixes-1.dawg',
-        'prediction-suffixes-2.dawg',
         'p_t_given_w.intdawg',
         'grammemes.json',
         'gramtab-opencorpora-int.json',

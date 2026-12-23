@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, PROVIDER_META } from '../src/core/constants';
+import { DEFAULT_SETTINGS, PROVIDER_META, PROVIDER_ORDER } from '../src/core/constants';
 import { deepMergeSettings } from '../src/core/storage';
 import {
   applyPrivacyGateToSettings,
@@ -32,7 +32,7 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
   it('корректно различает локальных и облачных провайдеров', () => {
     expect(isLocalOnlyProvider('ollama', DEFAULT_SETTINGS)).toBe(true);
     expect(isLocalOnlyProvider('pollinations', DEFAULT_SETTINGS)).toBe(false);
-    expect(isLocalOnlyProvider('zai', DEFAULT_SETTINGS)).toBe(false);
+    expect(isLocalOnlyProvider('gemini', DEFAULT_SETTINGS)).toBe(false);
     expect(isLocalOnlyProvider('custom', DEFAULT_SETTINGS)).toBe(true); // default custom is localhost:1234
 
     const remoteCustom = structuredClone(DEFAULT_SETTINGS);
@@ -156,7 +156,7 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
       ...structuredClone(DEFAULT_SETTINGS),
       offlineOnly: false,
       primaryProvider: 'ollama' as const,
-      fallbackProvider: 'zai' as const,
+      fallbackProvider: 'gemini' as const,
       cloudConsentGranted: false,
     };
     const ollamaGate = applyPrivacyGateToSettings(ollamaSettings);
@@ -167,12 +167,12 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     const consented = {
       ...structuredClone(DEFAULT_SETTINGS),
       offlineOnly: false,
-      fallbackProvider: 'zai' as const,
+      fallbackProvider: 'gemini' as const,
       cloudConsentGranted: true,
     };
     const consentedGate = applyPrivacyGateToSettings(consented);
     expect(consentedGate.allowed).toBe(true);
-    expect(consentedGate.effectiveSettings.fallbackProvider).toBe('zai');
+    expect(consentedGate.effectiveSettings.fallbackProvider).toBe('gemini');
 
     // Backward-compatible migration: existing users with cloudConsentGranted keep offlineOnly=false,
     // while empty/legacy configs without consent or explicit ollama stay offlineOnly=true
@@ -215,5 +215,32 @@ describe('Безопасность MakeSenseCheck (URL, секреты, разр
     expect(migrated.providers.custom.baseUrl).toBe('https://openrouter.ai/api/v1');
     expect(migrated.providers.custom.apiKey).toBe('sk-or-test-key');
     expect(migrated.providers.custom.model).toBe('openai/gpt-4.1-mini');
+
+    expect(PROVIDER_ORDER).toEqual(['pollinations', 'ollama', 'gemini', 'custom']);
+    expect(Object.keys(DEFAULT_SETTINGS.providers).sort()).toEqual(['custom', 'gemini', 'ollama', 'pollinations']);
+
+    const migratedGroq = deepMergeSettings({
+      primaryProvider: 'groq',
+      providers: {
+        ...structuredClone(DEFAULT_SETTINGS.providers),
+        groq: { apiKey: 'gsk-legacy-key', model: 'llama-3.1-8b-instant' },
+      },
+    });
+    expect(migratedGroq.primaryProvider).toBe('custom');
+    expect(migratedGroq.providers.custom.baseUrl).toBe('https://api.groq.com/openai/v1');
+    expect(migratedGroq.providers.custom.apiKey).toBe('gsk-legacy-key');
+    expect(migratedGroq.providers.custom.model).toBe('openai/gpt-oss-120b');
+
+    // Active custom settings stay untouched by migration
+    const activeCustom = deepMergeSettings({
+      primaryProvider: 'custom',
+      providers: {
+        ...structuredClone(DEFAULT_SETTINGS.providers),
+        custom: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-ds-key', model: 'deepseek-chat', label: 'DeepSeek' },
+      },
+    });
+    expect(activeCustom.primaryProvider).toBe('custom');
+    expect(activeCustom.providers.custom.baseUrl).toBe('https://api.deepseek.com/v1');
+    expect(activeCustom.providers.custom.apiKey).toBe('sk-ds-key');
   });
 });

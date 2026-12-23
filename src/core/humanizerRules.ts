@@ -1,6 +1,13 @@
 import { nextWordReadings } from './russianMorphAnalyzer';
+import {
+  countPassiveConstructions,
+  PASSIVE_REGEX_RULES,
+  PASSIVE_SAFE_WORDS,
+} from './passiveConstructions';
 import type { TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
+
+export { countPassiveConstructions };
 
 interface HumanizerPhraseRule {
   pattern: string;
@@ -374,17 +381,6 @@ const HUMANIZER_PHRASE_RULES: HumanizerPhraseRule[] = [
   },
 ];
 
-// Non-passive short adjectives/emotions ending in -ован/-еван that must never trigger passive detection
-const PASSIVE_SAFE_WORDS = new Set([
-  'разочарован', 'разочарована', 'разочаровано', 'разочарованы',
-  'взволнован', 'взволнована', 'взволновано', 'взволнованы',
-  'заинтересован', 'заинтересована', 'заинтересовано', 'заинтересованы',
-  'образован', 'образована', 'образовано', 'образованы',
-  'организован', 'организована', 'организовано', 'организованы',
-  'мотивирован', 'мотивирована', 'мотивировано', 'мотивированы',
-  'вдохновлён', 'вдохновлен', 'вдохновлена', 'вдохновлено', 'вдохновлены',
-]);
-
 // §1 Контрасты «это не просто X, а Y» и страдательный залог (high-precision structural patterns)
 const HUMANIZER_REGEX_RULES: HumanizerRegexRule[] = [
   {
@@ -395,38 +391,8 @@ const HUMANIZER_REGEX_RULES: HumanizerRegexRule[] = [
     explanation:
       'ИИ-шаблон «это не просто X, а Y»: попробуйте сформулировать главную мысль прямо, без искусственного противопоставления (или нажмите «Переписать живо»).',
   },
-  {
-    id: 'passive-aux-participle',
-    regex:
-      /(?<![А-Яа-яЁё])(?:был|была|было|были|будет|будут)\s+(?:[а-яё]{3,}(?:ован|еван|ирован)[аоы]?|(?:принят|провед(?:ён|ен)|выполнен|рассмотрен|подготовлен|отправлен|доставлен|начислен|списан|возвращ(?:ён|ен)|оформлен|оплачен|подтвержд(?:ён|ен)|отклон(?:ён|ен)|отмен(?:ён|ен)|удал(?:ён|ен)|добавлен|внес(?:ён|ен)|измен(?:ён|ен)|обновл(?:ён|ен)|создан|сделан|заверш(?:ён|ен)|запущен|установлен|передан|получен|найден|исправлен|устран(?:ён|ен)|реш(?:ён|ен)|обеспечен|предоставлен|утвержд(?:ён|ен)|подписан|составлен|разработан|внедр(?:ён|ен)|проверен)[аоы]?)(?![А-Яа-яЁё])/gi,
-    replacements: [],
-    explanation:
-      'Страдательный залог (частый признак канцелярита и ИИ-текста): фраза прячет исполнителя. Лучше перестроить активно и назвать, кто совершил действие.',
-  },
-  {
-    id: 'passive-reflexive',
-    regex:
-      /(?<![А-Яа-яЁё])(?:осуществля(?:ет|ют|л|ла|ло|ли)ся|производ(?:ит|ят|ил|ила|ило|или)ся|предоставля(?:ет|ют|л|ла|ло|ли)ся|обеспечива(?:ет|ют)ся|реализу(?:ет|ют)ся|рассматрива(?:ет|ют)ся|обрабатыва(?:ет|ют)ся|согласовыва(?:ет|ют)ся|начисля(?:ет|ют)ся|начислил(?:а|о|и)?с[ья])(?![А-Яа-яЁё])/gi,
-    replacements: [],
-    explanation:
-      'Возвратный пассив («сделалось само»): фраза прячет исполнителя. Живее и понятнее переписать с активным глаголом.',
-  },
+  ...PASSIVE_REGEX_RULES,
 ];
-
-// Reuse the same high-confidence passive constructions for AI output, even
-// when the user has not enabled editorial hints. matchAll leaves lastIndex alone.
-export function countPassiveConstructions(text: string): number {
-  let total = 0;
-  for (const { id, regex } of HUMANIZER_REGEX_RULES) {
-    if (!id.startsWith('passive-')) continue;
-    regex.lastIndex = 0;
-    for (const match of text.matchAll(regex)) {
-      if (id === 'passive-aux-participle' && PASSIVE_SAFE_WORDS.has(match[0].split(/\s+/)[1].toLowerCase())) continue;
-      total++;
-    }
-  }
-  return total;
-}
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

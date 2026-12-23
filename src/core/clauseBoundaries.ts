@@ -178,23 +178,34 @@ export function clauseCommas(text: string, ts: Token[]): TextIssue[] {
       continue;
     }
 
-    // «Чтобы узнать, куда ушёл платёж, мы …». Require both a finite
-    // predicate inside the embedded question and a new subject + verb.
+    // «Чтобы узнать, куда ушёл платёж, мы …» and plain «Чтобы / Что бы понять причину, мы …».
     if (begins && (l.lower === 'чтобы' || (l.lower === 'что' && r.lower === 'бы'))) {
       const verb = l.lower === 'чтобы' ? i : i + 1;
-      if (ts[verb]?.parses.some(p => p.tag.POS === 'INFN') && ts[verb + 1]?.lower === ',' &&
-          INDIRECT.has(ts[verb + 2]?.lower)) {
-        let embedded = false;
-        for (let k = verb + 3; k < Math.min(verb + 13, ts.length); k++) {
-          const word = ts[k];
-          if (word.kind !== 'word' || COORD.has(word.lower) || MARKER.has(word.lower)) break;
-          if (embedded && SUBJECT.has(word.lower) && !PREP.has(ts[k - 1].lower) &&
-              !BLOCK.has(ts[k - 1].lower) && ts[k + 1]?.parses.some(p =>
-                p.tag.POS === 'VERB' && p.tag.MOod === 'indc')) {
-            add(k, 'Здесь заканчивается придаточная часть с вложенным вопросом. Перед главной частью нужна запятая.');
-            break;
+      if (ts[verb]?.parses.some(p => p.tag.POS === 'INFN')) {
+        if (ts[verb + 1]?.lower === ',' && INDIRECT.has(ts[verb + 2]?.lower)) {
+          let embedded = false;
+          for (let k = verb + 3; k < Math.min(verb + 13, ts.length); k++) {
+            const word = ts[k];
+            if (word.kind !== 'word' || COORD.has(word.lower) || MARKER.has(word.lower)) break;
+            if (embedded && SUBJECT.has(word.lower) && !PREP.has(ts[k - 1].lower) &&
+                !BLOCK.has(ts[k - 1].lower) && ts[k + 1]?.parses.some(p =>
+                  p.tag.POS === 'VERB' && p.tag.MOod === 'indc')) {
+              add(k, 'Здесь заканчивается придаточная часть с вложенным вопросом. Перед главной частью нужна запятая.');
+              break;
+            }
+            if (predicate(word)) embedded = true;
           }
-          if (predicate(word)) embedded = true;
+        } else {
+          for (let k = verb + 1; k < Math.min(verb + 8, ts.length); k++) {
+            const word = ts[k];
+            if (word.kind !== 'word' || COORD.has(word.lower) || MARKER.has(word.lower)) break;
+            if (PREP.has(ts[k - 1].lower) || BLOCK.has(ts[k - 1].lower)) continue;
+            if ((SUBJECT.has(word.lower) && hasVerb(ts, k + 1) && !['ли', 'же', 'бы'].includes(ts[k + 1]?.lower)) ||
+                (word.parses.some(p => p.tag.MOod === 'impr') && word.parses.every(p => p.tag.POS === 'VERB'))) {
+              add(k, 'Отделите придаточную часть цели с «чтобы» запятой.');
+              break;
+            }
+          }
         }
       }
     }

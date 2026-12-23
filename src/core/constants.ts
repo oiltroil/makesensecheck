@@ -63,14 +63,6 @@ export const DEFAULT_SETTINGS: MscSettings = {
       apiKey: '',
       model: 'openai',
     },
-    zai: {
-      apiKey: '',
-      model: 'glm-4.5-flash',
-    },
-    github: {
-      apiKey: '',
-      model: 'openai/gpt-4.1-mini',
-    },
     gemini: {
       apiKey: '',
       model: 'gemini-3.5-flash-lite',
@@ -78,14 +70,6 @@ export const DEFAULT_SETTINGS: MscSettings = {
     ollama: {
       baseUrl: 'http://localhost:11434',
       model: 'qwen2.5:7b',
-    },
-    openrouter: {
-      apiKey: '',
-      model: 'qwen/qwen3-14b:free',
-    },
-    groq: {
-      apiKey: '',
-      model: 'openai/gpt-oss-120b',
     },
     custom: {
       baseUrl: 'http://localhost:1234/v1',
@@ -98,12 +82,8 @@ export const DEFAULT_SETTINGS: MscSettings = {
 
 export const PROVIDER_ORDER: ProviderId[] = [
   'pollinations',
-  'zai',
   'ollama',
   'gemini',
-  'groq',
-  'github',
-  'openrouter',
   'custom',
 ];
 
@@ -194,24 +174,6 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
       { id: 'openai/gpt-5.4-nano', label: 'openai/gpt-5.4-nano (Быстрая, по API-ключу)' },
     ],
   },
-  zai: {
-    id: 'zai',
-    name: 'Z.ai (GLM-Flash · Free)',
-    shortName: 'Z.ai',
-    badge: 'Без VPN · Бесплатно',
-    vpnRequired: false,
-    vpnLabel: 'Без VPN · Бесплатно',
-    russianRating: 4,
-    russianQualityLabel: 'Русский 4/5 (GLM-Flash)',
-    recommendedModel: 'glm-4.5-flash',
-    description: 'Официальный API Zhipu / Z.ai: модели линейки Flash бесплатны без привязки карты и работают в РФ без VPN.',
-    requiresKey: true,
-    defaultModels: [
-      { id: 'glm-4.5-flash', label: 'glm-4.5-flash (Русский 4/5 · Бесплатно без VPN)' },
-      { id: 'glm-4.7-flash', label: 'glm-4.7-flash (Русский 4/5 · Новая бесплатная)' },
-      { id: 'glm-4-flash', label: 'glm-4-flash (Русский 4/5 · Быстрая бесплатная)' },
-    ],
-  },
   ollama: {
     id: 'ollama',
     name: 'Ollama (Локально)',
@@ -248,63 +210,6 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
       { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Русский 5/5 · Макс. лимиты)' },
       { id: 'gemini-3.5-flash', label: 'gemini-3.5-flash (Русский 5/5 · Глубокий анализ)' },
       { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (Русский 5/5)' },
-    ],
-  },
-  groq: {
-    id: 'groq',
-    name: 'Groq (Free Tier)',
-    shortName: 'Groq',
-    badge: 'Нужен VPN (РФ)',
-    vpnRequired: true,
-    vpnLabel: 'Нужен VPN (РФ)',
-    russianRating: 5,
-    russianQualityLabel: 'Русский 5/5 (Очень быстрый)',
-    recommendedModel: 'openai/gpt-oss-120b',
-    description: 'Очень быстрый бесплатный API для GPT-OSS, Qwen и Llama, но в РФ требует VPN.',
-    requiresKey: true,
-    defaultModels: [
-      { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Русский 5/5 · Топ в Groq)' },
-      { id: 'qwen/qwen3-32b', label: 'Qwen 3 32B (Русский 4/5)' },
-      { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (Русский 4/5)' },
-      { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Русский 4/5 · Самая быстрая)' },
-    ],
-  },
-  github: {
-    id: 'github',
-    name: 'GitHub Models (Free)',
-    shortName: 'GitHub',
-    badge: 'Нужен VPN (РФ)',
-    vpnRequired: true,
-    vpnLabel: 'Нужен VPN (РФ)',
-    russianRating: 5,
-    russianQualityLabel: 'Русский 5/5 (GPT-4.1)',
-    recommendedModel: 'openai/gpt-4.1-mini',
-    description: 'Бесплатный доступ к GPT-4.1 mini, GPT-4o mini, Llama и Mistral по токену GitHub (в РФ нужен VPN).',
-    requiresKey: true,
-    defaultModels: [
-      { id: 'openai/gpt-4.1-mini', label: 'openai/gpt-4.1-mini (Русский 5/5 · Топ с VPN)' },
-      { id: 'openai/gpt-4o-mini', label: 'openai/gpt-4o-mini (Русский 5/5 · Быстрая)' },
-      { id: 'meta/Llama-3.3-70B-Instruct', label: 'Llama 3.3 70B (Русский 4/5)' },
-      { id: 'mistral-ai/mistral-small-2503', label: 'Mistral Small (Русский 4/5)' },
-    ],
-  },
-  openrouter: {
-    id: 'openrouter',
-    name: 'OpenRouter (:free)',
-    shortName: 'OpenRouter',
-    badge: 'Нужен VPN (РФ)',
-    vpnRequired: true,
-    vpnLabel: 'Нужен VPN (РФ)',
-    russianRating: 4,
-    russianQualityLabel: 'Русский 4/5 (Qwen / Gemma)',
-    recommendedModel: 'qwen/qwen3-14b:free',
-    description: 'Агрегатор с бесплатными моделями :free (Qwen, Gemma, Mistral, Llama); для POST-запросов из РФ нужен VPN.',
-    requiresKey: true,
-    defaultModels: [
-      { id: 'qwen/qwen3-14b:free', label: 'Qwen 3 14B (:free · Русский 4/5)' },
-      { id: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B (:free · Русский 4/5)' },
-      { id: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1 (:free · Русский 4/5)' },
-      { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (:free · Русский 4/5)' },
     ],
   },
   custom: {

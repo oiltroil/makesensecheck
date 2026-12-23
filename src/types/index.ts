@@ -4,12 +4,8 @@ export type IssueSource = 'local' | 'llm';
 
 export type ProviderId =
   | 'pollinations'
-  | 'zai'
   | 'ollama'
   | 'gemini'
-  | 'groq'
-  | 'github'
-  | 'openrouter'
   | 'custom';
 
 export type FallbackProviderId = ProviderId | 'none';
@@ -64,27 +60,7 @@ export interface OllamaConfig {
   model: string;
 }
 
-export interface OpenRouterConfig {
-  apiKey: string;
-  model: string;
-}
-
-export interface GroqConfig {
-  apiKey: string;
-  model: string;
-}
-
 export interface PollinationsConfig {
-  apiKey: string;
-  model: string;
-}
-
-export interface GithubModelsConfig {
-  apiKey: string;
-  model: string;
-}
-
-export interface ZaiConfig {
   apiKey: string;
   model: string;
 }
@@ -138,12 +114,8 @@ export interface MscSettings {
   customStyleGuide: string;
   providers: {
     pollinations: PollinationsConfig;
-    zai: ZaiConfig;
-    github: GithubModelsConfig;
     gemini: GeminiConfig;
     ollama: OllamaConfig;
-    openrouter: OpenRouterConfig;
-    groq: GroqConfig;
     custom: CustomProviderConfig;
   };
 }

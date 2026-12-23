@@ -1,7 +1,7 @@
 import type { IssueCategory, ParaphraseStyle, TextIssue } from '../types';
 import { dictionaryReadings, isPersonalName, personalNameLemmas } from './russianMorphAnalyzer';
 import { COMMON_RU_NAMES_SET } from './russianGrammarRules';
-import { countPassiveConstructions } from './humanizerRules';
+import { countPassiveConstructions } from './passiveConstructions';
 import { buildNonProseMask } from './textMasking';
 
 const DATE_WORD = /(?<![а-яё])(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря|понедельник[ау]?|вторник[ау]?|сред[ау]|четверг[ау]?|пятниц[ауы]|суббот[ауы]|воскресень[ея]|завтра|сегодня|вчера|послезавтра)(?![а-яё])/gi;

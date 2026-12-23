@@ -1,13 +1,10 @@
 import type { TautologyMode, TextIssue, TextTone } from '../types';
 import { reportIssues } from './reportRules';
-import { runEditorialCheck } from './editorialRules';
 import {
   applyModernRussianVocabulary,
   type DictionaryLike,
   FastRussianDictionary,
 } from './fastRussianDict';
-import { runGlavredCheck } from './glavredRules';
-import { runHumanizerCheck } from './humanizerRules';
 import { runLayoutMistakeCheck, convertTextLayout } from './layoutDetector';
 import { LruCache } from './lruCache';
 import { conflict, distinctCommaEdits, editBounds, isBatchFixable } from './issueRanges';
@@ -325,6 +322,7 @@ export async function runLocalSpellcheck(
     // Run explicit team stop-words BEFORE generic spellcheck so non-dictionary slang/diminutives
     // (e.g. "промокодик" -> "промокод") receive the exact team replacement without waking nspell
     if (options.enableStyle && options.teamStopWords && options.teamStopWords.length > 0) {
+      const { runEditorialCheck } = await import('./editorialRules');
       pushUnique(
         runEditorialCheck(text, mask, {
           enableGlavred: false,
@@ -795,6 +793,44 @@ export async function runLocalSpellcheck(
     }
   }
 
+  // A repaired sentence-initial introductory word or «если честно» can expose
+  // a missing comma right after it. Anchor the comma at the following space so
+  // both spelling and punctuation edits apply in one undoable batch.
+  if (options.enableLocalPunctuation && options.enablePunctuation) {
+    const commaOffsets = new Set(issues.filter(i => i.category === 'punctuation').map(i => editBounds(i).start));
+    for (const issue of issues.slice()) {
+      if (issue.category !== 'spelling' || !isBatchFixable(issue) ||
+          loadedCustomSet.has(issue.originalFragment.toLowerCase())) continue;
+      const repaired = issue.replacements[0].toLowerCase();
+      const left = text.slice(Math.max(0, issue.startOffset - 24), issue.startOffset);
+      const isStart = issue.startOffset === 0 || /(?:^|[.!?\n])[ \t]*$/.test(left);
+      const isIfHonestly = repaired === 'честно' && /(?:^|[.!?\n])[ \t]*если[ \t]+$/i.test(left);
+      const isIntroWord = isStart && /^(?:кажется|казалось|наверное|возможно|кстати|похоже|конечно|в общем)$/.test(repaired);
+      if (!isIfHonestly && !isIntroWord) continue;
+      const start = issue.endOffset;
+      const after = text.slice(start, start + 96);
+      const next = /^([ \t]+)(я|мы|ты|вы|он|она|оно|они|всё|все|стоит|нужно|надо)(?![\p{L}\d_-])/iu.exec(after);
+      if (!next) continue;
+      const tail = after.slice(next[0].length).split(/[.,;:!?\n]/, 1)[0].trim();
+      if (!tail.split(/\s+/).slice(0, 5).some(w => dictionaryReadings(w.toLowerCase())
+        .some(p => ['VERB', 'INFN', 'PRTS', 'PRED', 'ADJS'].includes(p.tag.POS ?? '')))) continue;
+      const fragment = next[0], end = start + fragment.length;
+      if (isMasked(start, end) || commaOffsets.has(start)) continue;
+      commaOffsets.add(start);
+      issues.push({
+        id: 'msc-local-intro-after-typo-' + start,
+        source: 'local',
+        category: 'punctuation',
+        originalFragment: fragment,
+        startOffset: start,
+        endOffset: end,
+        replacements: [',' + fragment],
+        contextSnippet: getContextSnippet(text, issue.startOffset, end),
+        explanation: 'Отделите вводное слово или оборот запятой.',
+      });
+    }
+  }
+
   // --- PART B: Offline Level-1 Mini Punctuation & Russian Typography (0 ms, 0 API calls) ---
   if (options.enableLocalPunctuation && hasCyrillic) {
     if (options.enablePunctuation) {
@@ -1077,8 +1113,9 @@ export async function runLocalSpellcheck(
     }
   }
 
-  // --- PART C: Offline Glavred Clarity & Bureaucracy Filter (0 ms, 0 API tokens) ---
+  // --- PART C: Offline Glavred Clarity & Bureaucracy Filter (lazy-loaded on opt-in, 0 API tokens) ---
   if (options.enableLogic && options.enableGlavredFilter && hasCyrillic) {
+    const { runGlavredCheck } = await import('./glavredRules');
     const glavredIssues = runGlavredCheck(text, mask);
     for (const gl of glavredIssues) {
       const overlapsExisting = issues.some(
@@ -1090,8 +1127,9 @@ export async function runLocalSpellcheck(
     }
   }
 
-  // --- PART C2: Offline Humanizer AI-Tell Filter (0 ms, 0 API tokens) ---
+  // --- PART C2: Offline Humanizer AI-Tell Filter (lazy-loaded on opt-in, 0 API tokens) ---
   if (options.enableStyle && (options.enableHumanizerFilter ?? false) && (hasCyrillic || hasLatin)) {
+    const { runHumanizerCheck } = await import('./humanizerRules');
     pushUnique(runHumanizerCheck(text, mask));
   }
 
@@ -1107,16 +1145,32 @@ export async function runLocalSpellcheck(
       );
     }
 
-    pushUnique(
-      runEditorialCheck(text, mask, {
-        enableGlavred: options.enableLogic && options.enableGlavredFilter,
-        enableFillerWords: options.enableStyle && (options.enableFillerWords ?? false),
-        enableEuphony: options.enableStyle && (options.enableEuphonyCheck ?? false),
-        enablePassiveAgent: options.enableStyle && (options.enableHumanizerFilter ?? false),
-        enableConsistency: (options.enableConsistencyCheck ?? false) && (options.enableStyle || options.enableSpelling),
-        tone: options.tone,
-      })
-    );
+    const enableEditorialGlavred = options.enableLogic && options.enableGlavredFilter;
+    const enableFillerWords = options.enableStyle && (options.enableFillerWords ?? false);
+    const enableEuphony = options.enableStyle && (options.enableEuphonyCheck ?? false);
+    const enablePassiveAgent = options.enableStyle && (options.enableHumanizerFilter ?? false);
+    const enableConsistency =
+      (options.enableConsistencyCheck ?? false) && (options.enableStyle || options.enableSpelling);
+
+    if (
+      enableEditorialGlavred ||
+      enableFillerWords ||
+      enableEuphony ||
+      enablePassiveAgent ||
+      enableConsistency
+    ) {
+      const { runEditorialCheck } = await import('./editorialRules');
+      pushUnique(
+        runEditorialCheck(text, mask, {
+          enableGlavred: enableEditorialGlavred,
+          enableFillerWords,
+          enableEuphony,
+          enablePassiveAgent,
+          enableConsistency,
+          tone: options.tone,
+        })
+      );
+    }
   }
 
   // --- PART D: Smart Tautology Detection (off / soft proximity window / strict) ---

@@ -36,54 +36,10 @@ export async function callSingleProvider(
         req
       );
     }
-    case 'zai':
-      return callOpenAiCompatJson(
-        {
-          provider: 'zai',
-          baseUrl: 'https://api.z.ai/api/paas/v4',
-          apiKey: settings.providers.zai.apiKey,
-          model: settings.providers.zai.model || 'glm-4.5-flash',
-          requireApiKey: true,
-        },
-        req
-      );
-    case 'github':
-      return callOpenAiCompatJson(
-        {
-          provider: 'github',
-          baseUrl: 'https://models.github.ai/inference',
-          apiKey: settings.providers.github.apiKey,
-          model: settings.providers.github.model || 'openai/gpt-4.1-mini',
-          requireApiKey: true,
-        },
-        req
-      );
     case 'gemini':
       return callGeminiJson(settings.providers.gemini, req);
     case 'ollama':
       return callOllamaJson(settings.providers.ollama, req);
-    case 'openrouter':
-      return callOpenAiCompatJson(
-        {
-          provider: 'openrouter',
-          baseUrl: 'https://openrouter.ai/api/v1',
-          apiKey: settings.providers.openrouter.apiKey,
-          model: settings.providers.openrouter.model || 'qwen/qwen3-14b:free',
-          requireApiKey: true,
-        },
-        req
-      );
-    case 'groq':
-      return callOpenAiCompatJson(
-        {
-          provider: 'groq',
-          baseUrl: 'https://api.groq.com/openai/v1',
-          apiKey: settings.providers.groq.apiKey,
-          model: settings.providers.groq.model || 'openai/gpt-oss-120b',
-          requireApiKey: true,
-        },
-        req
-      );
     case 'custom':
       return callOpenAiCompatJson(
         {
@@ -277,18 +233,10 @@ export async function testProviderConnection(
   if (overrideConfig) {
     if (provider === 'pollinations') {
       merged.providers.pollinations = { ...merged.providers.pollinations, ...overrideConfig };
-    } else if (provider === 'zai') {
-      merged.providers.zai = { ...merged.providers.zai, ...overrideConfig };
-    } else if (provider === 'github') {
-      merged.providers.github = { ...merged.providers.github, ...overrideConfig };
     } else if (provider === 'gemini') {
       merged.providers.gemini = { ...merged.providers.gemini, ...overrideConfig };
     } else if (provider === 'ollama') {
       merged.providers.ollama = { ...merged.providers.ollama, ...overrideConfig };
-    } else if (provider === 'openrouter') {
-      merged.providers.openrouter = { ...merged.providers.openrouter, ...overrideConfig };
-    } else if (provider === 'groq') {
-      merged.providers.groq = { ...merged.providers.groq, ...overrideConfig };
     } else if (provider === 'custom') {
       merged.providers.custom = { ...merged.providers.custom, ...overrideConfig };
     }

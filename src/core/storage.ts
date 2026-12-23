@@ -9,19 +9,31 @@ const RETIRED_GEMINI_MODELS = new Set(['gemini-2.5-flash-lite', 'gemini-2.0-flas
 const RETIRED_GROQ_MODELS = new Set(['llama-3.1-8b-instant']);
 const VALID_PROVIDERS = new Set<string>(PROVIDER_ORDER);
 
-const LEGACY_OPENAI_MIGRATION: Record<
-  'zai' | 'github' | 'openrouter' | 'groq',
-  { baseUrl: string; label: string }
-> = {
-  zai: { baseUrl: 'https://api.z.ai/api/paas/v4', label: 'Z.AI (GLM)' },
-  github: { baseUrl: 'https://models.github.ai/inference', label: 'GitHub Models' },
-  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', label: 'OpenRouter' },
-  groq: { baseUrl: 'https://api.groq.com/openai/v1', label: 'Groq' },
+type LegacyOpenAiProviderId = 'zai' | 'github' | 'openrouter' | 'groq';
+
+interface LegacyProviderEntry {
+  apiKey?: string;
+  model?: string;
+}
+
+export type StoredSettingsInput = Omit<Partial<MscSettings>, 'primaryProvider' | 'fallbackProvider' | 'providers'> & {
+  primaryProvider?: ProviderId | LegacyOpenAiProviderId | string;
+  fallbackProvider?: FallbackProviderId | LegacyOpenAiProviderId | string;
+  providers?: Partial<MscSettings['providers']> &
+    Partial<Record<LegacyOpenAiProviderId, LegacyProviderEntry>>;
 };
 
-export function isLegacyOpenAiProvider(
-  id: ProviderId
-): id is 'zai' | 'github' | 'openrouter' | 'groq' {
+const LEGACY_OPENAI_MIGRATION: Record<
+  LegacyOpenAiProviderId,
+  { baseUrl: string; label: string; defaultModel: string }
+> = {
+  zai: { baseUrl: 'https://api.z.ai/api/paas/v4', label: 'Z.AI (GLM)', defaultModel: 'glm-4.5-flash' },
+  github: { baseUrl: 'https://models.github.ai/inference', label: 'GitHub Models', defaultModel: 'openai/gpt-4.1-mini' },
+  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', label: 'OpenRouter', defaultModel: 'qwen/qwen3-14b:free' },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', label: 'Groq', defaultModel: 'openai/gpt-oss-120b' },
+};
+
+function isLegacyOpenAiProvider(id: unknown): id is LegacyOpenAiProviderId {
   return id === 'zai' || id === 'github' || id === 'openrouter' || id === 'groq';
 }
 
@@ -40,17 +52,15 @@ function normalizeFallbackProvider(raw: unknown): FallbackProviderId {
   return 'none';
 }
 
-export function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSettings {
+export function deepMergeSettings(raw: StoredSettingsInput | undefined): MscSettings {
   if (!raw) return structuredClone(DEFAULT_SETTINGS);
-  let primaryProvider = normalizePrimaryProvider(raw.primaryProvider);
-  let fallbackProvider = normalizeFallbackProvider(raw.fallbackProvider);
+  const rawPrimary = raw.primaryProvider;
+  const rawFallback = raw.fallbackProvider;
+  let primaryProvider = normalizePrimaryProvider(rawPrimary);
+  let fallbackProvider = normalizeFallbackProvider(rawFallback);
   const geminiCfg = { ...DEFAULT_SETTINGS.providers.gemini, ...(raw.providers?.gemini ?? {}) };
   if (RETIRED_GEMINI_MODELS.has(geminiCfg.model)) {
     geminiCfg.model = 'gemini-3.5-flash-lite';
-  }
-  const groqCfg = { ...DEFAULT_SETTINGS.providers.groq, ...(raw.providers?.groq ?? {}) };
-  if (RETIRED_GROQ_MODELS.has(groqCfg.model)) {
-    groqCfg.model = 'openai/gpt-oss-120b';
   }
 
   const providers: MscSettings['providers'] = {
@@ -58,30 +68,30 @@ export function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSet
       ...DEFAULT_SETTINGS.providers.pollinations,
       ...(raw.providers?.pollinations ?? {}),
     },
-    zai: { ...DEFAULT_SETTINGS.providers.zai, ...(raw.providers?.zai ?? {}) },
-    github: { ...DEFAULT_SETTINGS.providers.github, ...(raw.providers?.github ?? {}) },
     gemini: geminiCfg,
     ollama: { ...DEFAULT_SETTINGS.providers.ollama, ...(raw.providers?.ollama ?? {}) },
-    openrouter: { ...DEFAULT_SETTINGS.providers.openrouter, ...(raw.providers?.openrouter ?? {}) },
-    groq: groqCfg,
     custom: { ...DEFAULT_SETTINGS.providers.custom, ...(raw.providers?.custom ?? {}) },
   };
 
-  // Seamless migration for users who previously selected one of the legacy OpenAI-compat tabs
-  if (isLegacyOpenAiProvider(primaryProvider)) {
-    const legacyCfg = providers[primaryProvider];
-    const preset = LEGACY_OPENAI_MIGRATION[primaryProvider];
+  // Seamless migration for users who previously selected one of the retired OpenAI-compat tabs
+  if (isLegacyOpenAiProvider(rawPrimary)) {
+    const legacyCfg = raw.providers?.[rawPrimary];
+    const preset = LEGACY_OPENAI_MIGRATION[rawPrimary];
+    let migratedModel = legacyCfg?.model?.trim() || preset.defaultModel;
+    if (rawPrimary === 'groq' && RETIRED_GROQ_MODELS.has(migratedModel)) {
+      migratedModel = preset.defaultModel;
+    }
     if (!providers.custom.apiKey.trim() || providers.custom.baseUrl === preset.baseUrl) {
       providers.custom = {
         baseUrl: preset.baseUrl,
-        apiKey: legacyCfg.apiKey,
-        model: legacyCfg.model,
+        apiKey: legacyCfg?.apiKey ?? '',
+        model: migratedModel,
         label: preset.label,
       };
     }
     primaryProvider = 'custom';
   }
-  if (fallbackProvider !== 'none' && isLegacyOpenAiProvider(fallbackProvider)) {
+  if (isLegacyOpenAiProvider(rawFallback)) {
     fallbackProvider = 'none';
   }
 
@@ -113,7 +123,7 @@ export function deepMergeSettings(raw: Partial<MscSettings> | undefined): MscSet
 
 export async function getSettings(): Promise<MscSettings> {
   const data = await chrome.storage.local.get(MSC_STORAGE_KEYS.SETTINGS);
-  return deepMergeSettings(data[MSC_STORAGE_KEYS.SETTINGS] as Partial<MscSettings> | undefined);
+  return deepMergeSettings(data[MSC_STORAGE_KEYS.SETTINGS] as StoredSettingsInput | undefined);
 }
 
 export async function saveSettings(settings: MscSettings): Promise<void> {
@@ -135,12 +145,8 @@ export async function updateSettings(patch: Partial<MscSettings>): Promise<MscSe
             ...current.providers.pollinations,
             ...(patch.providers.pollinations ?? {}),
           },
-          zai: { ...current.providers.zai, ...(patch.providers.zai ?? {}) },
-          github: { ...current.providers.github, ...(patch.providers.github ?? {}) },
           gemini: { ...current.providers.gemini, ...(patch.providers.gemini ?? {}) },
           ollama: { ...current.providers.ollama, ...(patch.providers.ollama ?? {}) },
-          openrouter: { ...current.providers.openrouter, ...(patch.providers.openrouter ?? {}) },
-          groq: { ...current.providers.groq, ...(patch.providers.groq ?? {}) },
           custom: { ...current.providers.custom, ...(patch.providers.custom ?? {}) },
         }
       : current.providers,
