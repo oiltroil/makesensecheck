@@ -46,6 +46,8 @@ const MIRROR_STYLE_PROPS = [
 ] as const;
 
 let sharedMirrorEl: HTMLDivElement | null = null;
+let lastMirrorOwner: WeakRef<HTMLTextAreaElement | HTMLInputElement> | null = null;
+let lastMirrorDimsKey = '';
 
 function getOrCreateMirror(): HTMLDivElement {
   if (sharedMirrorEl && sharedMirrorEl.isConnected) {
@@ -76,6 +78,8 @@ export function disposeMirror(): void {
     sharedMirrorEl.remove();
     sharedMirrorEl = null;
   }
+  lastMirrorOwner = null;
+  lastMirrorDimsKey = '';
 }
 
 function clipRectToBounds(
@@ -154,18 +158,24 @@ function getVisibleClipBounds(el: HTMLElement, baseBounds: DOMRect): DOMRect {
 
 function syncMirrorStyles(
   mirror: HTMLDivElement,
-  el: HTMLTextAreaElement | HTMLInputElement
+  el: HTMLTextAreaElement | HTMLInputElement,
+  cs: CSSStyleDeclaration,
+  rect: DOMRect
 ): { scaleX: number; scaleY: number } {
-  const cs = window.getComputedStyle(el);
+  const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
+  const scaleY = el.offsetHeight > 0 ? rect.height / el.offsetHeight : 1;
+
+  const dimsKey = `${el.clientWidth}:${el.offsetWidth}:${el.offsetHeight}:${cs.fontSize}:${cs.lineHeight}`;
+  if (lastMirrorOwner?.deref() === el && lastMirrorDimsKey === dimsKey) {
+    return { scaleX: scaleX || 1, scaleY: scaleY || 1 };
+  }
+
   for (const prop of MIRROR_STYLE_PROPS) {
     mirror.style[prop] = cs[prop];
   }
 
-  const rect = el.getBoundingClientRect();
   const borderL = parseFloat(cs.borderLeftWidth || '0');
   const borderR = parseFloat(cs.borderRightWidth || '0');
-  const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
-  const scaleY = el.offsetHeight > 0 ? rect.height / el.offsetHeight : 1;
 
   // Use clientWidth (excludes vertical scrollbar!) so line wrapping in <textarea> matches 1:1
   const exactCssWidth =
@@ -204,6 +214,8 @@ function syncMirrorStyles(
     mirror.style.height = 'auto';
   }
 
+  lastMirrorOwner = new WeakRef(el);
+  lastMirrorDimsKey = dimsKey;
   return { scaleX: scaleX || 1, scaleY: scaleY || 1 };
 }
 
@@ -215,10 +227,10 @@ function measureRangesInMirror(
   if (!text || ranges.length === 0) return [];
 
   const mirror = getOrCreateMirror();
-  const { scaleX, scaleY } = syncMirrorStyles(mirror, el);
-
-  const fieldRect = el.getBoundingClientRect();
   const cs = window.getComputedStyle(el);
+  const fieldRect = el.getBoundingClientRect();
+  const { scaleX, scaleY } = syncMirrorStyles(mirror, el, cs, fieldRect);
+
   const borderL = parseFloat(cs.borderLeftWidth || '0') * scaleX;
   const borderR = parseFloat(cs.borderRightWidth || '0') * scaleX;
   const borderT = parseFloat(cs.borderTopWidth || '0') * scaleY;

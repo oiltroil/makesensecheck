@@ -78,6 +78,11 @@ function skipPredictionSuffixDawgLoads(Az: RawAzModule): void {
 
 let analyzerInstance: RussianMorphAnalyzer | null = null;
 let loadPromise: Promise<RussianMorphAnalyzer | null> | null = null;
+let lastMorphLoadMs: number | null = null;
+
+export function getMorphLoadMs(): number | null {
+  return lastMorphLoadMs;
+}
 
 function createCachedAnalyzer(rawMorph: RawAzModule['Morph']): RussianMorphAnalyzer {
   const cache = new Map<string, MorphParse[]>();
@@ -116,6 +121,7 @@ export async function ensureRussianMorphLoaded(): Promise<RussianMorphAnalyzer |
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
+    const t0 = performance.now();
     try {
       const imported = rawAzImport as unknown as { default?: RawAzModule } & RawAzModule;
       const Az: RawAzModule = imported?.default ?? imported;
@@ -161,6 +167,7 @@ export async function ensureRussianMorphLoaded(): Promise<RussianMorphAnalyzer |
       }
 
       analyzerInstance = createCachedAnalyzer(Az.Morph);
+      lastMorphLoadMs = Math.round((performance.now() - t0) * 10) / 10;
       return analyzerInstance;
     } catch {
       loadPromise = null;

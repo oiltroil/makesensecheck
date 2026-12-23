@@ -132,6 +132,15 @@ export interface DetectedTone {
   tip?: string;
 }
 
+export interface CheckTiming {
+  settingsMs: number;
+  dictMs: number;
+  morphMs: number;
+  engineMs: number;
+  dictCold: boolean;
+  morphCold: boolean;
+}
+
 export interface CheckResult {
   issues: TextIssue[];
   detectedTone?: DetectedTone;
@@ -140,6 +149,7 @@ export interface CheckResult {
   cachedSentences?: number;
   analyzedSentences?: number;
   durationMs: number;
+  timing?: CheckTiming;
   error?: string;
   errorCode?: string;
 }

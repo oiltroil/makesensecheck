@@ -1,4 +1,5 @@
 import type { MorphParse, RussianMorphAnalyzer } from './russianMorphAnalyzer';
+import { scoreBigramContext } from './russianBigramModel';
 import { getRussianLemmaFrequencyBonus, isProperTag, isRareTag } from './russianFreqRanker';
 import { russianPhoneticDistance } from './russianPhoneticRanker';
 import { allowsObjectCase, governedCase } from './russianSyntaxEngine';
@@ -141,6 +142,9 @@ export function rankInContext(
   const prior = subject && dictParses(morph, subject).filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
   const prevParses = prevLower ? dictParses(morph, prevLower) : [];
   const nextParses = nextLower ? dictParses(morph, nextLower) : [];
+  const prevLemmas = Array.from(new Set(prevParses.map((p) => p.normalize().word)));
+  const nextLemmas = Array.from(new Set(nextParses.map((p) => p.normalize().word)));
+  const clauseLeftRaw = (context.clauseLeft ?? '').toLowerCase().split(/[.!?;:\n]/).pop() ?? '';
   const strictCase = governedCase(prevLower);
   const isMultiPrep = MULTI_CASE.has(prevLower);
   const prevPronSpec = NOM_PRONOUN_SPEC[prevLower];
@@ -322,6 +326,22 @@ export function rankInContext(
     if (context.isQuestion && word.toLowerCase() === 'сколько') {
       score -= 0.26;
     }
+
+    // 14. Statistical POS-transition & lemma-bigram/trigram language model
+    score += scoreBigramContext({
+      prevLower,
+      nextLower,
+      prevParses,
+      nextParses,
+      candWord: word,
+      candParses: parses,
+      candLemmas: lemmas,
+      prevLemmas,
+      nextLemmas,
+      clauseLeftWords: window,
+      clauseLeftRaw,
+      morph,
+    });
 
     return { word, score, idx };
   });

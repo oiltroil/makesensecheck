@@ -31,19 +31,29 @@ for (const [gram, lemmas] of [
     'препятствовать', 'противостоять', 'подчиняться', 'подчиниться',
     'угрожать', 'завидовать', 'противиться', 'благоприятствовать',
     'аплодировать', 'подражать', 'потворствовать', 'симпатизировать',
+    'вредить', 'навредить', 'сопутствовать', 'предшествовать',
+    'сочувствовать', 'покровительствовать', 'импонировать', 'внимать',
+    'соболезновать', 'потакать', 'претить', 'льстить',
+    'ассистировать', 'оппонировать',
   ]],
   ['gent', [
     'избегать', 'избежать', 'касаться', 'коснуться',
-    'добиваться', 'добиться', 'достигать', 'достигнуть', 'придерживаться',
+    'добиваться', 'добиться', 'достигать', 'достигнуть', 'достичь', 'придерживаться',
     'лишаться', 'лишиться', 'опасаться', 'удостаиваться', 'удостоиться',
     'сторониться', 'чуждаться', 'стесняться',
+    'заслуживать', 'остерегаться', 'остеречься', 'стыдиться', 'постыдиться',
+    'гнушаться', 'домогаться', 'пугаться', 'испугаться', 'бояться', 'побояться',
   ]],
   ['ablt', [
-    'управлять', 'руководить', 'распоряжаться', 'распорядиться', 'гордиться',
+    'управлять', 'руководить', 'распоряжаться', 'распорядиться', 'гордиться', 'возгордиться',
     'воспользоваться', 'пользоваться', 'интересоваться', 'обладать', 'руководствоваться',
     'владеть', 'завладеть', 'дорожить', 'пренебрегать', 'пренебречь',
     'злоупотреблять', 'злоупотребить', 'оперировать', 'увлекаться', 'увлечься',
     'любоваться', 'полюбоваться', 'восхищаться', 'восхититься',
+    'заведовать', 'командовать', 'верховодить', 'заниматься', 'заняться',
+    'наслаждаться', 'насладиться', 'тяготиться', 'рисковать', 'рискнуть',
+    'довольствоваться', 'брезговать', 'побрезговать', 'хвастаться', 'похвастаться',
+    'кичиться', 'козырять', 'проникнуться', 'обзаводиться', 'обзавестись',
   ]],
 ] as const) {
   for (const lemma of lemmas) OBJECT_CASE.set(lemma, gram);
@@ -65,6 +75,8 @@ const VERB_REDUNDANT_PREPS: RedundantPrepSpec[] = [
       'прокомментировать', 'комментировать',
       'рассмотреть', 'рассматривать',
       'осветить', 'освещать',
+      'проанализировать', 'анализировать',
+      'затронуть', 'затрагивать',
     ]),
     badPreps: new Set(['о', 'об', 'обо']),
     expectedPrepCase: 'loct',
@@ -95,6 +107,99 @@ const VERB_REDUNDANT_PREPS: RedundantPrepSpec[] = [
     targetCase: 'accs',
     explanation: (verb, prep) =>
       `Глагол «${verb}» употребляется без предлога «${prep}».`,
+  },
+  {
+    lemmas: new Set(['контролировать', 'проконтролировать']),
+    badPreps: new Set(['за']),
+    expectedPrepCase: 'ablt',
+    targetCase: 'accs',
+    explanation: (verb, prep) =>
+      `Глагол «${verb}» употребляется без предлога «${prep}» (винительный падеж).`,
+  },
+  {
+    lemmas: new Set(['противоречить', 'соответствовать']),
+    badPreps: new Set(['с', 'со']),
+    expectedPrepCase: 'ablt',
+    targetCase: 'datv',
+    explanation: (verb, prep) =>
+      `Глагол «${verb}» требует дательного падежа без предлога «${prep}».`,
+  },
+  {
+    lemmas: new Set(['способствовать', 'содействовать', 'препятствовать']),
+    badPreps: new Set(['для']),
+    expectedPrepCase: 'gent',
+    targetCase: 'datv',
+    explanation: (verb, prep) =>
+      `Глагол «${verb}» требует дательного падежа без предлога «${prep}».`,
+  },
+];
+
+interface WrongPrepSpec {
+  id: string;
+  headPos: ReadonlyArray<'VERB' | 'INFN' | 'NOUN' | 'ADJF' | 'ADJS'>;
+  lemmas: Set<string>;
+  badPreps: Set<string>;
+  expectedSourceCases: RuCase[];
+  targetPrep: (nextLower: string) => string;
+  targetCase: RuCase;
+  explanation: (head: string, goodPrep: string) => string;
+}
+
+const WRONG_PREP_SPECS: WrongPrepSpec[] = [
+  {
+    id: 'skuchat',
+    headPos: ['VERB', 'INFN'],
+    lemmas: new Set(['скучать', 'поскучать', 'тосковать']),
+    badPreps: new Set(['за']),
+    expectedSourceCases: ['ablt'],
+    targetPrep: () => 'по',
+    targetCase: 'datv',
+    explanation: (head) =>
+      `После «${head}» используется предлог «по» с дательным падежом («скучать по кому-либо / чему-либо»).`,
+  },
+  {
+    id: 'char',
+    headPos: ['ADJF', 'ADJS'],
+    lemmas: new Set(['характерный', 'типичный']),
+    badPreps: new Set(['к', 'ко']),
+    expectedSourceCases: ['datv'],
+    targetPrep: () => 'для',
+    targetCase: 'gent',
+    explanation: (head) =>
+      `После «${head}» используется предлог «для» с родительным падежом.`,
+  },
+  {
+    id: 'dep',
+    headPos: ['NOUN'],
+    lemmas: new Set(['зависимость']),
+    badPreps: new Set(['к', 'ко']),
+    expectedSourceCases: ['datv'],
+    targetPrep: () => 'от',
+    targetCase: 'gent',
+    explanation: (head) =>
+      `Слово «${head}» требует предлога «от» с родительным падежом.`,
+  },
+  {
+    id: 'accent',
+    headPos: ['NOUN'],
+    lemmas: new Set(['акцент', 'упор']),
+    badPreps: new Set(['о', 'об', 'обо']),
+    expectedSourceCases: ['loct'],
+    targetPrep: () => 'на',
+    targetCase: 'loct',
+    explanation: (head) =>
+      `Слово «${head}» требует предлога «на» («${head} на чём-либо»).`,
+  },
+  {
+    id: 'accuse',
+    headPos: ['VERB', 'INFN'],
+    lemmas: new Set(['подозревать', 'обвинять', 'обвинить', 'упрекать', 'упрекнуть']),
+    badPreps: new Set(['о', 'об', 'обо']),
+    expectedSourceCases: ['loct'],
+    targetPrep: (nextLower) => (/^в[бвгджзклмнпрстфхцчшщ]/i.test(nextLower) ? 'во' : 'в'),
+    targetCase: 'loct',
+    explanation: (head) =>
+      `Глагол «${head}» требует предлога «в» («${head} в чём-либо»).`,
   },
 ];
 
@@ -283,9 +388,13 @@ export function checkDeclarativeGovernment(
   const t1 = tokens[i + 1];
   if (!t1 || t1.kind !== 'word') return;
 
-  // A. "уверенность о/об/обо <loct>" -> "уверенность в/во <loct>"
+  // A. "уверенность / уверен(а/ы) о/об/обо <loct>" -> "... в/во <loct>"
   if (
-    t0.parses.some((p) => p.tag.POS === 'NOUN' && p.normalize().word === 'уверенность') &&
+    t0.parses.some(
+      (p) =>
+        (p.tag.POS === 'NOUN' && p.normalize().word === 'уверенность') ||
+        (p.tag.POS === 'ADJS' && p.normalize().word === 'уверенный')
+    ) &&
     (t1.lower === 'о' || t1.lower === 'об' || t1.lower === 'обо') &&
     tokens[i + 2]?.kind === 'word' &&
     tokens[i + 2].lower !== 'том' &&
@@ -300,34 +409,38 @@ export function checkDeclarativeGovernment(
       t1.end,
       text.slice(t0.start, t1.end),
       [`${t0.text}${text.slice(t0.end, t1.start)}${prep}`],
-      'Слово «уверенность» требует предлога «в» («уверенность в чём-либо»).'
+      `Слово «${t0.lower}» требует предлога «в» («${t0.lower} в чём-либо»).`
     );
     return;
   }
 
-  // B. "характерный / типичный к <datv>" -> "... для <gent>"
-  if (
-    t0.parses.some((p) => (p.tag.POS === 'ADJF' || p.tag.POS === 'ADJS') && ['характерный', 'типичный'].includes(p.normalize().word)) &&
-    (t1.lower === 'к' || t1.lower === 'ко')
-  ) {
-    const np = inflectNp(tokens, i + 2, text, ['datv'], 'gent');
-    if (np) {
-      pushIssue(
-        `msc-local-syn-prep-char-${t1.start}`,
-        'spelling',
-        t1.start,
-        np.end,
-        text.slice(t1.start, np.end),
-        np.replacements.map((r) => `для ${r}`),
-        `После «${t0.lower}» используется предлог «для» с родительным падежом.`
-      );
-      return;
-    }
+  // B. Declarative wrong-preposition government table (verbs, nouns, adjectives)
+  for (const spec of WRONG_PREP_SPECS) {
+    if (!spec.badPreps.has(t1.lower)) continue;
+    const headMatches = t0.parses.some(
+      (p) =>
+        spec.headPos.includes(p.tag.POS as 'VERB' | 'INFN' | 'NOUN' | 'ADJF' | 'ADJS') &&
+        spec.lemmas.has(p.normalize().word)
+    );
+    if (!headMatches) continue;
+    const np = inflectNp(tokens, i + 2, text, spec.expectedSourceCases, spec.targetCase);
+    if (!np) continue;
+    const goodPrep = spec.targetPrep(tokens[i + 2].lower);
+    pushIssue(
+      `msc-local-syn-wprep-${spec.id}-${t1.start}`,
+      'spelling',
+      t1.start,
+      np.end,
+      text.slice(t1.start, np.end),
+      np.replacements.map((r) => `${goodPrep} ${r}`),
+      spec.explanation(t0.lower, goodPrep)
+    );
+    return;
   }
 
-  // C. "заведующий <gent>" -> "заведующий <ablt>" (e.g. "заведующий отделения" -> "заведующий отделением")
+  // C. "заведующий / управляющий <gent>" -> "... <ablt>" (e.g. "заведующий отделения" -> "заведующий отделением")
   if (
-    /^заведующ(?:ий|ая|его|ему|им|ем|ей|ую|ие|их|ими)$/.test(t0.lower) &&
+    /^(?:заведу|управля)ющ(?:ий|ая|его|ему|им|ем|ей|ую|ие|их|ими)$/.test(t0.lower) &&
     !isMidSentenceCapitalized(tokens, i + 1) &&
     t1.parses.some((p) => p.tag.POS === 'NOUN' && ZAVEDUYUSHCHIY_NOUNS.has(p.normalize().word) && normalizeCase(p.tag.CAse) === 'gent') &&
     !t1.parses.some((p) => p.tag.POS === 'NOUN' && normalizeCase(p.tag.CAse) === 'ablt')

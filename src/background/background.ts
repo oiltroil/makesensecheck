@@ -13,8 +13,17 @@ import type {
 import type { MscMessage } from '../types/messages';
 import { respectFinalPeriod, reviewAiIssue, rewriteRisk } from '../core/aiReview';
 import { anchorIssuesToText } from '../core/fragmentMatcher';
-import { getFastRussianDictionary, runLocalSpellcheck } from '../core/localSpellcheck';
-import { ensureRussianMorphLoaded } from '../core/russianMorphAnalyzer';
+import {
+  getFastDictLoadStats,
+  getFastRussianDictionary,
+  isFastRussianDictionaryLoaded,
+  runLocalSpellcheck,
+} from '../core/localSpellcheck';
+import {
+  ensureRussianMorphLoaded,
+  getLoadedRussianMorph,
+  getMorphLoadMs,
+} from '../core/russianMorphAnalyzer';
 import { mergeReviewedIssues } from '../core/issueRanges';
 import { hashString, SessionLruCache } from '../core/lruCache';
 import {
@@ -87,6 +96,39 @@ const toneLruCache = new SessionLruCache<DetectedTone>(
 
 // Active AbortControllers per tab+field so outdated requests are canceled immediately
 const activeFieldControllers = new Map<string, AbortController>();
+
+// In-memory SW cache for hot local-check config (invalidated immediately on storage changes)
+let cachedSettings: MscSettings | null = null;
+let cachedCustomDict: string[] | null = null;
+let cachedDisabledDomains: string[] | null = null;
+
+chrome.storage?.onChanged?.addListener((changes, areaName) => {
+  if (areaName !== 'local') return;
+  if (changes[MSC_STORAGE_KEYS.SETTINGS]) cachedSettings = null;
+  if (changes[MSC_STORAGE_KEYS.CUSTOM_DICTIONARY]) cachedCustomDict = null;
+  if (changes[MSC_STORAGE_KEYS.DISABLED_DOMAINS]) cachedDisabledDomains = null;
+});
+
+async function getCachedSettings(): Promise<MscSettings> {
+  if (cachedSettings) return cachedSettings;
+  const s = await getSettings();
+  cachedSettings = s;
+  return s;
+}
+
+async function getCachedCustomDictionary(): Promise<string[]> {
+  if (cachedCustomDict) return cachedCustomDict;
+  const d = await getCustomDictionary();
+  cachedCustomDict = d;
+  return d;
+}
+
+async function getCachedDisabledDomains(): Promise<string[]> {
+  if (cachedDisabledDomains) return cachedDisabledDomains;
+  const d = await getDisabledDomains();
+  cachedDisabledDomains = d;
+  return d;
+}
 
 function buildProviderModelKey(settings: MscSettings): string {
   const p = settings.primaryProvider;
@@ -217,17 +259,43 @@ async function handleMarkSentencesClean(
 async function handleLocalCheck(text: string): Promise<CheckResult> {
   const startedAt = performance.now();
   try {
+    const dictCold = !isFastRussianDictionaryLoaded();
+    const morphCold = getLoadedRussianMorph() === null;
+    const tSettings0 = performance.now();
     const [settings, customDictionary] = await Promise.all([
-      getSettings(),
-      getCustomDictionary(),
+      getCachedSettings(),
+      getCachedCustomDictionary(),
     ]);
+    const settingsMs = Math.round((performance.now() - tSettings0) * 10) / 10;
+    const tDict0 = performance.now();
+    if (/[А-Яа-яЁё]/.test(text)) {
+      await Promise.all([
+        settings.categories.spelling ? getFastRussianDictionary() : Promise.resolve(null),
+        settings.categories.spelling || settings.categories.punctuation || settings.categories.logic
+          ? ensureRussianMorphLoaded()
+          : Promise.resolve(null),
+      ]);
+    }
+    const waitReadyMs = Math.round((performance.now() - tDict0) * 10) / 10;
+    const tEngine0 = performance.now();
     const issues = await runLocalSpellcheck(
       text,
       buildLocalCheckOptions(settings, customDictionary)
     );
+    const engineMs = Math.round((performance.now() - tEngine0) * 10) / 10;
+    const dictStats = getFastDictLoadStats();
+    const morphMs = getMorphLoadMs() ?? 0;
     return {
       issues,
       durationMs: Math.round(performance.now() - startedAt),
+      timing: {
+        settingsMs,
+        dictMs: dictCold ? waitReadyMs : (dictStats?.totalMs ?? 0),
+        morphMs,
+        engineMs,
+        dictCold,
+        morphCold,
+      },
     };
   } catch (err) {
     return {
@@ -845,7 +913,7 @@ async function isSenderTabDisabled(sender: chrome.runtime.MessageSender): Promis
   if (!tabUrl) return false;
   try {
     const hostname = new URL(tabUrl).hostname;
-    const disabled = await getDisabledDomains();
+    const disabled = await getCachedDisabledDomains();
     return isDomainInList(hostname, disabled);
   } catch {
     return false;

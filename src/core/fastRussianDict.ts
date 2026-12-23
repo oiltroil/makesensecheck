@@ -52,38 +52,52 @@ export class FastRussianDictionary implements DictionaryLike {
     const stems = new Map<string, string>();
     const stemBits = new Uint32Array((FILTER_MASK + 1) / 32);
 
-    // First line of Hunspell .dic is the entry count; skip it
+    // First line of Hunspell .dic is the entry count; skip it.
+    // Single-pass charCode scan computes the bloom hash inline and skips redundant
+    // stems.get() lookups whenever the bloom bit is unset (~93% of 146k stems).
     const firstNewline = dicText.indexOf('\n');
-    let start = firstNewline === -1 ? dicText.length : firstNewline + 1;
+    let i = firstNewline === -1 ? dicText.length : firstNewline + 1;
     const len = dicText.length;
 
-    while (start < len) {
-      let end = dicText.indexOf('\n', start);
-      if (end === -1) end = len;
-      let lineEnd = end;
-      if (lineEnd > start && dicText.charCodeAt(lineEnd - 1) === 13) {
+    while (i < len) {
+      const lineStart = i;
+      let slash = -1;
+      let hash = 0;
+      while (i < len) {
+        const c = dicText.charCodeAt(i);
+        if (c === 10) break;
+        if (c === 47 && slash === -1) {
+          slash = i;
+        } else if (slash === -1 && c !== 13) {
+          hash = (Math.imul(hash, 131) + c) | 0;
+        }
+        i++;
+      }
+      let lineEnd = i;
+      if (lineEnd > lineStart && dicText.charCodeAt(lineEnd - 1) === 13) {
         lineEnd--;
       }
-      if (lineEnd > start) {
-        const slash = dicText.indexOf('/', start);
+      if (lineEnd > lineStart) {
         const hasSlash = slash !== -1 && slash < lineEnd;
         const stemEnd = hasSlash ? slash : lineEnd;
-        const stem = dicText.slice(start, stemEnd);
+        const stem = dicText.slice(lineStart, stemEnd);
         const flags = hasSlash ? dicText.slice(slash + 1, lineEnd) : '';
-        const existing = stems.get(stem);
-        if (existing === undefined) {
+        const h = hash & FILTER_MASK;
+        const wordIdx = h >>> 5;
+        const bit = 1 << (h & 31);
+        if ((stemBits[wordIdx] & bit) === 0) {
+          stemBits[wordIdx] |= bit;
           stems.set(stem, flags);
-          let hash = 0;
-          for (let i = start; i < stemEnd; i++) {
-            hash = (Math.imul(hash, 131) + dicText.charCodeAt(i)) | 0;
+        } else {
+          const existing = stems.get(stem);
+          if (existing === undefined) {
+            stems.set(stem, flags);
+          } else if (flags && !existing.includes(flags)) {
+            stems.set(stem, existing + flags);
           }
-          const h = hash & FILTER_MASK;
-          stemBits[h >>> 5] |= 1 << (h & 31);
-        } else if (flags && !existing.includes(flags)) {
-          stems.set(stem, existing + flags);
         }
       }
-      start = end + 1;
+      i++;
     }
 
     const rulesByAdd = new Map<string, FastSuffixRule[]>();

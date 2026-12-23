@@ -15,6 +15,7 @@
     "eval": "node scripts/eval-quality.mjs --strict",
     "benchmark": "node --expose-gc benchmark/run.mjs",
     "benchmark:quality": "node benchmark/quality.mjs",
+    "profile:chromium": "node scripts/profile-chromium.mjs",
     "qa:agent": "npm run typecheck && npm test && npm run eval && npm run build && npm run test:e2e",
     "build:main": "vite build",
     "build:loader": "vite build --config vite.loader.config.ts",

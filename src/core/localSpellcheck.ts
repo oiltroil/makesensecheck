@@ -28,6 +28,7 @@ import { UNAMBIGUOUS_YO_MAP } from './yoDictionary';
 
 let fastDictInstance: FastRussianDictionary | null = null;
 let fastDictLoading: Promise<FastRussianDictionary> | null = null;
+let lastFastDictLoadStats: { fetchMs: number; parseMs: number; totalMs: number } | null = null;
 const suggestionCache = new LruCache<string[]>(2000, 30 * 60 * 1000);
 
 // Cyrillic-Latin homoglyph mapping (common keyboard layout mistakes inside Russian words)
@@ -83,6 +84,14 @@ async function loadRawRussianDictionaryTexts(): Promise<{ affText: string; dicTe
   return { affText, dicText };
 }
 
+export function getFastDictLoadStats(): { fetchMs: number; parseMs: number; totalMs: number } | null {
+  return lastFastDictLoadStats;
+}
+
+export function isFastRussianDictionaryLoaded(): boolean {
+  return fastDictInstance !== null;
+}
+
 /**
  * Fast offline Russian dictionary (~50 ms cold start, zero heavy nspell runtime overhead).
  * Raw 3.5 MB dictionary strings are released for GC immediately after parsing.
@@ -92,9 +101,17 @@ export async function getFastRussianDictionary(): Promise<FastRussianDictionary>
   if (fastDictLoading) return fastDictLoading;
 
   fastDictLoading = (async () => {
+    const t0 = performance.now();
     const { affText, dicText } = await loadRawRussianDictionaryTexts();
+    const tFetch = performance.now();
     const fastDict = FastRussianDictionary.parse(affText, dicText);
     applyModernRussianVocabulary(fastDict);
+    const tEnd = performance.now();
+    lastFastDictLoadStats = {
+      fetchMs: Math.round((tFetch - t0) * 10) / 10,
+      parseMs: Math.round((tEnd - tFetch) * 10) / 10,
+      totalMs: Math.round((tEnd - t0) * 10) / 10,
+    };
     fastDictInstance = fastDict;
     return fastDict;
   })();
