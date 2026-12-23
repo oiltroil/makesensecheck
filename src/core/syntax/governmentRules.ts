@@ -77,6 +77,8 @@ const VERB_REDUNDANT_PREPS: RedundantPrepSpec[] = [
       'осветить', 'освещать',
       'проанализировать', 'анализировать',
       'затронуть', 'затрагивать',
+      'разъяснить', 'разъяснять',
+      'подчеркнуть', 'подчёркивать',
     ]),
     badPreps: new Set(['о', 'об', 'обо']),
     expectedPrepCase: 'loct',
@@ -131,6 +133,14 @@ const VERB_REDUNDANT_PREPS: RedundantPrepSpec[] = [
     targetCase: 'datv',
     explanation: (verb, prep) =>
       `Глагол «${verb}» требует дательного падежа без предлога «${prep}».`,
+  },
+  {
+    lemmas: new Set(['превосходить', 'превзойти']),
+    badPreps: new Set(['над', 'надо']),
+    expectedPrepCase: 'ablt',
+    targetCase: 'accs',
+    explanation: (verb, prep) =>
+      `Глагол «${verb}» употребляется без предлога «${prep}» (винительный падеж).`,
   },
 ];
 
@@ -200,6 +210,17 @@ const WRONG_PREP_SPECS: WrongPrepSpec[] = [
     targetCase: 'loct',
     explanation: (head) =>
       `Глагол «${head}» требует предлога «в» («${head} в чём-либо»).`,
+  },
+  {
+    id: 'pristupit',
+    headPos: ['VERB', 'INFN'],
+    lemmas: new Set(['приступить', 'приступать']),
+    badPreps: new Set(['за']),
+    expectedSourceCases: ['accs'],
+    targetPrep: () => 'к',
+    targetCase: 'datv',
+    explanation: (head) =>
+      `Глагол «${head}» требует предлога «к» с дательным падежом («${head} к чему-либо»).`,
   },
 ];
 
@@ -468,6 +489,36 @@ export function checkDeclarativeGovernment(
         );
         return;
       }
+    }
+  }
+
+  // C2. Collective numerals ("двое/трое/четверо") + feminine noun ("трое сотрудниц" -> "три сотрудницы")
+  const COLLECTIVE_FEM: Record<string, string> = {
+    двое: 'две',
+    трое: 'три',
+    четверо: 'четыре',
+  };
+  const femNum = COLLECTIVE_FEM[t0.lower];
+  if (
+    femNum &&
+    !isMidSentenceCapitalized(tokens, i + 1) &&
+    t1.parses.length > 0 &&
+    t1.parses.every((p) => p.tag.POS === 'NOUN' && p.tag.GNdr === 'femn') &&
+    t1.parses.some((p) => p.tag.CAse === 'gent' && p.tag.NMbr === 'plur')
+  ) {
+    const nounParse = t1.parses.find((p) => p.tag.CAse === 'gent' && p.tag.NMbr === 'plur');
+    const fixedNoun = nounParse && inflectSafe(nounParse, ['NOUN', 'gent', 'sing']);
+    if (fixedNoun && fixedNoun !== t1.lower) {
+      pushIssue(
+        `msc-local-syn-collfem-${t0.start}`,
+        'spelling',
+        t0.start,
+        t1.end,
+        text.slice(t0.start, t1.end),
+        [`${matchInitialCase(t0.text, femNum)}${text.slice(t0.end, t1.start)}${matchInitialCase(t1.text, fixedNoun)}`],
+        `Собирательные числительные не сочетаются с существительными женского рода: «${femNum} ${fixedNoun}».`
+      );
+      return;
     }
   }
 

@@ -319,8 +319,12 @@ const report = {
   mscCleanFpSample: cleanFps.slice(0, 30),
 };
 
-mkdirSync(resolve(ROOT, 'benchmark/results'), { recursive: true });
-const outReport = resolve(ROOT, `benchmark/results/exam-2026-v${version}.json`);
+const outIdx = process.argv.indexOf('--out');
+const outReport =
+  outIdx !== -1 && process.argv[outIdx + 1]
+    ? resolve(ROOT, process.argv[outIdx + 1])
+    : resolve(ROOT, `tmp/exam-2026-eval.json`);
+mkdirSync(resolve(outReport, '..'), { recursive: true });
 writeFileSync(outReport, JSON.stringify(report, null, 2) + '\n', 'utf8');
 
 console.log(`\n=== Exam-2026 Honest Comparison (1,000 messages, 500 clean / 500 with errors) ===`);

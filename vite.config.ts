@@ -83,6 +83,7 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: false,
+    modulePreload: false,
     target: 'es2022',
     rollupOptions: {
       input: {

@@ -16,8 +16,10 @@ const MODAL_INF_LEMMAS = new Set([
   'любить', 'уметь', 'бояться', 'приходиться', 'прийтись', 'удаться', 'удаваться',
   'просить', 'попросить', 'предложить', 'предлагать', 'позволить', 'позволять',
   'разрешить', 'разрешать', 'запретить', 'запрещать', 'научиться', 'учиться',
-  'привыкнуть', 'привыкать', 'забыть', 'забывать', 'обещать', 'планировать',
+  'привыкнуть', 'привыкать', 'забыть', 'забывать', 'обещать', 'пообещать', 'планировать',
   'мечтать', 'надеяться', 'попробовать', 'пробовать', 'хватать', 'хватить', 'заставить', 'вынудить', 'вынуждать', 'уговорить', 'заставлять',
+  'договориться', 'договариваться', 'согласиться', 'соглашаться', 'рискнуть', 'рисковать',
+  'отказаться', 'отказываться', 'стремиться',
 ]);
 
 const MODAL_INF_WORDS = new Set([
@@ -25,6 +27,8 @@ const MODAL_INF_WORDS = new Set([
   'невозможно', 'необходимо', 'желательно', 'бесполезно', 'важно', 'трудно', 'сложно', 'легко',
   'нечего', 'некому', 'некуда', 'незачем', 'хватало', 'хватит', 'осталось', 'остаётся', 'остается',
   'придётся', 'придется', 'пришлось', 'удастся', 'удалось', 'чтобы',
+  'лучше', 'проще', 'легче', 'сложнее', 'важнее', 'удобнее', 'быстрее', 'безопаснее',
+  'дешевле', 'полезнее', 'приятнее', 'правильнее', 'разумнее', 'надёжнее', 'надежнее',
 ]);
 
 const IMPERSONAL_REFLEXIVE_INF = new Set([
@@ -181,6 +185,10 @@ export function resolveTsyaClauseIssue(
     if (hasModalBefore || hasModalAfter || hasOtherFiniteVerb) return null;
     // A neighbouring misspelling can conceal the governing verb.
     if (tokens[idx - 1]?.kind === 'word' && !tokens[idx - 1].parses.length) return null;
+    // Comparative / temporal infinitive clauses: "прежде чем обращаться", "чем торопиться"
+    if (tokens[idx - 1]?.lower === 'чем' || (tokens[idx - 2]?.lower === 'чем' && tokens[idx - 1]?.lower === 'не')) {
+      return null;
+    }
     if (['чтобы', 'зачем', 'куда', 'как'].includes(tokens[cStart]?.lower) ||
         tokens.slice(cStart, idx).some(t => t.parses.some(p => p.tag.POS === 'INFN') ||
           /^не(?:успел[аои]?|может|хочет|смог(?:л[аои])?|решил[аои]?)$/.test(t.lower))) {
@@ -188,7 +196,6 @@ export function resolveTsyaClauseIssue(
     }
     // Skip headline / bare infinitive questions like "Смириться или бороться?"
     const infParses = tok.parses.filter((p) => p.tag.POS === 'INFN');
-    if (infParses.length === 0) return null;
 
     const targetNum: 'sing' | 'plur' | null =
       IMPERSONAL_REFLEXIVE_INF.has(lower) && !nomSubject &&
@@ -202,11 +209,17 @@ export function resolveTsyaClauseIssue(
 
     if (!targetNum) return null;
 
-    // Handle Russian 1st-conjugation exception: стелиться -> стелется (not colloquial стелится)
-    const finiteForm =
-      lower === 'стелиться' && targetNum === 'sing'
-        ? 'стелется'
-        : inflectSafe(infParses[0], ['VERB', 'indc', ...(infParses[0].tag.Impe ? [infParses[0].tag.perf ? 'futr' : 'pres'] : ['3per']), targetNum]);
+    let finiteForm: string | null = null;
+    if (infParses.length > 0) {
+      // Handle Russian 1st-conjugation exception: стелиться -> стелется (not colloquial стелится)
+      finiteForm =
+        lower === 'стелиться' && targetNum === 'sing'
+          ? 'стелется'
+          : inflectSafe(infParses[0], ['VERB', 'indc', ...(infParses[0].tag.Impe ? [infParses[0].tag.perf ? 'futr' : 'pres'] : ['3per']), targetNum]);
+    } else if (targetNum === 'sing' && lower.length >= 8 && lower.endsWith('иться') && !tok.parses.length) {
+      // Modern prefixed -иться verbs absent from OpenCorpora (e.g. "подгрузиться" -> "подгрузится")
+      finiteForm = `${lower.slice(0, -4)}тся`;
+    }
     if (!finiteForm || !finiteForm.endsWith('тся') || finiteForm === lower) return null;
 
     const fixed = matchInitialCase(tok.text, finiteForm);

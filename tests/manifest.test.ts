@@ -32,6 +32,14 @@ describe('public/manifest.json: безопасность, хоткеи и дву
     if (existsSync(bridgeDist)) {
       expect(statSync(bridgeDist).size).toBeLessThan(10_000);
     }
+    // MV3 Service Worker forbids DOM globals (window/document) and dynamic import()
+    const bgDist = resolve(ROOT, 'dist/background.js');
+    if (existsSync(bgDist)) {
+      const bgCode = readFileSync(bgDist, 'utf8');
+      expect(bgCode).not.toMatch(/\bwindow\s*\./);
+      expect(bgCode).not.toMatch(/\bdocument\s*\./);
+      expect(bgCode).not.toMatch(/\bimport\s*\(/);
+    }
   });
 
   it('горячие клавиши не конфликтуют с переключением раскладки Alt+Shift на Windows', () => {

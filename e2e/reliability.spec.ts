@@ -243,3 +243,34 @@ test('разделяет OFFLINE_ONLY и CONSENT_REQUIRED, валидирует 
   expect(stored.cloudConsentGranted).toBe(true);
   expect(stored.offlineOnly).toBe(false);
 });
+
+test('включённые фильтры Главреда, нейрослопа и редактуры работают в MV3 Service Worker без window is not defined', async () => {
+  await options.evaluate(async () => {
+    await chrome.storage.local.set({
+      msc_settings: {
+        offlineOnly: true,
+        enableGlavredFilter: true,
+        enableHumanizerFilter: true,
+        enableFillerWords: true,
+        enableEuphonyCheck: true,
+        enableConsistencyCheck: true,
+        teamStopWords: [{ word: 'промокодик', replacement: 'промокод' }],
+      },
+    });
+  });
+
+  const localRes = await options.evaluate(() =>
+    chrome.runtime.sendMessage({
+      type: 'msc:local-check',
+      requestId: 'sw-filters-1',
+      text: 'На сегодняшний день мы отправили вам промокодик и данный промокод важен в контексте решения.',
+    })
+  ) as { issues: Array<{ id: string; originalFragment: string }>; error?: string };
+
+  expect(localRes.error).toBeUndefined();
+  expect(localRes.issues.length).toBeGreaterThanOrEqual(2);
+  expect(localRes.issues.some((i) => i.originalFragment.toLowerCase() === 'промокодик')).toBe(true);
+  expect(
+    localRes.issues.some((i) => i.originalFragment.toLowerCase().includes('сегодняшний день'))
+  ).toBe(true);
+});

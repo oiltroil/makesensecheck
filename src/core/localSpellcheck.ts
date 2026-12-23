@@ -1,4 +1,7 @@
 import type { TautologyMode, TextIssue, TextTone } from '../types';
+import { runEditorialCheck } from './editorialRules';
+import { runGlavredCheck } from './glavredRules';
+import { runHumanizerCheck } from './humanizerRules';
 import { reportIssues } from './reportRules';
 import {
   applyModernRussianVocabulary,
@@ -339,7 +342,6 @@ export async function runLocalSpellcheck(
     // Run explicit team stop-words BEFORE generic spellcheck so non-dictionary slang/diminutives
     // (e.g. "промокодик" -> "промокод") receive the exact team replacement without waking nspell
     if (options.enableStyle && options.teamStopWords && options.teamStopWords.length > 0) {
-      const { runEditorialCheck } = await import('./editorialRules');
       pushUnique(
         runEditorialCheck(text, mask, {
           enableGlavred: false,
@@ -1130,9 +1132,8 @@ export async function runLocalSpellcheck(
     }
   }
 
-  // --- PART C: Offline Glavred Clarity & Bureaucracy Filter (lazy-loaded on opt-in, 0 API tokens) ---
+  // --- PART C: Offline Glavred Clarity & Bureaucracy Filter (0 API tokens) ---
   if (options.enableLogic && options.enableGlavredFilter && hasCyrillic) {
-    const { runGlavredCheck } = await import('./glavredRules');
     const glavredIssues = runGlavredCheck(text, mask);
     for (const gl of glavredIssues) {
       const overlapsExisting = issues.some(
@@ -1144,9 +1145,8 @@ export async function runLocalSpellcheck(
     }
   }
 
-  // --- PART C2: Offline Humanizer AI-Tell Filter (lazy-loaded on opt-in, 0 API tokens) ---
+  // --- PART C2: Offline Humanizer AI-Tell Filter (0 API tokens) ---
   if (options.enableStyle && (options.enableHumanizerFilter ?? false) && (hasCyrillic || hasLatin)) {
-    const { runHumanizerCheck } = await import('./humanizerRules');
     pushUnique(runHumanizerCheck(text, mask));
   }
 
@@ -1176,7 +1176,6 @@ export async function runLocalSpellcheck(
       enablePassiveAgent ||
       enableConsistency
     ) {
-      const { runEditorialCheck } = await import('./editorialRules');
       pushUnique(
         runEditorialCheck(text, mask, {
           enableGlavred: enableEditorialGlavred,

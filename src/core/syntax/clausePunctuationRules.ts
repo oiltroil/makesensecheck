@@ -7,6 +7,7 @@ import {
   type PushSyntaxIssue,
   type SynToken,
 } from './syntaxHelpers';
+import { tokenIsModalGovernor } from './tsyaClauseRules';
 
 const QUESTION_MARKERS = new Set(['когда', 'где', 'куда', 'откуда', 'зачем', 'почему', 'сколько', 'как', 'кто', 'кому', 'что']);
 const QUESTION_HEADS = new Set([
@@ -296,6 +297,172 @@ export function checkParticipleAndGerundPunctuation(
           'Деепричастный оборот выделяется запятой.'
         );
       }
+    }
+  }
+
+  // 6a. Stray comma between bare sentence-initial subject NP and its agreeing predicate verb
+  // ("Оператор, пообещал...", "Команда разработки, уже закрыла...", "Старый трамвай, медленно свернул...")
+  if (
+    t1?.kind === 'punct' &&
+    t1.text === ',' &&
+    t2?.kind === 'word' &&
+    !['и', 'а', 'но', 'или', 'либо', 'что', 'чтобы', 'если', 'когда', 'где', 'куда', 'как', 'хотя', 'потому', 'поскольку', 'пока', 'который', 'которая', 'которое', 'которые', 'например', 'однако', 'конечно', 'видимо', 'кажется', 'пожалуйста', 'кстати'].includes(t2.lower)
+  ) {
+    // Locate clause start (must be start of sentence — no preceding comma/conjunction inside this clause)
+    let cStart = i;
+    while (cStart > 0 && tokens[cStart - 1].kind === 'word') cStart--;
+    const atSentenceStart =
+      cStart === 0 || (tokens[cStart - 1].kind === 'punct' && /^[.!?\n]$/.test(tokens[cStart - 1].text));
+    const npLen = i - cStart + 1;
+
+    if (atSentenceStart && npLen >= 1 && npLen <= 5) {
+      const npTokens = tokens.slice(cStart, i + 1);
+      const hasOnlyNominalWords = npTokens.every(
+        (tk) =>
+          tk.kind === 'word' &&
+          tk.parses.length > 0 &&
+          !tk.parses.some((p) => ['VERB', 'INFN', 'PRTF', 'PRTS', 'GRND', 'CONJ', 'PREP', 'INTJ'].includes(p.tag.POS ?? '')) &&
+          !['кстати', 'конечно', 'вероятно', 'возможно', 'похоже', 'кажется', 'наверное', 'пожалуйста', 'привет', 'здравствуйте', 'спасибо', 'извините', 'простите', 'во-первых', 'во-вторых', 'в-третьих', 'значит', 'следовательно', 'итак', 'однако', 'по-моему', 'видимо'].includes(tk.lower)
+      );
+      // Require an unambiguous nominative head noun in the NP (not a personal vocative first name)
+      const nomHeadTok = npTokens.find(
+        (tk) =>
+          isPureNoun(tk.parses) &&
+          tk.parses.some((p) => p.tag.CAse === 'nomn') &&
+          !tk.parses.some((p) => p.tag.stat.some((s) => s === 'Name' || s === 'Patr'))
+      );
+
+      // Right side: optional single adverb ("уже", "медленно") + agreeing 3rd-person or past finite verb
+      const verbIdx =
+        t2.parses.some((p) => p.tag.POS === 'ADVB' || p.tag.POS === 'PRCL') &&
+        !t2.parses.some((p) => p.tag.POS === 'VERB') &&
+        tokens[i + 3]?.kind === 'word'
+          ? i + 3
+          : i + 2;
+      const verbTok = tokens[verbIdx];
+      const nextIsAgreeingFiniteVerb =
+        Boolean(nomHeadTok) &&
+        verbTok?.kind === 'word' &&
+        verbTok.parses.length > 0 &&
+        verbTok.parses.every((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc') &&
+        verbTok.parses.some((vp) => {
+          if (vp.tag.TEns !== 'past' && vp.tag.PErs !== '3per') return false;
+          return nomHeadTok!.parses.some(
+            (np) =>
+              np.tag.POS === 'NOUN' &&
+              np.tag.CAse === 'nomn' &&
+              np.tag.NMbr === vp.tag.NMbr &&
+              (vp.tag.NMbr === 'plur' || vp.tag.TEns !== 'past' || !np.tag.GNdr || !vp.tag.GNdr || np.tag.GNdr === vp.tag.GNdr)
+          );
+        });
+
+      if (hasOnlyNominalWords && nextIsAgreeingFiniteVerb) {
+        pushIssue(
+          `msc-local-syn-stray-subj-comma-${t1.start}`,
+          'punctuation',
+          t0.start,
+          t2.end,
+          text.slice(t0.start, t2.end),
+          [`${t0.text}${text.slice(t1.end, t2.end)}`],
+          'Между подлежащим и сказуемым запятая не ставится.'
+        );
+      }
+    }
+
+    // 6b. Stray comma between transitive verb/infinitive and its immediate direct object,
+    // or between modal/control verb and its dependent infinitive ("Банк заблокировал, мою карту", "мы решили, согреться")
+    const isVerbHead =
+      t0.parses.length > 0 &&
+      t0.parses.every((p) => p.tag.POS === 'VERB' || p.tag.POS === 'INFN') &&
+      !t0.parses.some((p) => p.tag.MOod === 'impr') &&
+      !['сказать', 'говорить', 'думать', 'знать', 'видеть', 'понимать', 'считать', 'надеяться', 'писать', 'написать', 'сообщить', 'уточнить', 'спросить', 'ответить', 'обещать', 'оказаться', 'казаться', 'выясниться', 'получиться', 'извинить', 'простить'].includes(
+        t0.parses[0].normalize().word
+      );
+    const isTransitiveHead = isVerbHead && t0.parses.every((p) => p.tag.TRns === 'tran');
+    const isModalControlHead = isVerbHead && tokenIsModalGovernor(t0);
+    const rightIsInf = t2.parses.length > 0 && t2.parses.every((p) => p.tag.POS === 'INFN');
+    const rightIsBareObj =
+      t2.parses.length > 0 &&
+      !['всё', 'все', 'это', 'то', 'такой', 'какой', 'кто', 'что'].includes(t2.lower) &&
+      (t2.parses.every((p) => p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF') ||
+        (t2.lower === 'мою' &&
+          tokens[i + 3]?.kind === 'word' &&
+          tokens[i + 3].parses.some((p) => p.tag.POS === 'NOUN' && p.tag.GNdr === 'femn' && p.tag.CAse === 'accs'))) &&
+      t2.parses.some((p) => p.tag.CAse === 'accs' || p.tag.CAse === 'gent') &&
+      !t2.parses.some((p) => p.tag.POS === 'GRND' || p.tag.POS === 'PRTF');
+    // Ensure there isn't a closing comma, an indirect question particle "ли",
+    // a subordinate-clause opener before t0 (where "," closes the subordinate clause!),
+    // or a new clause's finite verb right after t2.
+    const noCloseComma =
+      !(tokens[i + 3]?.kind === 'punct' && tokens[i + 3].text === ',') &&
+      !(tokens[i + 4]?.kind === 'punct' && tokens[i + 4].text === ',');
+    const hasLiParticle = tokens
+      .slice(i + 3, Math.min(tokens.length, i + 7))
+      .some((tk) => tk.kind === 'word' && tk.lower === 'ли');
+    const inSubordinateClause = tokens
+      .slice(Math.max(0, i - 8), i)
+      .some(
+        (tk) =>
+          tk.kind === 'word' &&
+          /^(?:если|когда|хотя|чтобы|пока|раз|поскольку|прежде|чем|где|куда|откуда|как)$/.test(tk.lower)
+      );
+    const hasLaterFiniteVerbInClause = tokens
+      .slice(i + 3, Math.min(tokens.length, i + 10))
+      .some((tk) => tk.kind === 'word' && tk.parses.some((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc'));
+
+    if (
+      noCloseComma &&
+      !hasLiParticle &&
+      !inSubordinateClause &&
+      !hasLaterFiniteVerbInClause &&
+      ((isModalControlHead && rightIsInf) || (isTransitiveHead && rightIsBareObj))
+    ) {
+      pushIssue(
+        `msc-local-syn-stray-obj-comma-${t1.start}`,
+        'punctuation',
+        t0.start,
+        t2.end,
+        text.slice(t0.start, t2.end),
+        [`${t0.text}${text.slice(t1.end, t2.end)}`],
+        'Между глаголом и его прямым дополнением или зависимым инфинитивом запятая не ставится.'
+      );
+    }
+  }
+
+  // 6c. Missing colon after generalizing noun phrase before an enumeration
+  // ("три ключевые метрики выручка, валовая маржа и удержание", "следующие риски нехватка, ...", "два фактора удорожание ... и ...")
+  if (
+    t1?.kind === 'word' &&
+    isPureNoun(t0.parses) &&
+    isPureNoun(t1.parses) &&
+    t0.parses.some((p) => p.tag.CAse === 'nomn' || p.tag.CAse === 'accs') &&
+    t1.parses.some((p) => p.tag.CAse === 'nomn' || p.tag.CAse === 'accs') &&
+    !t1.parses.some((p) => p.tag.CAse === 'gent')
+  ) {
+    const leftWindow = tokens.slice(Math.max(0, i - 3), i).map((tk) => tk.lower);
+    const hasGeneralizer = leftWindow.some((w) =>
+      /^(?:следующ(?:ие|их)|два|две|три|четыре|пять|все|такие)$/.test(w)
+    );
+    // Look ahead for a comma or "и" list item within 8 tokens (confirming a real enumeration)
+    const rightSlice = tokens.slice(i + 2, Math.min(tokens.length, i + 10));
+    const hasListSep = rightSlice.some(
+      (tk) => (tk.kind === 'punct' && tk.text === ',') || (tk.kind === 'word' && tk.lower === 'и')
+    );
+    const hasColonAlready = rightSlice.some((tk) => tk.kind === 'punct' && tk.text === ':');
+    const hasVerbBeforeList = rightSlice
+      .slice(0, 3)
+      .some((tk) => tk.kind === 'word' && tk.parses.some((p) => p.tag.POS === 'VERB'));
+
+    if (hasGeneralizer && hasListSep && !hasColonAlready && !hasVerbBeforeList) {
+      pushIssue(
+        `msc-local-syn-colon-enum-${t0.end}`,
+        'punctuation',
+        t0.start,
+        t1.end,
+        text.slice(t0.start, t1.end),
+        [`${t0.text}:${text.slice(t0.end, t1.end)}`],
+        'После обобщающего слова перед перечислением ставится двоеточие.'
+      );
     }
   }
 }

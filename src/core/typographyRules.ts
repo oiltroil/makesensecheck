@@ -51,6 +51,7 @@ const NESTED_QUOTE_RE = /«([^»\n]*?)"([^"\n]{1,80})"([^»\n]*?)»/g;
 export interface TypographyCheckOptions {
   enableLocalPunctuation: boolean;
   enableYoification: boolean;
+  enableStrictNumeroSpace?: boolean;
   isValidWord?: (word: string) => boolean;
 }
 
@@ -130,25 +131,26 @@ export function runTypographyHints(
       }
     }
 
-    // 3. Missing space after № ("№12" -> "№ 12") — intentionally NOT masked by № SKU rule if short
-    NUMERO_NOSPACE_RE.lastIndex = 0;
-    while ((m = NUMERO_NOSPACE_RE.exec(text)) !== null) {
-      const orig = m[0];
-      const fixed = `№ ${m[1]}`;
-      // Skip only if inside code/URL, NOT № mask
-      if (mask.ranges.some(([s, e]) => s < m!.index && m!.index < e)) continue;
-      if (overlapsExisting(m.index, m.index + orig.length)) continue;
-      issues.push({
-        id: `msc-local-typo-num-${m.index}`,
-        category: 'punctuation',
-        originalFragment: orig,
-        contextSnippet: ctx(text, m.index, m.index + orig.length),
-        replacements: [fixed],
-        explanation: 'После знака номера «№» перед числом ставится пробел.',
-        startOffset: m.index,
-        endOffset: m.index + orig.length,
-        source: 'local',
-      });
+    // 3. Missing space after № ("№12" -> "№ 12") — opt-in only, because "№48291" is standard in tickets/support
+    if (options.enableStrictNumeroSpace) {
+      NUMERO_NOSPACE_RE.lastIndex = 0;
+      while ((m = NUMERO_NOSPACE_RE.exec(text)) !== null) {
+        const orig = m[0];
+        const fixed = `№ ${m[1]}`;
+        if (mask.ranges.some(([s, e]) => s < m!.index && m!.index < e)) continue;
+        if (overlapsExisting(m.index, m.index + orig.length)) continue;
+        issues.push({
+          id: `msc-local-typo-num-${m.index}`,
+          category: 'punctuation',
+          originalFragment: orig,
+          contextSnippet: ctx(text, m.index, m.index + orig.length),
+          replacements: [fixed],
+          explanation: 'После знака номера «№» перед числом ставится пробел.',
+          startOffset: m.index,
+          endOffset: m.index + orig.length,
+          source: 'local',
+        });
+      }
     }
 
     // 4. Numeric ranges ("15-20 дней" -> "15–20")
