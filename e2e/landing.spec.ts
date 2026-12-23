@@ -208,14 +208,15 @@ test('Карта поля и результаты офлайн-проверки 
     await pins.first().click();
     await expect(page.locator('#trail-title')).toHaveText('Ошибки и опечатки');
     const chart = page.locator('#quality');
-    await expect(chart.locator('li b')).toHaveText(['493','243','148']);
-    await expect(chart.locator('li span')).toHaveText(['MakeSenseCheck 2.8.1','LanguageTool 6.6','Словарь nspell 2.1.5']);
-    await expect(chart.locator('.limits')).toContainText('469');
-    await expect(chart.locator('.limits')).toContainText('30, nspell — 32');
+    await expect(chart.locator('li b')).toHaveText(['389','210','204','108']);
+    await expect(chart.locator('li span')).toHaveText(['MakeSenseCheck 2.9.1','LanguageTool 6.6','Яндекс.Спеллер','Словарь nspell 2.1.5']);
+    await chart.getByRole('button', { name: 'Чистые' }).click();
+    await expect(chart.locator('li b')).toHaveText(['0','46','14','78']);
+    await chart.getByRole('button', { name: 'Ошибки' }).click();
     await expect(chart.locator('[data-sample]')).toHaveCount(0);
     await chart.locator('summary').press('Enter');
     await expect(chart.locator('details p').first()).toBeVisible();
-    await expect(chart.locator('details')).toContainText('425');
+    await expect(chart.locator('details')).toContainText('274');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator('#quality summary').click();
   }
@@ -298,9 +299,9 @@ test('Маршрут карты, кнопки шагов и разбор бен�
   await page.getByRole('button', {name:'Предыдущая тема'}).click();
   await expect(page.locator('#trail-title')).toHaveText('Свои правила и команда');
   const quality = page.locator('#quality');
-  await expect(quality.locator('.quality-inline-facts')).toContainText('425 из 519');
-  await expect(quality.locator('.quality-reality')).toContainText('386');
-  await expect(quality.locator('.quality-reality')).toContainText('регрессионные');
+  await expect(quality.locator('.quality-inline-facts')).toContainText('274 из 500');
+  await expect(quality.locator('.quality-reality')).toContainText('382');
+  await expect(quality.locator('.quality-reality')).toContainText('71,5 %');
   await page.locator('#theme-toggle').click();
   await expect(page.locator('html')).not.toHaveClass(/dark/);
   expect(errors).toEqual([]);

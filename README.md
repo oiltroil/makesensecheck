@@ -2,7 +2,7 @@
 
 Проверка русского текста прямо в письмах, чатах и веб-редакторах. Нажмите на подчёркнутую фразу, чтобы увидеть объяснение и выбрать замену. Для орфографии и пунктуации не нужны ни аккаунт, ни интернет
 
-На [карте поля](./docs/index.html#features) выберите одну из пяти тем, чтобы увидеть примеры и команды. В [сравнении](./docs/index.html#quality) видно, сколько сообщений полностью исправили MakeSenseCheck, LanguageTool и словарь nspell. Под графиком есть методика и ссылки на исходные данные.
+На [карте поля](./docs/index.html#features) выберите одну из пяти тем, чтобы увидеть примеры и команды. В [сравнении](./docs/index.html#quality) видно, сколько сообщений из 1 000 (корпус `exam-2026`) полностью исправили MakeSenseCheck, LanguageTool, Яндекс.Спеллер и словарь nspell. Под графиком есть методика и ссылки на исходные данные.
 
 **[Попробовать на сайте](https://oiltroil.github.io/makesensecheck/#demo)** · [Скачать ZIP для ПК](https://github.com/oiltroil/makesensecheck/releases/latest/download/makesensecheck.zip) · [Что нового в 2.9.1](https://github.com/oiltroil/makesensecheck/releases/tag/v2.9.1)
 

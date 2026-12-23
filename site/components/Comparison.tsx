@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { animate, motion, useInView, useMotionValue, useTransform } from 'motion/react'
 import { EASE_FIELD, SPRING_SNAPPY, VIEWPORT_ONCE } from '@/lib/motion'
 
-const benchmark =
-  'https://github.com/oiltroil/makesensecheck/blob/a362c627ee6a742620152fd0bcd4ecad897ddcd4/benchmark'
-const totalErroneous = 519
-const totalClean = 469
+const benchmarkBase = 'https://github.com/oiltroil/makesensecheck/blob/main/benchmark'
+const totalErroneous = 500
+const totalClean = 500
 
 type MetricView = 'fixed' | 'damaged'
 
@@ -21,37 +20,45 @@ interface ProgramResult {
 
 const results: readonly ProgramResult[] = [
   {
-    name: 'MakeSenseCheck 2.8.1',
-    fixed: 493,
-    fixedPct: 95,
+    name: 'MakeSenseCheck 2.9.1',
+    fixed: 389,
+    fixedPct: 78,
     damaged: 0,
-    noteFixed: '0 из 469 чистых испорчено',
+    noteFixed: 'офлайн · F1 84,0 % · 0 из 500 чистых испорчено',
     noteDamaged: 'ни одного лишнего исправления',
     primary: true,
   },
   {
     name: 'LanguageTool 6.6',
-    fixed: 243,
-    fixedPct: 47,
-    damaged: 30,
-    noteFixed: '30 из 469 чистых изменено',
-    noteDamaged: '6,4 % чистых текстов затронуто',
+    fixed: 210,
+    fixedPct: 42,
+    damaged: 46,
+    noteFixed: 'локальный · F1 47,2 % · 46 из 500 чистых изменено',
+    noteDamaged: '9,2 % чистых текстов затронуто',
+  },
+  {
+    name: 'Яндекс.Спеллер',
+    fixed: 204,
+    fixedPct: 41,
+    damaged: 14,
+    noteFixed: 'онлайн, только орфография · F1 58,1 % · 14 чистых изменено',
+    noteDamaged: '2,8 % чистых текстов затронуто',
   },
   {
     name: 'Словарь nspell 2.1.5',
-    fixed: 148,
-    fixedPct: 29,
-    damaged: 32,
-    noteFixed: 'только слова · 32 из 469 чистых изменено',
-    noteDamaged: '6,8 % чистых текстов затронуто',
+    fixed: 108,
+    fixedPct: 22,
+    damaged: 78,
+    noteFixed: 'офлайн, только слова · F1 26,7 % · 78 чистых изменено',
+    noteDamaged: '15,6 % чистых текстов затронуто',
   },
 ]
 
 const editSegments = [
-  { id: 'spelling', label: 'Орфография и формы', count: 386, share: 70.7 },
-  { id: 'punctuation', label: 'Запятые', count: 132, share: 24.2 },
-  { id: 'style', label: 'Стиль', count: 21, share: 3.8 },
-  { id: 'logic', label: 'Числа и логика', count: 7, share: 1.3 },
+  { id: 'spelling', label: 'Орфография и формы', count: 382, share: 71.8 },
+  { id: 'punctuation', label: 'Пунктуация', count: 93, share: 17.5 },
+  { id: 'logic', label: 'Числа и логика', count: 37, share: 7.0 },
+  { id: 'style', label: 'Стиль и плеоназмы', count: 20, share: 3.8 },
 ] as const
 
 function AnimatedNumber({ target, quiet }: { target: number; quiet: boolean }) {
@@ -95,9 +102,8 @@ export default function Comparison({ quiet }: ComparisonProps) {
           Ну и как свинка справилась?
         </h2>
         <p>
-          Прогнали три локальные программы без ИИ на 988 коротких русских сообщениях: 519 с ошибками
-          и 469 чистых. Считали, сколько текстов стали верными целиком и сколько нормальных фраз
-          программы испортили
+          Прогнали четыре программы без ИИ на 1 000 сообщений из поддержки, отчётов, деловой
+          переписки и рабочих чатов: 500 с ошибками и 500 чистых
         </p>
       </motion.div>
 
@@ -110,23 +116,24 @@ export default function Comparison({ quiet }: ComparisonProps) {
           transition={{ duration: 0.44, ease: EASE_FIELD }}
         >
           <div className="score">
-            <AnimatedNumber target={493} quiet={quiet} />{' '}
-            <span className="score-total">из 519</span>
+            <AnimatedNumber target={389} quiet={quiet} />{' '}
+            <span className="score-total">из 500</span>
           </div>
           <p>
-            Столько сообщений с ошибками свинка исправила целиком, не тронув ни одного из 469 чистых
-            текстов. В 26 сообщениях ошибки остались
+            Столько сообщений с ошибками MakeSenseCheck 2.9.1 исправил целиком, не испортив ни
+            одного из 500 чистых. В первом прогоне 2.9.0 до разбора корпуса было 324 из 500 (11
+            чистых затронуто)
           </p>
           <p className="quality-inline-facts">
-            Кнопка «Исправить всё»: <strong>425 из 519</strong> (спорные правки оставляет вам) ·
-            проверка 5 000 знаков локально: <strong>~40 мс</strong>
+            Кнопка «Исправить всё»: <strong>274 из 500</strong> (спорные правки оставляет вам) ·
+            1 000 сообщений локально: <strong>~1 с</strong>
           </p>
         </motion.div>
 
         <figure className="comparison-figure m-0">
           <div className="comparison-figure-head">
             <figcaption>
-              {view === 'fixed' ? 'Исправлено из 519 с ошибками' : 'Испорчено из 469 чистых'}
+              {view === 'fixed' ? 'Исправлено из 500 с ошибками' : 'Испорчено из 500 чистых'}
             </figcaption>
             <div className="quality-mode-switch" role="group" aria-label="Показатель графика">
               <button
@@ -170,7 +177,7 @@ export default function Comparison({ quiet }: ComparisonProps) {
               const pct =
                 view === 'fixed'
                   ? (100 * item.fixed) / totalErroneous
-                  : Math.min(100, (100 * item.damaged) / 40)
+                  : Math.min(100, (100 * item.damaged) / 80)
               const suffix = view === 'fixed' ? ` · ${item.fixedPct} %` : ` из ${totalClean}`
               const note = view === 'fixed' ? item.noteFixed : item.noteDamaged
 
@@ -219,13 +226,12 @@ export default function Comparison({ quiet }: ComparisonProps) {
 
       <div className="quality-reality">
         <div>
-          <h3>Что внутри теста</h3>
+          <h3>Состав корпуса exam-2026</h3>
           <p>
-            В 519 сообщениях 546 размеченных правок (Exact-Edit F1 94,1 %). На других локальных
-            наборах без ИИ: dev (1 209 из 1 344) и blind (104 из 110), испорченных чистых
-            текстов: 0
+            532 размеченные правки в 500 сообщениях (по 200 текстов на домен: поддержка, деловые
+            письма, рабочие чаты, отчёты и бытовая переписка)
           </p>
-          <div className="quality-seg-bar" role="group" aria-label="Состав 546 правок по типам">
+          <div className="quality-seg-bar" role="group" aria-label="Состав 532 правок по типам">
             {editSegments.map((seg) => (
               <button
                 key={seg.id}
@@ -242,44 +248,36 @@ export default function Comparison({ quiet }: ComparisonProps) {
             ))}
           </div>
           <p className="quality-seg-caption tabular-nums" aria-live="polite">
-            <strong>{currentSeg.count}</strong> · {currentSeg.label} ({currentSeg.share} % от 546
-            правок: 386 орфография, 132 запятые, 21 стиль, 7 логика)
+            <strong>{currentSeg.count}</strong> · {currentSeg.label} ({currentSeg.share} % от 532
+            правок: 382 орфография, 93 пунктуация, 37 логика, 20 стиль)
           </p>
         </div>
         <div>
-          <h3>Где границы и подвох</h3>
+          <h3>Честные условия</h3>
           <p>
-            Эти три корпуса мы видели во время разработки и используем как регрессионные тесты,
-            поэтому на новых письмах доля полных исправлений может быть ниже. В 26 текстах ошибки
-            остались: без контекста расширение не угадывает паронимы вроде «абонемент / абонент»,
-            чтобы не портить верные слова
+            Яндекс.Спеллер и nspell не проверяют пунктуацию и арифметику. В отдельной лиге только
+            по орфографии MakeSenseCheck 2.9.1 набирает F1 82,8 % (2.9.0 вслепую: 79,9 %) против
+            71,5 % у Спеллера, 53,8 % у LanguageTool и 31,3 % у nspell
           </p>
         </div>
       </div>
 
-      <p className="limits">
-        Ещё 469 сообщений были без ошибок. Свинка оставила все как есть. LanguageTool изменил 30,
-        nspell — 32
-      </p>
-
       <details className="method">
         <summary>Методика замера и исходные файлы</summary>
         <p>
-          За один проход применили первую подсказку для каждого замечания, включая те, что в
-          интерфейсе требуют подтверждения, и сравнили итоговую строку с допустимыми ответами.
-          Кнопка «Исправить всё» работает осторожнее и полностью исправляет 425 из 519 сообщений
-        </p>
-        <p>
-          MakeSenseCheck проверяли офлайн без ИИ (версия 2.8.1, коммит a362c62). Для сравнения взяли
-          сохранённые ответы локального LanguageTool 6.6 и nspell 2.1.5 с русским словарём
-          dictionary-ru, который проверяет только отдельные слова. Облачные и платные сервисы в тест
-          не включали
+          За один проход применяли первую подсказку для каждого замечания и сверяли результат с
+          эталоном. Кнопка «Исправить всё» работает осторожнее и полностью закрывает 274 из 500
+          сообщений при 0 испорченных чистых. Релиз 2.9.1 дорабатывался после разбора системных
+          промахов exam-2026, поэтому для честного «холодного» ориентира выше указан и нулевой
+          прогон 2.9.0 (324 из 500, F1 74,9 %)
         </p>
         <div className="method-links flex flex-wrap gap-x-7">
-          <a href={`${benchmark}/data/holdout.json`}>Сообщения и ответы (holdout.json)</a>
-          <a href={`${benchmark.replace('/blob/', '/tree/')}/results`}>Сохранённые ответы программ</a>
-          <a href={`${benchmark}/quality.mjs`}>Код замера (quality.mjs)</a>
-          <a href={`${benchmark}/batch.mjs`}>Сравнение проходов (batch.mjs)</a>
+          <a href={`${benchmarkBase}/exam-2026/README.md`}>Методика и корпус (exam-2026)</a>
+          <a href={`${benchmarkBase}/exam-2026/rows.json`}>1 000 сообщений (rows.json)</a>
+          <a href={`${benchmarkBase}/results/exam-2026-v2.9.0.json`}>
+            Отчёт 4 программ (exam-2026-v2.9.0.json)
+          </a>
+          <a href={`${benchmarkBase}/exam-2026/eval.mjs`}>Скрипт замера (eval.mjs)</a>
         </div>
       </details>
     </section>
