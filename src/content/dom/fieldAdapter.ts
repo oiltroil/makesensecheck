@@ -560,18 +560,20 @@ export interface ReplaceTextOptions {
 
 function dispatchMainWorldBridge(
   el: HTMLElement,
-  mode: 'api' | 'events',
+  mode: 'api' | 'beforeinput' | 'events',
   replacement: string,
   originalText: string,
   startOffset: number,
   endOffset: number
-): boolean {
+): { responded: boolean; handled: boolean } {
   const doc = el.ownerDocument || document;
   const requestId = `msc-br-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let responded = false;
   let handled = false;
   const onResult = (rawEv: Event) => {
     const ev = rawEv as CustomEvent<{ requestId?: string; ok?: boolean }>;
     if (ev.detail?.requestId === requestId) {
+      responded = true;
       handled = Boolean(ev.detail.ok);
     }
   };
@@ -596,7 +598,22 @@ function dispatchMainWorldBridge(
   } finally {
     doc.removeEventListener('msc:main-replace-result', onResult);
   }
-  return handled;
+  return { responded, handled };
+}
+
+type ReplacementStatus =
+  | { status: 'applied' }
+  | { status: 'rejected' }
+  | { status: 'pending'; expectedText: string };
+
+function waitForAsyncEditorCommit(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => window.setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
 }
 
 /**
@@ -615,7 +632,40 @@ export function replaceTextRange(
   const saved = captureEditorSelection(el);
   const x = el.scrollLeft;
   const y = el.scrollTop;
-  const replaced = performReplacement(el, startOffset, endOffset, replacement, options);
+  const outcome = performReplacement(el, startOffset, endOffset, replacement, options);
+  const replaced = outcome.status === 'applied';
+  if (el.isConnected) {
+    restoreEditorSelection(el, saved && replaced
+      ? mapEditorSelection(saved, startOffset, endOffset, replacement.length)
+      : saved);
+    el.scrollLeft = x;
+    el.scrollTop = y;
+  }
+  return replaced;
+}
+
+/**
+ * Async-aware version of replaceTextRange for editors (Lexical, Slate/React) that handle
+ * cancelable beforeinput synchronously but commit DOM mutations in the following microtask/frame.
+ */
+export async function replaceTextRangeAsync(
+  el: EditableElement,
+  startOffset: number,
+  endOffset: number,
+  replacement: string,
+  options: ReplaceTextOptions = {}
+): Promise<boolean> {
+  if (!el.isConnected || resolveEditableTarget(el) !== el ||
+      !Number.isInteger(startOffset) || !Number.isInteger(endOffset)) return false;
+  const saved = captureEditorSelection(el);
+  const x = el.scrollLeft;
+  const y = el.scrollTop;
+  const outcome = performReplacement(el, startOffset, endOffset, replacement, options);
+  let replaced = outcome.status === 'applied';
+  if (outcome.status === 'pending') {
+    await waitForAsyncEditorCommit();
+    replaced = el.isConnected && getFieldText(el) === outcome.expectedText;
+  }
   if (el.isConnected) {
     restoreEditorSelection(el, saved && replaced
       ? mapEditorSelection(saved, startOffset, endOffset, replacement.length)
@@ -632,22 +682,22 @@ function performReplacement(
   endOffset: number,
   replacement: string,
   options: ReplaceTextOptions
-): boolean {
+): ReplacementStatus {
   const allowDirectDomFallback = options.allowDirectDomFallback ?? true;
   if (isTextInputElement(el)) {
     const prevValue = el.value;
     if (startOffset < 0 || endOffset > prevValue.length || endOffset < startOffset) {
-      return false;
+      return { status: 'rejected' };
     }
 
     el.focus({ preventScroll: true });
-    if (!el.isConnected || el.value !== prevValue || !isTextInputElement(el)) return false;
+    if (!el.isConnected || el.value !== prevValue || !isTextInputElement(el)) return { status: 'rejected' };
 
     const nextValue =
       prevValue.slice(0, startOffset) + replacement + prevValue.slice(endOffset);
-    if (nextValue === prevValue) return true;
+    if (nextValue === prevValue) return { status: 'applied' };
     if ((el.maxLength >= 0 && nextValue.length > el.maxLength) ||
-        (el instanceof HTMLInputElement && /[\r\n]/.test(replacement))) return false;
+        (el instanceof HTMLInputElement && /[\r\n]/.test(replacement))) return { status: 'rejected' };
 
     // Respect application validators even when Chromium execCommand omits beforeinput.
     const doc = el.ownerDocument || document;
@@ -661,7 +711,7 @@ function performReplacement(
     }));
     if (!accepted || el.value !== prevValue || !el.isConnected || !isTextInputElement(el) ||
         !el.matches(':focus') || el.selectionStart !== startOffset || el.selectionEnd !== endOffset) {
-      return el.isConnected && el.value === nextValue;
+      return el.isConnected && el.value === nextValue ? { status: 'applied' } : { status: 'rejected' };
     }
 
     try {
@@ -670,7 +720,7 @@ function performReplacement(
       // The application accepted the change; the native setter is available as fallback.
     }
     if (el.value !== nextValue) {
-      if (el.value !== prevValue || !el.isConnected || !isTextInputElement(el)) return false;
+      if (el.value !== prevValue || !el.isConnected || !isTextInputElement(el)) return { status: 'rejected' };
       const proto =
         el instanceof HTMLTextAreaElement
           ? HTMLTextAreaElement.prototype
@@ -696,7 +746,7 @@ function performReplacement(
       }
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return el.isConnected && el.value === nextValue;
+    return el.isConnected && el.value === nextValue ? { status: 'applied' } : { status: 'rejected' };
   }
 
   // ContentEditable replacement (hardened for Lexical, Slate, ProseMirror, TipTap, Draft.js, Gmail, Telegram Web, UseDesk)
@@ -704,15 +754,15 @@ function performReplacement(
   const win = doc.defaultView || window;
   const beforeText = getFieldText(el);
   if (startOffset < 0 || endOffset > beforeText.length || endOffset < startOffset) {
-    return false;
+    return { status: 'rejected' };
   }
   let targetSlice = beforeText.slice(startOffset, endOffset);
   // Never wipe out non-editable inline mention chips / attachments (\uFFFC)
   if (targetSlice.includes('\uFFFC')) {
-    return false;
+    return { status: 'rejected' };
   }
   let range = createContentEditableRange(el, startOffset, endOffset);
-  if (!range) return false;
+  if (!range) return { status: 'rejected' };
   // Limit changes spanning markup to the actual difference. Never flatten mixed styles.
   if (range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) {
     let prefix = 0;
@@ -731,7 +781,7 @@ function performReplacement(
     endOffset -= suffix;
     targetSlice = beforeText.slice(startOffset, endOffset);
     range = createContentEditableRange(el, startOffset, endOffset);
-    if (!range || range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) return false;
+    if (!range || range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) return { status: 'rejected' };
   }
 
   const rangeMatchesTarget = (candidate: Range | null): boolean => {
@@ -744,14 +794,20 @@ function performReplacement(
   // Hard integrity guard: verify the DOM Range text matches the exact logical slice before mutating!
   // Prevents slicing the wrong characters in ProseMirror/TipTap when DOM nodes have zero-width chars or inline wrappers.
   if (!rangeMatchesTarget(range)) {
-    return false;
+    return { status: 'rejected' };
   }
 
   const expectedText =
     beforeText.slice(0, startOffset) + replacement + beforeText.slice(endOffset);
-  if (beforeText === expectedText) return true;
+  if (beforeText === expectedText) return { status: 'applied' };
 
   const verifyApplied = () => el.isConnected && getFieldText(el) === expectedText;
+  const finishHandled = (): ReplacementStatus =>
+    verifyApplied()
+      ? { status: 'applied' }
+      : getFieldText(el) === beforeText
+        ? { status: 'pending', expectedText }
+        : { status: 'rejected' };
 
   const selectRangeAndNotify = (r: Range) => {
     el.focus({ preventScroll: true });
@@ -791,23 +847,45 @@ function performReplacement(
   };
 
   const sel = win.getSelection();
-  if (!selectRangeAndNotify(range)) return false;
+  if (!selectRangeAndNotify(range)) return { status: 'rejected' };
 
   // Stage 0: MAIN-world native editor API bridge (CKEditor 5, Quill, ProseMirror/TipTap, TinyMCE, CKEditor 4, Froala).
   // Uses the editor's official model/transaction API directly so strict WYSIWYG editors never revert DOM changes.
   let replaced = false;
-  if (dispatchMainWorldBridge(el, 'api', replacement, targetSlice, startOffset, endOffset) ||
-      getFieldText(el) !== beforeText) return verifyApplied();
+  if (dispatchMainWorldBridge(el, 'api', replacement, targetSlice, startOffset, endOffset).handled ||
+      getFieldText(el) !== beforeText) return finishHandled();
 
-  // Stage 1: For strict CKEditor 5 (HelpDeskEddy), Lexical, Slate, Notion, and Quill editors that ignore execCommand,
-  // dispatch cancelable beforeinput with targetRanges (StaticRange) on the deepest range container.
+  // Stage 1: For strict Lexical, Slate, Notion, and custom editors that rely on beforeinput + getTargetRanges().
+  // Try MAIN-world beforeinput first so Chrome does NOT strip StaticRange targetRanges / DataTransfer across worlds.
+  let bridgeHandledBeforeInput = false;
   if (!replaced) {
+    const retryRange = createContentEditableRange(el, startOffset, endOffset);
+    if (!rangeMatchesTarget(retryRange)) {
+      return { status: 'rejected' };
+    }
+    if (!selectRangeAndNotify(retryRange!)) return { status: 'rejected' };
+    const bridgeRes = dispatchMainWorldBridge(
+      el,
+      'beforeinput',
+      replacement,
+      targetSlice,
+      startOffset,
+      endOffset
+    );
+    bridgeHandledBeforeInput = bridgeRes.responded;
+    if (bridgeRes.handled || getFieldText(el) !== beforeText) {
+      return finishHandled();
+    }
+  }
+
+  // Stage 1b: Isolated-world beforeinput fallback (when MAIN-world bridge is unavailable, e.g. unit/jsdom tests).
+  if (!replaced && !bridgeHandledBeforeInput) {
     for (const inputType of ['insertText', 'insertReplacementText'] as const) {
       const retryRange = createContentEditableRange(el, startOffset, endOffset);
       if (!rangeMatchesTarget(retryRange)) {
-        return false;
+        return { status: 'rejected' };
       }
-      if (!selectRangeAndNotify(retryRange!)) return false;
+      if (!selectRangeAndNotify(retryRange!)) return { status: 'rejected' };
       const targetEl = getDispatchTarget(retryRange!);
       try {
         const dt = typeof DataTransfer === 'function' ? new DataTransfer() : undefined;
@@ -823,7 +901,7 @@ function performReplacement(
           dataTransfer: inputType === 'insertReplacementText' ? dt : undefined,
           targetRanges: buildTargetRanges(retryRange!),
         });
-        if (!targetEl.dispatchEvent(beforeInputEv)) return verifyApplied();
+        if (!targetEl.dispatchEvent(beforeInputEv)) return finishHandled();
         replaced = verifyApplied();
         if (replaced) break;
       } catch {
@@ -835,7 +913,7 @@ function performReplacement(
   // Stage 2: Let Chromium maintain the native undo transaction after validators accepted the edit.
   if (!replaced) {
     const nativeRange = createContentEditableRange(el, startOffset, endOffset);
-    if (!nativeRange || !selectRangeAndNotify(nativeRange)) return false;
+    if (!nativeRange || !selectRangeAndNotify(nativeRange)) return { status: 'rejected' };
     try {
       doc.execCommand('insertText', false, replacement);
       replaced = verifyApplied();
@@ -848,9 +926,9 @@ function performReplacement(
   if (!replaced) {
     const retryRange = createContentEditableRange(el, startOffset, endOffset);
     if (!rangeMatchesTarget(retryRange)) {
-      return false;
+      return { status: 'rejected' };
     }
-    if (!selectRangeAndNotify(retryRange!)) return false;
+    if (!selectRangeAndNotify(retryRange!)) return { status: 'rejected' };
     const targetEl = getDispatchTarget(retryRange!);
     try {
       const dt = new DataTransfer();
@@ -861,7 +939,7 @@ function performReplacement(
         composed: true,
         clipboardData: dt,
       });
-      if (!targetEl.dispatchEvent(pasteEv)) return verifyApplied();
+      if (!targetEl.dispatchEvent(pasteEv)) return finishHandled();
       replaced = verifyApplied();
     } catch {
       replaced = false;
@@ -873,9 +951,9 @@ function performReplacement(
   if (!replaced) {
     const retryRange = createContentEditableRange(el, startOffset, endOffset);
     if (retryRange && rangeMatchesTarget(retryRange)) {
-      if (!selectRangeAndNotify(retryRange)) return false;
-      if (dispatchMainWorldBridge(el, 'events', replacement, targetSlice, startOffset, endOffset)) {
-        return verifyApplied();
+      if (!selectRangeAndNotify(retryRange)) return { status: 'rejected' };
+      if (dispatchMainWorldBridge(el, 'events', replacement, targetSlice, startOffset, endOffset).handled) {
+        return finishHandled();
       }
     }
   }
@@ -884,7 +962,7 @@ function performReplacement(
   if (!replaced && allowDirectDomFallback) {
     const fallbackRange = createContentEditableRange(el, startOffset, endOffset);
     if (!fallbackRange || !rangeMatchesTarget(fallbackRange)) {
-      return false;
+      return { status: 'rejected' };
     }
     fallbackRange.deleteContents();
     const textNode = doc.createTextNode(replacement);
@@ -911,7 +989,7 @@ function performReplacement(
     replaced = verifyApplied();
   }
 
-  return replaced;
+  return replaced ? { status: 'applied' } : { status: 'rejected' };
 }
 
 export interface EditorSelection {

@@ -158,6 +158,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
     issues,
     issuesRef,
     observedTextRef,
+    editingRef,
     isFieldSurfaceDark,
     onFieldDisconnectedRef,
     onScheduleChecksRef,
@@ -314,14 +315,16 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
     [resetPreSendBypass]
   );
 
-  // Suppress only synchronous events from our own operation. The next keystroke must invalidate it.
+  // Suppress only events from our own edit transaction; release once all patches commit.
   const markExtensionEdit = useCallback(
     (el: EditableElement) => {
       cancelChecks(el);
       editingRef.current = true;
-      queueMicrotask(() => {
-        editingRef.current = false;
-      });
+      return () => {
+        queueMicrotask(() => {
+          editingRef.current = false;
+        });
+      };
     },
     [cancelChecks]
   );

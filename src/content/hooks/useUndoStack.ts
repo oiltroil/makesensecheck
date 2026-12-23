@@ -4,6 +4,7 @@ import {
   getFieldText,
   isTextInputElement,
   replaceTextRange,
+  replaceTextRangeAsync,
   type EditorSelection,
   captureEditorSelection,
   mapEditorSelection,
@@ -37,8 +38,22 @@ export function replayEdits(text: string, ops: UndoOp[]): string | null {
   return parts.reverse().join('');
 }
 
+function waitForEditorCommit(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => window.setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 /** One native transaction in plain fields; local patches only for rich text. */
-export function applyFieldEdits(el: EditableElement, text: string, ops: UndoOp[]): UndoSnapshot | null {
+export async function applyFieldEdits(
+  el: EditableElement,
+  text: string,
+  ops: UndoOp[]
+): Promise<UndoSnapshot | null> {
   const expected = replayEdits(text, ops);
   if (!ops.length || expected === null || expected === text || getFieldText(el) !== text) return null;
   const selection = captureEditorSelection(el);
@@ -53,8 +68,17 @@ export function applyFieldEdits(el: EditableElement, text: string, ops: UndoOp[]
     return { text, selection, ops };
   }
   const applied: UndoOp[] = [];
-  for (const op of ops) {
-    if (!replaceTextRange(el, op.start, op.start + op.originalFragment.length, op.replacement)) {
+  for (let idx = 0; idx < ops.length; idx++) {
+    if (idx > 0) {
+      // Async-reconciling editors (Lexical, Slate/React) commit DOM + selection asynchronously.
+      // Wait for commit before the next patch so getTargetRanges() maps to fresh DOM nodes.
+      await waitForEditorCommit();
+      if (!el.isConnected || getFieldText(el) !== replayEdits(text, applied)) {
+        break;
+      }
+    }
+    const op = ops[idx];
+    if (!(await replaceTextRangeAsync(el, op.start, op.start + op.originalFragment.length, op.replacement))) {
       if (getFieldText(el) !== replayEdits(text, applied)) return null;
       continue;
     }
@@ -85,7 +109,7 @@ export function useUndoStack() {
     setCanUndo(true);
   }, []);
 
-  const restoreLatestSnapshot = useCallback((el: EditableElement): boolean => {
+  const restoreLatestSnapshot = useCallback(async (el: EditableElement): Promise<boolean> => {
     const stack = stackByFieldRef.current.get(el);
     if (!stack || stack.length === 0) {
       setCanUndo(false);
@@ -107,8 +131,12 @@ export function useUndoStack() {
       if (!replaceTextRange(el, 0, expected.length, snap.text)) return false;
     } else {
       for (let i = snap.ops.length - 1; i >= 0; i--) {
+        if (i < snap.ops.length - 1) {
+          await waitForEditorCommit();
+          if (!el.isConnected) return false;
+        }
         const op = snap.ops[i];
-        if (!replaceTextRange(el, op.start, op.start + op.replacement.length, op.originalFragment)) {
+        if (!(await replaceTextRangeAsync(el, op.start, op.start + op.replacement.length, op.originalFragment))) {
           return false;
         }
       }

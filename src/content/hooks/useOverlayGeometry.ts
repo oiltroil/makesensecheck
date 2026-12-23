@@ -26,6 +26,7 @@ interface UseOverlayGeometryOptions {
   issues: TextIssue[];
   issuesRef: React.MutableRefObject<TextIssue[]>;
   observedTextRef: React.MutableRefObject<string>;
+  editingRef: React.MutableRefObject<boolean>;
   isFieldSurfaceDark: boolean;
   onFieldDisconnectedRef: React.MutableRefObject<() => void>;
   onScheduleChecksRef: React.MutableRefObject<(el: EditableElement) => void>;
@@ -38,6 +39,7 @@ export function useOverlayGeometry({
   issues,
   issuesRef,
   observedTextRef,
+  editingRef,
   isFieldSurfaceDark,
   onFieldDisconnectedRef,
   onScheduleChecksRef,
@@ -210,7 +212,7 @@ export function useOverlayGeometry({
         onFieldDisconnectedRef.current();
         return;
       }
-      if (observedTextRef.current !== getFieldText(activeField)) {
+      if (!editingRef.current && observedTextRef.current !== getFieldText(activeField)) {
         onScheduleChecksRef.current(activeField);
       }
       scheduleGeometryRefresh();
@@ -241,6 +243,7 @@ export function useOverlayGeometry({
   }, [
     activeField,
     activeFieldRef,
+    editingRef,
     observedTextRef,
     onFieldDisconnectedRef,
     onScheduleChecksRef,

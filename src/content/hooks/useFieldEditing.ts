@@ -42,11 +42,11 @@ interface UseFieldEditingOptions {
   observedTextRef: React.MutableRefObject<string>;
   composingRef: React.MutableRefObject<boolean>;
   editingRef: React.MutableRefObject<boolean>;
-  markExtensionEdit: (el: EditableElement) => void;
+  markExtensionEdit: (el: EditableElement) => () => void;
   refreshAfterEdit: (el: EditableElement, preserveLlm?: boolean) => void;
   scheduleChecksForField: (el: EditableElement) => void;
   pushRawSnapshot: (el: EditableElement, snapshot: UndoSnapshot) => void;
-  restoreLatestSnapshot: (el: EditableElement) => boolean;
+  restoreLatestSnapshot: (el: EditableElement) => Promise<boolean>;
   setIssues: React.Dispatch<React.SetStateAction<TextIssue[]>>;
   setActivePopover: React.Dispatch<
     React.SetStateAction<{
@@ -163,38 +163,49 @@ export function useFieldEditing({
     const el = activeFieldRef.current;
     if (!el || !el.isConnected || editingRef.current || composingRef.current ||
         resolveEditableTarget(el) !== el) return;
-    markExtensionEdit(el);
+    const releaseEdit = markExtensionEdit(el);
     acceptedFragmentsByFieldRef.current.delete(el);
-    const restored = restoreLatestSnapshot(el);
-    if (!restored) showToast('warning', 'Не удалось отменить правку. Проверьте текущий текст.');
-    setIssues([]);
-    refreshAfterEdit(el, false);
+    void (async () => {
+      try {
+        const restored = await restoreLatestSnapshot(el);
+        if (activeFieldRef.current !== el || !el.isConnected) return;
+        if (!restored) showToast('warning', 'Не удалось отменить правку. Проверьте текущий текст.');
+        setIssues([]);
+        refreshAfterEdit(el, false);
+      } finally {
+        releaseEdit();
+      }
+    })();
   }, [activeFieldRef, composingRef, editingRef, markExtensionEdit, refreshAfterEdit, restoreLatestSnapshot, setIssues, showToast]);
 
   const applyEdits = useCallback(
-    (el: EditableElement, text: string, ops: UndoOp[]) => {
+    async (el: EditableElement, text: string, ops: UndoOp[]): Promise<UndoOp[] | null> => {
       if (!el.isConnected || activeFieldRef.current !== el || composingRef.current ||
           editingRef.current || resolveEditableTarget(el) !== el) return null;
-      markExtensionEdit(el);
-      const snapshot = applyFieldEdits(el, text, ops);
-      if (activeFieldRef.current !== el || !el.isConnected) return null;
-      if (!snapshot) {
-        scheduleChecksForField(el);
-        const copyText = ops.length === 1 ? ops[0].replacement : '';
-        showToast('warning', 'Редактор отклонил правку. Проверьте текст.', 6000, copyText ? {
-          label: 'Копировать',
-          onClick: () => { void navigator.clipboard?.writeText(copyText).catch(() => {}); },
-        } : undefined);
-        return null;
+      const releaseEdit = markExtensionEdit(el);
+      try {
+        const snapshot = await applyFieldEdits(el, text, ops);
+        if (activeFieldRef.current !== el || !el.isConnected) return null;
+        if (!snapshot) {
+          scheduleChecksForField(el);
+          const copyText = ops.length === 1 ? ops[0].replacement : '';
+          showToast('warning', 'Редактор отклонил правку. Проверьте текст.', 6000, copyText ? {
+            label: 'Копировать',
+            onClick: () => { void navigator.clipboard?.writeText(copyText).catch(() => {}); },
+          } : undefined);
+          return null;
+        }
+        pushRawSnapshot(el, snapshot);
+        refreshAfterEdit(el);
+        return snapshot.ops;
+      } finally {
+        releaseEdit();
       }
-      pushRawSnapshot(el, snapshot);
-      refreshAfterEdit(el);
-      return snapshot.ops;
     },
     [activeFieldRef, composingRef, editingRef, markExtensionEdit, pushRawSnapshot, refreshAfterEdit, scheduleChecksForField, showToast]
   );
 
-  const applyIssues = useCallback((candidates: TextIssue[], singleReplacement?: string) => {
+  const applyIssues = useCallback(async (candidates: TextIssue[], singleReplacement?: string): Promise<boolean> => {
     const el = activeFieldRef.current;
     if (!el || !candidates.length || !el.isConnected || editingRef.current) return false;
     const text = getFieldText(el);
@@ -205,8 +216,8 @@ export function useFieldEditing({
 
     const chosen = chooseEdits(text, candidates, singleReplacement);
     if (!chosen.size) return false;
-    const applied = applyEdits(el, text, [...chosen.keys()]);
-    if (!applied) return false;
+    const applied = await applyEdits(el, text, [...chosen.keys()]);
+    if (!applied || activeFieldRef.current !== el || !el.isConnected) return false;
     const edits: AppliedEditMeta[] = applied.map(op => ({
       id: chosen.get(op)!.id,
       start: op.start,
@@ -237,23 +248,25 @@ export function useFieldEditing({
   const handleApplyReplacement = useCallback((issue: TextIssue, replacement: string) => {
     if (!issuesRef.current.some(i => i.id === issue.id && i.startOffset === issue.startOffset &&
         i.originalFragment === issue.originalFragment)) return;
-    applyIssues([issue], replacement);
+    void applyIssues([issue], replacement);
   }, [applyIssues, issuesRef]);
 
   const handleFixAll = useCallback((category?: IssueCategory) => {
     const candidates = issuesRef.current.filter(i => (!category || i.category === category) && isBatchFixable(i));
-    if (applyIssues(candidates) && !category && !issuesRef.current.length) setIsDrawerOpen(false);
+    void applyIssues(candidates).then((ok) => {
+      if (ok && !category && !issuesRef.current.length) setIsDrawerOpen(false);
+    });
   }, [applyIssues, issuesRef, setIsDrawerOpen]);
 
-  const replaceSelection = useCallback((
+  const replaceSelection = useCallback(async (
     el: EditableElement,
     selection: { start: number; end: number; text: string },
     replacement: string
-  ) => {
+  ): Promise<boolean> => {
     const { start, text: originalFragment } = selection;
     const text = getFieldText(el);
     if (text !== observedTextRef.current ||
-        !applyEdits(el, text, [{ start, originalFragment, replacement }])) return false;
+        !(await applyEdits(el, text, [{ start, originalFragment, replacement }]))) return false;
     setIssues([]);
     showToast('success', 'Фрагмент заменён.', 4500, { label: 'Отменить', onClick: handleUndo });
     return true;
@@ -265,10 +278,17 @@ export function useFieldEditing({
     const layoutIssues = issuesRef.current.filter(i =>
       i.id.startsWith('msc-local-layout-') && i.replacements.length > 0
     );
-    if (layoutIssues.length) return applyIssues(layoutIssues);
+    if (layoutIssues.length) {
+      void applyIssues(layoutIssues);
+      return true;
+    }
     const sel = getFieldSelection(el);
     const converted = sel?.text.trim() && convertTextLayout(sel.text);
-    return !!(sel && converted && replaceSelection(el, sel, converted));
+    if (sel && converted) {
+      void replaceSelection(el, sel, converted);
+      return true;
+    }
+    return false;
   }, [activeFieldRef, applyIssues, issuesRef, replaceSelection]);
 
   const handleIgnoreIssue = useCallback((issue: TextIssue) => {

@@ -7,16 +7,28 @@
 
 interface BridgeRequestDetail {
   requestId: string;
-  mode?: 'api' | 'events' | 'all';
+  mode?: 'api' | 'beforeinput' | 'events' | 'all';
   replacement: string;
   originalText: string;
   startOffset: number;
   endOffset: number;
 }
 
+interface CkEditor5TextLike {
+  getAttributes?: () => Iterable<[string, unknown]>;
+}
+
+interface CkEditor5ModelRange {
+  start?: {
+    textNode?: CkEditor5TextLike | null;
+    nodeAfter?: CkEditor5TextLike | null;
+    nodeBefore?: CkEditor5TextLike | null;
+  };
+}
+
 interface CkEditor5Instance {
   model?: {
-    change: (cb: (writer: { createText: (text: string) => unknown }) => void) => void;
+    change: (cb: (writer: { createText: (text: string, attrs?: Iterable<[string, unknown]>) => unknown }) => void) => void;
     insertContent: (content: unknown, selectable?: unknown) => void;
     document?: { selection?: unknown };
   };
@@ -28,7 +40,7 @@ interface CkEditor5Instance {
       };
     };
     mapper?: {
-      toModelRange?: (viewRange: unknown) => unknown;
+      toModelRange?: (viewRange: unknown) => CkEditor5ModelRange | null;
     };
   };
   execute?: (command: string, opts?: Record<string, unknown>) => void;
@@ -185,8 +197,14 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
           const viewRange = ck5.editing.view.domConverter.domRangeToView(domRange);
           const modelRange = ck5.editing.mapper.toModelRange(viewRange);
           if (modelRange) {
+            const startPos = modelRange.start;
+            const attrSource = startPos?.textNode ?? startPos?.nodeAfter ?? startPos?.nodeBefore;
+            const attrs =
+              attrSource && typeof attrSource.getAttributes === 'function'
+                ? Array.from(attrSource.getAttributes())
+                : undefined;
             ck5.model.change((writer) => {
-              ck5.model!.insertContent(writer.createText(replacement), modelRange);
+              ck5.model!.insertContent(writer.createText(replacement, attrs), modelRange);
             });
             return { ok: true, method: 'ckeditor5-domToModel' };
           }
@@ -291,14 +309,60 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
     }
   }
 
-  // 7. Generic MAIN-world ClipboardEvent('paste') + InputEvent('beforeinput')
-  //    (DataTransfer & StaticRange created in MAIN world are NOT stripped across worlds!)
+  // 7. Generic MAIN-world InputEvent('beforeinput') with REAL StaticRange targetRanges
+  //    (DataTransfer & StaticRange created in MAIN world are NOT stripped across worlds!
+  //     Critical for Lexical and Slate so they read getTargetRanges() and preserve inline marks.)
   const range = domRange;
   const targetEl: Element =
     range && range.startContainer.nodeType === Node.ELEMENT_NODE
       ? (range.startContainer as Element)
       : (range?.startContainer.parentElement ?? el);
 
+  if (mode === 'beforeinput' || mode === 'all') {
+    if (range) {
+      try {
+        const targetRanges =
+          typeof StaticRange === 'function'
+            ? [
+                new StaticRange({
+                  startContainer: range.startContainer,
+                  startOffset: range.startOffset,
+                  endContainer: range.endContainer,
+                  endOffset: range.endOffset,
+                }),
+              ]
+            : [];
+        const dt = new DataTransfer();
+        dt.setData('text/plain', replacement);
+        const inputTypes: Array<'deleteContentBackward' | 'insertText' | 'insertReplacementText'> =
+          replacement === '' && originalText.length > 0
+            ? ['deleteContentBackward', 'insertReplacementText', 'insertText']
+            : ['insertText', 'insertReplacementText'];
+        for (const inputType of inputTypes) {
+          const ev = new InputEvent('beforeinput', {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            inputType,
+            data: inputType === 'deleteContentBackward' ? null : replacement,
+            dataTransfer: inputType === 'insertReplacementText' ? dt : undefined,
+            targetRanges,
+          });
+          const notCanceled = targetEl.dispatchEvent(ev);
+          if (!notCanceled) {
+            return { ok: true, method: `main-beforeinput-${inputType}` };
+          }
+        }
+      } catch {
+        // Fall through
+      }
+    }
+    if (mode === 'beforeinput') {
+      return { ok: false, method: 'none' };
+    }
+  }
+
+  // 8. Generic MAIN-world ClipboardEvent('paste')
   try {
     const dt = new DataTransfer();
     dt.setData('text/plain', replacement);
@@ -316,42 +380,7 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
     // Fall through
   }
 
-  if (range) {
-    try {
-      const targetRanges =
-        typeof StaticRange === 'function'
-          ? [
-              new StaticRange({
-                startContainer: range.startContainer,
-                startOffset: range.startOffset,
-                endContainer: range.endContainer,
-                endOffset: range.endOffset,
-              }),
-            ]
-          : [];
-      const dt = new DataTransfer();
-      dt.setData('text/plain', replacement);
-      for (const inputType of ['insertText', 'insertReplacementText'] as const) {
-        const ev = new InputEvent('beforeinput', {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          inputType,
-          data: replacement,
-          dataTransfer: inputType === 'insertReplacementText' ? dt : undefined,
-          targetRanges,
-        });
-        const notCanceled = targetEl.dispatchEvent(ev);
-        if (!notCanceled) {
-          return { ok: true, method: `main-beforeinput-${inputType}` };
-        }
-      }
-    } catch {
-      // Fall through
-    }
-  }
-
-  // 8. Chromium legacy TextEvent('textInput') — triggers Blink's native typing path in Draft.js / Froala / Slate
+  // 9. Chromium legacy TextEvent('textInput') — triggers Blink's native typing path in Draft.js / Froala / Slate
   try {
     const textEv = document.createEvent('TextEvent') as Event & {
       initTextEvent?: (
