@@ -1,0 +1,516 @@
+{
+  "evaluatedAt": "2026-12-23T22:29:52.962Z",
+  "version": "2.9.0",
+  "rows": 1000,
+  "engines": [
+    {
+      "label": "MakeSenseCheck 2.9.0 (offline)",
+      "elapsedMs": 1015,
+      "stats": {
+        "full": 324,
+        "batch": 264,
+        "errTotal": 500,
+        "cleanTotal": 500,
+        "fullDamaged": 11,
+        "batchDamaged": 7
+      },
+      "allEdits": {
+        "correct": 342,
+        "precision": 89.76,
+        "recall": 64.29,
+        "f1": 74.92,
+        "top3": 65.23
+      },
+      "allStrict": {
+        "precision": 72.97,
+        "recall": 52.26,
+        "f1": 60.9,
+        "fpr": 2.2
+      },
+      "cleanFpr": 2.2,
+      "cleanSpellingFpr": 1.4,
+      "byCategory": {
+        "spelling": {
+          "correct": 272,
+          "precision": 90.97,
+          "recall": 71.2,
+          "f1": 79.88,
+          "top3": 72.51
+        },
+        "punctuation": {
+          "correct": 60,
+          "precision": 88.24,
+          "recall": 64.52,
+          "f1": 74.53,
+          "top3": 64.52
+        },
+        "logic": {
+          "correct": 3,
+          "precision": 60,
+          "recall": 8.11,
+          "f1": 14.29,
+          "top3": 8.11
+        },
+        "style": {
+          "correct": 7,
+          "precision": 77.78,
+          "recall": 35,
+          "f1": 48.28,
+          "top3": 35
+        }
+      },
+      "byDomain": {
+        "support": {
+          "fullOk": "75/100",
+          "cleanDamaged": "6/100",
+          "editsF1": 82.03,
+          "fpr": 6
+        },
+        "business": {
+          "fullOk": "62/100",
+          "cleanDamaged": "1/100",
+          "editsF1": 72.94,
+          "fpr": 1
+        },
+        "workchat": {
+          "fullOk": "75/100",
+          "cleanDamaged": "2/100",
+          "editsF1": 76.6,
+          "fpr": 2
+        },
+        "reports": {
+          "fullOk": "40/100",
+          "cleanDamaged": "0/100",
+          "editsF1": 55.63,
+          "fpr": 0
+        },
+        "everyday": {
+          "fullOk": "72/100",
+          "cleanDamaged": "2/100",
+          "editsF1": 82.35,
+          "fpr": 2
+        }
+      }
+    },
+    {
+      "label": "LanguageTool 6.6 (ru-RU)",
+      "elapsedMs": 133502,
+      "stats": {
+        "full": 210,
+        "batch": null,
+        "errTotal": 500,
+        "cleanTotal": 500,
+        "fullDamaged": 46,
+        "batchDamaged": null
+      },
+      "allEdits": {
+        "correct": 216,
+        "precision": 56.25,
+        "recall": 40.6,
+        "f1": 47.16,
+        "top3": 46.05
+      },
+      "allStrict": {
+        "precision": 61.98,
+        "recall": 44.74,
+        "f1": 51.97,
+        "fpr": 10.4
+      },
+      "cleanFpr": 10.4,
+      "cleanSpellingFpr": 9,
+      "byCategory": {
+        "spelling": {
+          "correct": 189,
+          "precision": 58.88,
+          "recall": 49.48,
+          "f1": 53.77,
+          "top3": 57.07
+        },
+        "punctuation": {
+          "correct": 26,
+          "precision": 78.79,
+          "recall": 27.96,
+          "f1": 41.27,
+          "top3": 27.96
+        },
+        "logic": {
+          "correct": 1,
+          "precision": 7.14,
+          "recall": 2.7,
+          "f1": 3.92,
+          "top3": 2.7
+        },
+        "style": {
+          "correct": 0,
+          "precision": 0,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        }
+      },
+      "byDomain": {
+        "support": {
+          "fullOk": "51/100",
+          "cleanDamaged": "9/100",
+          "editsF1": 58.1,
+          "fpr": 9
+        },
+        "business": {
+          "fullOk": "42/100",
+          "cleanDamaged": "6/100",
+          "editsF1": 44.85,
+          "fpr": 9
+        },
+        "workchat": {
+          "fullOk": "37/100",
+          "cleanDamaged": "17/100",
+          "editsF1": 38.5,
+          "fpr": 17
+        },
+        "reports": {
+          "fullOk": "32/100",
+          "cleanDamaged": "11/100",
+          "editsF1": 38.64,
+          "fpr": 13
+        },
+        "everyday": {
+          "fullOk": "48/100",
+          "cleanDamaged": "3/100",
+          "editsF1": 53.93,
+          "fpr": 4
+        }
+      }
+    },
+    {
+      "label": "Yandex.Speller (online API)",
+      "elapsedMs": 74326,
+      "stats": {
+        "full": 204,
+        "batch": null,
+        "errTotal": 500,
+        "cleanTotal": 500,
+        "fullDamaged": 14,
+        "batchDamaged": null
+      },
+      "allEdits": {
+        "correct": 232,
+        "precision": 86.89,
+        "recall": 43.61,
+        "f1": 58.07,
+        "top3": 43.98
+      },
+      "allStrict": {
+        "precision": 88.76,
+        "recall": 44.55,
+        "f1": 59.32,
+        "fpr": 2.8
+      },
+      "cleanFpr": 2.8,
+      "cleanSpellingFpr": 2.8,
+      "byCategory": {
+        "spelling": {
+          "correct": 232,
+          "precision": 86.89,
+          "recall": 60.73,
+          "f1": 71.49,
+          "top3": 61.26
+        },
+        "punctuation": {
+          "correct": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        },
+        "logic": {
+          "correct": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        },
+        "style": {
+          "correct": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        }
+      },
+      "byDomain": {
+        "support": {
+          "fullOk": "48/100",
+          "cleanDamaged": "3/100",
+          "editsF1": 68.11,
+          "fpr": 3
+        },
+        "business": {
+          "fullOk": "32/100",
+          "cleanDamaged": "3/100",
+          "editsF1": 47.22,
+          "fpr": 3
+        },
+        "workchat": {
+          "fullOk": "49/100",
+          "cleanDamaged": "4/100",
+          "editsF1": 61.64,
+          "fpr": 4
+        },
+        "reports": {
+          "fullOk": "28/100",
+          "cleanDamaged": "4/100",
+          "editsF1": 45.95,
+          "fpr": 4
+        },
+        "everyday": {
+          "fullOk": "47/100",
+          "cleanDamaged": "0/100",
+          "editsF1": 63.8,
+          "fpr": 0
+        }
+      }
+    },
+    {
+      "label": "nspell 2.1.5 + dictionary-ru",
+      "elapsedMs": 34398,
+      "stats": {
+        "full": 108,
+        "batch": null,
+        "errTotal": 500,
+        "cleanTotal": 500,
+        "fullDamaged": 78,
+        "batchDamaged": null
+      },
+      "allEdits": {
+        "correct": 136,
+        "precision": 27.93,
+        "recall": 25.56,
+        "f1": 26.69,
+        "top3": 29.51
+      },
+      "allStrict": {
+        "precision": 42.51,
+        "recall": 38.91,
+        "f1": 40.63,
+        "fpr": 30.2
+      },
+      "cleanFpr": 30.2,
+      "cleanSpellingFpr": 30.2,
+      "byCategory": {
+        "spelling": {
+          "correct": 136,
+          "precision": 27.93,
+          "recall": 35.6,
+          "f1": 31.3,
+          "top3": 41.1
+        },
+        "punctuation": {
+          "correct": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        },
+        "logic": {
+          "correct": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        },
+        "style": {
+          "correct": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": 0,
+          "top3": 0
+        }
+      },
+      "byDomain": {
+        "support": {
+          "fullOk": "29/100",
+          "cleanDamaged": "18/100",
+          "editsF1": 31.45,
+          "fpr": 40
+        },
+        "business": {
+          "fullOk": "25/100",
+          "cleanDamaged": "6/100",
+          "editsF1": 34.15,
+          "fpr": 13
+        },
+        "workchat": {
+          "fullOk": "9/100",
+          "cleanDamaged": "30/100",
+          "editsF1": 10.86,
+          "fpr": 42
+        },
+        "reports": {
+          "fullOk": "16/100",
+          "cleanDamaged": "15/100",
+          "editsF1": 23,
+          "fpr": 34
+        },
+        "everyday": {
+          "fullOk": "29/100",
+          "cleanDamaged": "9/100",
+          "editsF1": 36.56,
+          "fpr": 22
+        }
+      }
+    }
+  ],
+  "mscBatchEdits": {
+    "correct": 288,
+    "precision": 95.05,
+    "recall": 54.14,
+    "f1": 68.98,
+    "top3": 54.14
+  },
+  "mscCleanFpCount": 11,
+  "mscCleanFpSample": [
+    {
+      "id": "exam26-11ae7e741970",
+      "domain": "business",
+      "text": "Отчёт по завершению работ на второй очереди объекта передан заказчику в двух экземплярах.",
+      "issues": [
+        {
+          "id": "msc-local-gram-ph-6-6",
+          "cat": "spelling",
+          "frag": "по завершению",
+          "rep": "по завершении"
+        }
+      ]
+    },
+    {
+      "id": "exam26-34edf233aa1e",
+      "domain": "support",
+      "text": "По вашему обращению №55210 назначен приоритетный статус. Ожидайте звонка до восемнадцати часов.",
+      "issues": [
+        {
+          "id": "msc-local-typo-num-20",
+          "cat": "punctuation",
+          "frag": "№55210",
+          "rep": "№ 55210"
+        }
+      ]
+    },
+    {
+      "id": "exam26-3b12f39ac0b4",
+      "domain": "workchat",
+      "text": "Хотя срок сдачи уже близко, мы не будем жертвовать качеством кода.",
+      "issues": [
+        {
+          "id": "msc-local-syn-subject-20",
+          "cat": "spelling",
+          "frag": "близко",
+          "rep": "близок"
+        }
+      ]
+    },
+    {
+      "id": "exam26-578a23fce073",
+      "domain": "support",
+      "text": "По запросу №61508 мы направили вам дубликат электронного чека в формате PDF.",
+      "issues": [
+        {
+          "id": "msc-local-typo-num-11",
+          "cat": "punctuation",
+          "frag": "№61508",
+          "rep": "№ 61508"
+        }
+      ]
+    },
+    {
+      "id": "exam26-59ae274bc175",
+      "domain": "support",
+      "text": "Прежде чем обращаться в сервисный центр, убедитесь, что батарея заряжена хотя бы наполовину.",
+      "issues": [
+        {
+          "id": "msc-local-syn-tsya-11",
+          "cat": "spelling",
+          "frag": "обращаться",
+          "rep": "обращается"
+        }
+      ]
+    },
+    {
+      "id": "exam26-7663c5fabcdd",
+      "domain": "workchat",
+      "text": "Скрин добавил к карточке в Jira.",
+      "issues": [
+        {
+          "id": "msc-local-sp-0",
+          "cat": "spelling",
+          "frag": "Скрин",
+          "rep": "Серин"
+        }
+      ]
+    },
+    {
+      "id": "exam26-8d228bcc04af",
+      "domain": "support",
+      "text": "Спасибо за обращение! Инженер уже проверяет вашу заявку №90412 и скоро вернётся с ответом.",
+      "issues": [
+        {
+          "id": "msc-local-typo-num-56",
+          "cat": "punctuation",
+          "frag": "№90412",
+          "rep": "№ 90412"
+        }
+      ]
+    },
+    {
+      "id": "exam26-a550c186ade5",
+      "domain": "support",
+      "text": "Капча на странице входа не прогружается, если в браузере включён блокировщик рекламы.",
+      "issues": [
+        {
+          "id": "msc-local-sp-27",
+          "cat": "spelling",
+          "frag": "прогружается",
+          "rep": "погружается"
+        }
+      ]
+    },
+    {
+      "id": "exam26-b2832e9af4ab",
+      "domain": "support",
+      "text": "Здравствуйте, подскажите, пожалуйста, статус заказа №48291: курьер должен был приехать ещё до обеда.",
+      "issues": [
+        {
+          "id": "msc-local-typo-num-52",
+          "cat": "punctuation",
+          "frag": "№48291",
+          "rep": "№ 48291"
+        }
+      ]
+    },
+    {
+      "id": "exam26-b656cec22922",
+      "domain": "everyday",
+      "text": "Во-первых, в этом хостеле идеальная тишина, а во-вторых, метро находится в трёх минутах ходьбы.",
+      "issues": [
+        {
+          "id": "msc-local-sp-18",
+          "cat": "spelling",
+          "frag": "хостеле",
+          "rep": "хостили"
+        }
+      ]
+    },
+    {
+      "id": "exam26-fa3b671dbfb4",
+      "domain": "everyday",
+      "text": "В такой туман лучше не торопиться и ехать по трассе максимально осторожно.",
+      "issues": [
+        {
+          "id": "msc-local-syn-tsya-23",
+          "cat": "spelling",
+          "frag": "торопиться",
+          "rep": "торопится"
+        }
+      ]
+    }
+  ]
+}
