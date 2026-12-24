@@ -1,5 +1,6 @@
 import type { OllamaConfig, OllamaModelsResult } from '../types';
 import { redactErrorSecrets, validateProviderBaseUrl } from '../core/urlSafety';
+import { ensureStripExtensionOriginRule } from './originHeaderRule';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 function normalizeBaseUrl(url: string): string {
@@ -35,6 +36,8 @@ export async function callOllamaJson(
   let useDisableThink =
     OLLAMA_THINKING_MODEL_RE.test(model) && !ollamaNoThinkFlagModels.has(cacheKey);
   let useJsonSchema = Boolean(req.jsonSchema) && !ollamaNoSchemaModels.has(cacheKey);
+
+  await ensureStripExtensionOriginRule('ollama', baseUrl);
 
   const doFetch = async (): Promise<Response> => {
     try {

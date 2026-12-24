@@ -1,5 +1,6 @@
 import type { OllamaModelsResult, ProviderId } from '../types';
 import { redactErrorSecrets, validateProviderBaseUrl } from '../core/urlSafety';
+import { ensureStripExtensionOriginRule } from './originHeaderRule';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
 
 export interface OpenAiCompatConfig {
@@ -214,6 +215,10 @@ export async function callOpenAiCompatJson(
     }
     return JSON.stringify(payload);
   };
+
+  if (config.provider === 'custom') {
+    await ensureStripExtensionOriginRule('custom', baseUrl);
+  }
 
   const doFetch = async () => {
     try {
@@ -562,6 +567,7 @@ export async function fetchOpenAiCompatModels(
     if (!urlCheck.ok) {
       return { ok: false, models: [], error: urlCheck.error ?? 'Некорректный URL сервера.' };
     }
+    await ensureStripExtensionOriginRule('custom', baseUrl);
   }
 
   const endpoint =

@@ -78,6 +78,29 @@ const TAK_KAK_PREV_STOP = new Set(['и', 'а', 'но', 'или', 'не', 'ни',
 const UNCLOSED_PARENTHETICAL_RE =
   /(?<![А-Яа-яЁё,])([А-Яа-яЁё]{2,})\s+(как\s+всегда|как\s+обычно|как\s+правило|как\s+по\s+мне|как\s+говорится|пожалуйста|по-моему|к\s+сожалению|к\s+счастью|наверное|кажется|пожалуй|кстати|видимо|по-видимому|во-первых|во-вторых|в-третьих|короче\s+говоря|честно\s+говоря|собственно\s+говоря|между\s+прочим|одним\s+словом|кроме\s+того|более\s+того|скорее\s+всего|по\s+сути|без\s+сомнения|конечно|разумеется),/gi;
 
+// Sentence-initial unambiguous parenthetical expressions without comma
+// ("К сожалению мы не успеем" -> "К сожалению, мы не успеем", "Во-первых нужно..." -> "Во-первых, нужно...")
+const INTRO_PARENTHETICAL_START_RE =
+  /(?:^|(?<=[.!?\n][ \t]*))(К\s+сожалению|К\s+счастью|К\s+удивлению|К\s+стыду|Во-первых|Во-вторых|В-третьих|Честно\s+говоря|Короче\s+говоря|Собственно\s+говоря|Проще\s+говоря|Мягко\s+говоря|Грубо\s+говоря|Строго\s+говоря|Иначе\s+говоря|Между\s+прочим|Одним\s+словом|Кроме\s+того|Более\s+того|По\s+всей\s+видимости|По\s+всей\s+вероятности|Как\s+правило|Как\s+назло|Без\s+сомнения|Вне\s+сомнения|К\s+слову\s+сказать|Кстати\s+говоря|По-моему|По-твоему|По-вашему|Разумеется|Конечно)[ \t]+([А-Яа-яЁё0-9«"][А-Яа-яЁё0-9-]*)/g;
+
+// Mid-sentence unambiguous parenthetical expressions missing BOTH commas
+// ("Мы к сожалению не успеем" -> "Мы, к сожалению, не успеем", "Он по-моему ошибся" -> "Он, по-моему, ошибся")
+const UNWRAPPED_PARENTHETICAL_MID_RE =
+  /(?<![А-Яа-яЁё,])([А-Яа-яЁё]{2,})[ \t]+(к\s+сожалению|к\s+счастью|к\s+удивлению|во-первых|во-вторых|в-третьих|честно\s+говоря|короче\s+говоря|собственно\s+говоря|проще\s+говоря|мягко\s+говоря|грубо\s+говоря|строго\s+говоря|иначе\s+говоря|между\s+прочим|по\s+всей\s+видимости|по\s+всей\s+вероятности|как\s+правило|как\s+назло|без\s+сомнения|кстати\s+говоря|по-моему|по-твоему|по-вашему|разумеется)[ \t]+([А-Яа-яЁё0-9«"][А-Яа-яЁё0-9-]*)/gi;
+
+const PARENTHETICAL_NON_INTRO_PREV = new Set([
+  'путь', 'пути', 'дорога', 'дорогу', 'ключ', 'шаг', 'стремиться', 'стремится',
+  'идти', 'идёт', 'идет', 'вести', 'ведёт', 'ведет', 'привести', 'приведёт', 'приведет',
+  'прийти', 'пришёл', 'пришел', 'пришла', 'склонить', 'свести', 'принять', 'приняли',
+  'сделать', 'сделай', 'сделайте', 'сделал', 'сделала', 'сделали', 'вышло', 'вышел',
+  'получилось', 'будет', 'было', 'стало', 'решил', 'решила', 'решили',
+]);
+
+// Mid-sentence compound subordinating conjunctions without comma before them
+// ("Мы вышли несмотря на то что шёл дождь" -> "вышли, несмотря на то что")
+const COMPOUND_SUBORD_CONJ_RE =
+  /(?<![А-Яа-яЁё,])([А-Яа-яЁё]{2,})[ \t]+(несмотря\s+на\s+то\s+что|ввиду\s+того\s+что|благодаря\s+тому\s+что|из-за\s+того\s+что|вследствие\s+того\s+что)(?=[ \t]+[А-Яа-яЁё0-9])/gi;
+
 // Prepositional exclusionary phrase at sentence start: "Кроме нас кто-нибудь ещё..." -> "Кроме нас, ..."
 const KROME_START_RE =
   /(?:^|(?<=[.!?\n]\s*))(Кроме\s+(?:нас|вас|них|меня|тебя|него|неё|нее|того|этого|всего))\s+([а-яё]{2,})/g;
@@ -298,9 +321,75 @@ export function runRussianPunctuationCheck(
     );
   }
 
+  // 3c1a. Sentence-initial unambiguous parenthetical without comma
+  INTRO_PARENTHETICAL_START_RE.lastIndex = 0;
+  while ((m = INTRO_PARENTHETICAL_START_RE.exec(text)) !== null) {
+    const paren = m[1];
+    const parenLower = paren.toLowerCase().replace(/\s+/g, ' ');
+    const nextW = m[2].toLowerCase();
+    // "Кроме того что ..." / "Конечно же, ..." / "Конечно ли" guards
+    if (parenLower === 'кроме того' && /^(?:что|кто|какой|какая|какое|какие)$/.test(nextW)) continue;
+    if (parenLower === 'конечно' && /^(?:же|ли|ж)$/.test(nextW)) continue;
+    if (parenLower === 'по-моему' && /^(?:желанию|мнению|плану|расчёту|расчету|счёту|счету|заказу|запросу|выбору|совету|усмотрению|опыту|предложению)$/.test(nextW)) continue;
+    pushIssue(
+      `msc-local-p2-intro-start-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${paren}, ${m[2]}`],
+      `Вводное выражение «${paren}» в начале предложения выделяется запятой.`
+    );
+  }
+
+  // 3c1b. Mid-sentence unambiguous parenthetical missing BOTH commas
+  UNWRAPPED_PARENTHETICAL_MID_RE.lastIndex = 0;
+  while ((m = UNWRAPPED_PARENTHETICAL_MID_RE.exec(text)) !== null) {
+    const prevLower = m[1].toLowerCase();
+    const paren = m[2];
+    const parenLower = paren.toLowerCase().replace(/\s+/g, ' ');
+    const nextW = m[3];
+    const nextLower = nextW.toLowerCase();
+    if (PARENTHETICAL_PREV_STOP.has(prevLower) || PARENTHETICAL_NON_INTRO_PREV.has(prevLower)) continue;
+    if (parenLower === 'по-моему' && /^(?:желанию|мнению|плану|расчёту|расчету|счёту|счету|заказу|запросу|выбору|совету|усмотрению|опыту|предложению)$/.test(nextLower)) continue;
+    if (parenLower === 'к счастью' && dictionaryReadings(prevLower).some((p) => p.tag.POS === 'PREP')) continue;
+    if (parenLower === 'как правило' && prevLower === 'принять') continue;
+    // Skip if closing comma already exists (handled by UNCLOSED_PARENTHETICAL_RE)
+    const afterParen = text.slice(m.index + m[1].length + 1 + paren.length);
+    if (/^\s*,/.test(afterParen)) continue;
+    pushIssue(
+      `msc-local-p2-paren-mid-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${paren}, ${nextW}`],
+      `Вводное выражение «${paren}» в середине предложения выделяется запятыми с обеих сторон.`
+    );
+  }
+
+  // 3c1c. Mid-sentence compound subordinating conjunctions ("несмотря на то что", "ввиду того что", ...)
+  COMPOUND_SUBORD_CONJ_RE.lastIndex = 0;
+  while ((m = COMPOUND_SUBORD_CONJ_RE.exec(text)) !== null) {
+    const prevLower = m[1].toLowerCase();
+    if (TAK_KAK_PREV_STOP.has(prevLower)) continue;
+    pushIssue(
+      `msc-local-p2-subconj-${m.index}`,
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [`${m[1]}, ${m[2]}`],
+      `Перед составным подчинительным союзом «${m[2]}» ставится запятая.`
+    );
+  }
+
   // 3c2. Sentence-start exclusionary phrase "Кроме нас, ..."
   KROME_START_RE.lastIndex = 0;
   while ((m = KROME_START_RE.exec(text)) !== null) {
+    if (
+      m[1].toLowerCase().replace(/\s+/g, ' ') === 'кроме того' &&
+      /^(?:что|кто|какой|какая|какое|какие)$/i.test(m[2])
+    ) {
+      continue;
+    }
     pushIssue(
       `msc-local-p2-krome-${m.index}`,
       m.index,

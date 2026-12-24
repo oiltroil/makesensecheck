@@ -7,6 +7,10 @@ import {
   clearOpenAiCompatHintsCache,
   fetchOpenAiCompatModels,
 } from '../src/providers/openaiCompatProvider';
+import {
+  clearOriginHeaderRuleCache,
+  ensureStripExtensionOriginRule,
+} from '../src/providers/originHeaderRule';
 import { callGeminiJson } from '../src/providers/geminiProvider';
 import { callOllamaJson, clearOllamaCompatCache } from '../src/providers/ollamaProvider';
 import {
@@ -44,6 +48,7 @@ function okOpenAiResponse(content: string): Response {
 afterEach(() => {
   clearOpenAiCompatHintsCache();
   clearOllamaCompatCache();
+  clearOriginHeaderRuleCache();
   clearProviderLatencyCache();
   vi.unstubAllGlobals();
 });
@@ -498,5 +503,92 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
     });
     expect(second).toBe('{"issues":[]}');
     expect(sentMaxTokens).toEqual([350, 2560, 2560]);
+  });
+
+  it('регистрирует session DNR-правило снятия Origin только для custom/ollama и кэширует по origin', async () => {
+    const dnrCalls: unknown[] = [];
+    vi.stubGlobal('chrome', {
+      runtime: { id: 'test-ext-id-123' },
+      declarativeNetRequest: {
+        updateSessionRules: async (opts: unknown) => {
+          dnrCalls.push(opts);
+        },
+      },
+    });
+    vi.stubGlobal('fetch', async () => okOpenAiResponse('{"issues":[]}'));
+
+    await callOpenAiCompatJson(
+      {
+        provider: 'custom',
+        baseUrl: 'https://api.gateway.example/v1',
+        apiKey: 'sk-test-gateway',
+        model: 'gpt-6.2-sol',
+        requireApiKey: false,
+      },
+      { systemPrompt: 'sys', userPrompt: 'usr' }
+    );
+    expect(dnrCalls).toHaveLength(1);
+    expect(dnrCalls[0]).toEqual({
+      removeRuleIds: [9101],
+      addRules: [
+        {
+          id: 9101,
+          priority: 1,
+          action: {
+            type: 'modifyHeaders',
+            requestHeaders: [{ header: 'Origin', operation: 'remove' }],
+          },
+          condition: {
+            urlFilter: '|https://api.gateway.example/*',
+            initiatorDomains: ['test-ext-id-123'],
+            resourceTypes: ['xmlhttprequest', 'other'],
+          },
+        },
+      ],
+    });
+
+    // Repeat call for same origin hits cache (no redundant updateSessionRules)
+    await callOpenAiCompatJson(
+      {
+        provider: 'custom',
+        baseUrl: 'https://api.gateway.example/v1',
+        apiKey: 'sk-test-gateway',
+        model: 'gpt-6.2-sol',
+        requireApiKey: false,
+      },
+      { systemPrompt: 'sys', userPrompt: 'usr2' }
+    );
+    expect(dnrCalls).toHaveLength(1);
+
+    // Pollinations must NOT touch custom/ollama DNR slots
+    await callOpenAiCompatJson(
+      {
+        provider: 'pollinations',
+        baseUrl: 'https://gen.pollinations.ai/v1',
+        apiKey: 'sk_test_poll',
+        model: 'openai',
+        requireApiKey: true,
+      },
+      { systemPrompt: 'sys', userPrompt: 'usr3' }
+    );
+    expect(dnrCalls).toHaveLength(1);
+
+    // Changing custom origin replaces the custom slot rule cleanly
+    const updated = await ensureStripExtensionOriginRule('custom', 'https://other.gateway.example/v1');
+    expect(updated).toBe(true);
+    expect(dnrCalls).toHaveLength(2);
+    expect(dnrCalls[1]).toMatchObject({
+      removeRuleIds: [9101],
+      addRules: [{ id: 9101, condition: { urlFilter: '|https://other.gateway.example/*' } }],
+    });
+
+    // Ollama uses an independent slot (9102) so it never overwrites custom
+    const ollamaRule = await ensureStripExtensionOriginRule('ollama', 'http://localhost:11434');
+    expect(ollamaRule).toBe(true);
+    expect(dnrCalls).toHaveLength(3);
+    expect(dnrCalls[2]).toMatchObject({
+      removeRuleIds: [9102],
+      addRules: [{ id: 9102, condition: { urlFilter: '|http://localhost:11434/*' } }],
+    });
   });
 });

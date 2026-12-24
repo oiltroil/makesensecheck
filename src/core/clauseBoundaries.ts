@@ -548,7 +548,8 @@ export function clauseCommas(text: string, ts: Token[]): TextIssue[] {
     if (marker === 'что') {
       if (['бы', 'б', 'то', 'угодно', 'попало', 'ли', 'нибудь', 'за', 'только'].includes(n.lower)) continue;
       const demonstrative = ['то', 'того', 'тем', 'тому', 'том'].includes(l.lower) && before !== undefined &&
-        !['потому', 'вместо', 'для', 'от', 'из-за', 'ввиду', 'вследствие'].includes(before);
+        !['потому', 'вместо', 'для', 'от', 'из-за', 'ввиду', 'вследствие'].includes(before) &&
+        !(before === 'на' && ts[i - 3]?.lower === 'несмотря');
       const clauseNoun =
         l.parses.some(p => p.tag.POS === 'NOUN' && CLAUSE_NOUN_HEADS.has(p.normalize().word)) &&
         hasVerb(ts, i - 2, -1);

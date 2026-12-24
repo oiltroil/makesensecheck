@@ -31,6 +31,7 @@ const GERUND_IDIOM_STOP = new Set([
   'сломя', 'спустя', 'покладая', 'смыкая', 'затаив', 'положа', 'скрепя',
   'несмотря', 'благодаря', 'включая', 'исключая', 'начиная', 'кончая',
   'играючи', 'припеваючи', 'крадучись', 'очертя', 'разинув',
+  'говоря', 'выражаясь', 'судя',
 ]);
 
 function isAdversative(tokens: SynToken[], index: number): boolean {
@@ -74,7 +75,8 @@ function introducesClause(tokens: SynToken[], index: number): boolean {
   const correlative =
     (marker.lower === 'кто' && RELATIVE_HEADS.has(head.lower)) ||
     (marker.lower === 'что' && (OBJECT_HEADS.has(head.lower) || previous === 'настолько') &&
-      !['от', 'вместо', 'из-за', 'ввиду', 'вследствие', 'потому', 'несмотря'].includes(previous)) ||
+      !['от', 'вместо', 'из-за', 'ввиду', 'вследствие', 'потому', 'несмотря'].includes(previous) &&
+      !(previous === 'на' && tokens[index - 2]?.lower === 'несмотря')) ||
     (marker.lower === 'чтобы' && ['то', 'том', 'тем'].includes(head.lower) &&
       ['на', 'в', 'за', 'к'].includes(previous));
   if (correlative && NON_CLAUSAL_TAILS.has(first.lower)) return false;

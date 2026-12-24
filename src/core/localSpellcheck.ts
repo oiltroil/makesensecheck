@@ -970,18 +970,37 @@ export async function runLocalSpellcheck(
         });
       }
 
-      // B5. Hyphen with spaces instead of Russian em-dash: " - " -> " — " (opt-in editorial toggle)
-      if (options.enableAutoDash ?? false) {
-        const hyphenAsDash = /([А-Яа-яЁё0-9»)]) - ([А-Яа-яЁё0-9«(])/g;
+      // B5. Hyphen (or double-hyphen) with spaces instead of Russian em-dash: " - " / " -- " -> " — "
+      // Works after Cyrillic, @mentions, #hashtags, Latin brands (Telegram - это...), quotes and parens,
+      // while skipping arithmetic ("10 - 5"), pure non-Cyrillic code/CLI, and masked code/URL spans.
+      if ((options.enableAutoDash ?? false) && /[А-Яа-яЁё]/.test(text)) {
+        const hyphenAsDash = /(?<=[^\s])([ \t]+-{1,2}[ \t]+)(?=[^\s])/g;
         while ((m = hyphenAsDash.exec(text)) !== null) {
-          const start = m.index + m[1].length;
-          const end = start + 3; // " - "
+          const start = m.index;
+          const dashSpan = m[1];
+          const end = start + dashSpan.length;
+          const leftChar = text[start - 1] ?? '';
+          const rightChar = text[end] ?? '';
+          // Only check mask on the dash span itself (NOT on an adjacent @mention / #hashtag!)
           if (isMasked(start, end)) continue;
+          // Skip arithmetic subtraction ("10 - 5", "2026 - 2024")
+          if (/\d/.test(leftChar) && /\d/.test(rightChar)) continue;
+          // Require prose-like boundary characters (avoid ASCII art, arrows, bullets)
+          if (!/[А-Яа-яЁёA-Za-z0-9»)"\uFFFC]/.test(leftChar) || !/[А-Яа-яЁёA-Za-z0-9«("\uFFFC]/.test(rightChar)) {
+            continue;
+          }
+          // Require Cyrillic on at least one neighboring word (so English/CLI "foo - bar" or "cmd - v" isn't touched)
+          const leftWord = text.slice(Math.max(0, start - 32), start).match(/[\p{L}\p{N}_@#-]+$/u)?.[0] ?? '';
+          const rightWord = text.slice(end, Math.min(text.length, end + 32)).match(/^[\p{L}\p{N}_@#-]+/u)?.[0] ?? '';
+          const hasNeighborCyrillic = /[А-Яа-яЁё]/.test(leftWord) || /[А-Яа-яЁё]/.test(rightWord);
+          if (!hasNeighborCyrillic) continue;
+          // Avoid single-letter Latin CLI flags after spaces ("флаг - v")
+          if (dashSpan.trim() === '-' && /^[A-Za-z]$/.test(rightWord)) continue;
           issues.push({
             id: `msc-local-p-dash-${start}`,
             category: 'punctuation',
-            originalFragment: ' - ',
-            contextSnippet: getContextSnippet(text, m.index, m.index + m[0].length),
+            originalFragment: dashSpan,
+            contextSnippet: getContextSnippet(text, Math.max(0, start - 16), Math.min(text.length, end + 16)),
             replacements: [' — '],
             explanation: 'В русском тексте между словами вместо дефиса используется длинное тире (—).',
             startOffset: start,

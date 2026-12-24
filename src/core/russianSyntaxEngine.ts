@@ -18,6 +18,7 @@ import {
   checkParticipleAndGerundPunctuation,
 } from './syntax/clausePunctuationRules';
 import { resolveTsyaClauseIssue } from './syntax/tsyaClauseRules';
+import { checkVocativePunctuation } from './syntax/vocativeRules';
 
 export { allowsObjectCase, governedCase, type RussianSyntaxOptions };
 
@@ -105,6 +106,9 @@ export function runRussianSyntaxCheck(
     }
   }
 
-  if (options.enablePunctuation) issues.push(...clauseCommas(text, tokens));
+  if (options.enablePunctuation) {
+    checkVocativePunctuation(tokens, text, pushIssue);
+    issues.push(...clauseCommas(text, tokens));
+  }
   return issues;
 }

@@ -431,3 +431,63 @@ test('прогрессивная выдача замечаний показыв�
   await expect(host).toContainText('повтор', { timeout: 10_000 });
   await page.close();
 });
+
+test('снимает заголовок Origin: chrome-extension:// для кастомного OpenAI-шлюза в реальном Chromium', async () => {
+  let receivedOrigin: string | undefined = '__unset__';
+  const strictServer = http.createServer(async (req, res) => {
+    for await (const _chunk of req) { /* drain */ }
+    receivedOrigin = req.headers.origin;
+    if (req.headers.origin) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'internal_error', message: 'Внутренняя ошибка сервиса' } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        id: 'resp_fixture',
+        object: 'chat.completion',
+        choices: [{ index: 0, message: { role: 'assistant', content: '{"status":"ok","lang":"ru"}' }, finish_reason: 'stop' }],
+      })
+    );
+  });
+  // declarativeNetRequestWithHostAccess applies only to origins with granted host permission
+  // (manifest.json declares http://127.0.0.1:1234/* and http://127.0.0.1:11434/*).
+  const listenOnPermittedPort = async (ports: number[]): Promise<number> => {
+    for (const port of ports) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          strictServer.once('error', reject);
+          strictServer.listen(port, '127.0.0.1', () => {
+            strictServer.off('error', reject);
+            resolve();
+          });
+        });
+        return port;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw err;
+      }
+    }
+    throw new Error('No permitted loopback port (1234/11434) available for fixture');
+  };
+  const port = await listenOnPermittedPort([1234, 11434]);
+  const strictBaseUrl = `http://127.0.0.1:${port}/v1`;
+
+  try {
+    const result = await options.evaluate(url =>
+      chrome.runtime.sendMessage({
+        type: 'msc:test-provider',
+        provider: 'custom',
+        overrideConfig: {
+          baseUrl: url,
+          apiKey: 'sk-fixture-strict-origin',
+          model: 'gpt-6.2-sol',
+        },
+      }), strictBaseUrl) as { ok: boolean; message: string };
+
+    expect(result.ok, result.message).toBe(true);
+    expect(receivedOrigin).toBeUndefined();
+  } finally {
+    strictServer.close();
+  }
+});

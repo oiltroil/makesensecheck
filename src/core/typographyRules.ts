@@ -262,9 +262,12 @@ export function applyRussianTypograf(
   working = working.replace(/"([^"\n]+)"/g, '«$1»');
   working = working.replace(/«([^»\n]*?)«([^»\n]+?)»([^»\n]*?)»/g, '«$1„$2“$3»');
 
-  // 4. Hyphen with spaces -> em dash (respecting enableAutoDash)
+  // 4. Hyphen with spaces -> em dash (respecting enableAutoDash; also handles @mentions/placeholders & Latin brands)
   if (enableAutoDash) {
-    working = working.replace(/([А-Яа-яЁё0-9»)])[ \t]+-[ \t]+([А-Яа-яЁё0-9«(])/g, '$1 — $2');
+    working = working.replace(
+      /([А-Яа-яЁёA-Za-z0-9»)"\uE001\uFFFC])[ \t]+-{1,2}[ \t]+([А-Яа-яЁёA-Za-z0-9«("\uE000\uFFFC])/g,
+      (full, left, right) => (/\d/.test(left) && /\d/.test(right) ? full : `${left} — ${right}`)
+    );
   }
 
   // 5. Numeric ranges -> en-dash

@@ -882,6 +882,16 @@ export function runRussianGrammarCheck(
       if (/^(?:от|из|для|всем|тебе|вам|родным|дому|передай|передали|пришёл|пришел|прислал[аи]?)$/i.test(nextWord)) continue;
       if (dictionaryReadings(nextWord).some(p => p.tag.CAse === 'datv')) continue;
       if (greeting.includes(' ') && dictionaryReadings(nextWord).some(p => p.tag.PErs === '3per')) continue;
+      // When a vocative follows the greeting mid-sentence ("Привет Соня как дела?"),
+      // let vocativeRules wrap both commas cleanly in one edit ("Привет, Соня, как").
+      const afterMatch = text.slice(m.index + m[0].length);
+      if (
+        /^[ \t]+[А-Яа-яЁё]/.test(afterMatch) &&
+        (COMMON_RU_NAMES_SET.has(nextWord.toLowerCase()) ||
+          /^(?:мама|мамочка|мам|папа|папочка|пап|коллеги|друзья|ребята|ребят|бабушка|дедушка)$/i.test(nextWord))
+      ) {
+        continue;
+      }
       pushIssue(
         `msc-local-gram-cm-greet-${m.index}`,
         'punctuation',
