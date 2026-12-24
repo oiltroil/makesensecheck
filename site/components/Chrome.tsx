@@ -40,7 +40,7 @@ export function Header({ quiet = false }: QuietProps) {
         <meta property="og:image:height" content="640" />
         <meta
           property="og:image:alt"
-          content="Поле правок — морская свинка на стопке рукописей с красным карандашом"
+          content="Поле правок: морская свинка в сумеречной траве и заголовок MakeSenseCheck"
         />
         <meta name="twitter:card" content="summary_large_image" />
         <meta

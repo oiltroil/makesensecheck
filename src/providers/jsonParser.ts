@@ -18,14 +18,68 @@ const VALID_SENTIMENTS = new Set<DetectedTone['sentiment']>([
   'caution',
 ]);
 
+function findLastBalancedJsonObject(text: string): Record<string, unknown> | null {
+  let depth = 0;
+  let inString = false;
+  let endIdx = -1;
+
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '"' && !isEscapedBackwards(text, i)) {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '}') {
+      if (depth === 0) endIdx = i;
+      depth++;
+    } else if (ch === '{') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && endIdx !== -1) {
+          const candidate = text.slice(i, endIdx + 1);
+          try {
+            const parsed = JSON.parse(candidate);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              return parsed as Record<string, unknown>;
+            }
+          } catch {
+            // Try earlier object if this block wasn't valid JSON
+          }
+          endIdx = -1;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function isEscapedBackwards(text: string, quoteIdx: number): boolean {
+  let backslashes = 0;
+  for (let j = quoteIdx - 1; j >= 0 && text[j] === '\\'; j--) {
+    backslashes++;
+  }
+  return backslashes % 2 === 1;
+}
+
 /**
  * Extracts a JSON object from potentially noisy LLM output
- * (handles <think>...</think> blocks, markdown ```json fences, or extra text).
+ * (handles <think>...</think> blocks, stray unclosed </think> preambles,
+ * markdown ```json fences, or extra text with braces before the JSON payload).
  */
 export function extractJsonObject(raw: string): Record<string, unknown> {
-  const cleaned = raw
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .trim();
+  let cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  // Some OpenAI-compatible proxies strip the opening <think> tag of reasoning models
+  // and leave only the closing </think> tag before the actual JSON payload.
+  const orphanCloseThink = cleaned.lastIndexOf('</think>');
+  if (orphanCloseThink !== -1) {
+    cleaned = cleaned.slice(orphanCloseThink + '</think>'.length).trim();
+  }
 
   // Direct parse first
   try {
@@ -37,11 +91,13 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
     // Continue to extraction fallbacks
   }
 
-  // Extract fenced ```json ... ``` block
-  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch?.[1]) {
+  // Extract fenced ```json ... ``` block (prefer last fence if reasoning preceded it)
+  const fenceMatches = Array.from(cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi));
+  for (let i = fenceMatches.length - 1; i >= 0; i--) {
+    const block = fenceMatches[i][1]?.trim();
+    if (!block) continue;
     try {
-      const parsed = JSON.parse(fenceMatch[1].trim());
+      const parsed = JSON.parse(block);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return parsed as Record<string, unknown>;
       }
@@ -50,14 +106,20 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
     }
   }
 
-  // Balanced braces extraction
+  // Outer braces extraction
   const firstBrace = cleaned.indexOf('{');
   const lastBrace = cleaned.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
     const candidate = cleaned.slice(firstBrace, lastBrace + 1);
-    const parsed = JSON.parse(candidate);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Fallback: reasoning preamble may contain stray '{...}' before the final JSON object
+      const balanced = findLastBalancedJsonObject(cleaned);
+      if (balanced) return balanced;
     }
   }
 

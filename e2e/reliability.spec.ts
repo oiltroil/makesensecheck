@@ -9,6 +9,7 @@ let context: BrowserContext;
 let options: Page;
 let server: http.Server;
 let answer: unknown;
+let customHandler: ((raw: string) => Promise<unknown> | unknown) | null = null;
 let requests: string[];
 let baseUrl: string;
 
@@ -18,8 +19,9 @@ test.beforeAll(async () => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     requests.push(raw);
+    const payload = customHandler ? await customHandler(raw) : answer;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ message: { content: JSON.stringify(answer) }, done: true }));
+    res.end(JSON.stringify({ message: { content: JSON.stringify(payload) }, done: true }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -29,6 +31,7 @@ test.beforeAll(async () => {
 test.afterAll(() => { server.close(); });
 test.beforeEach(async () => {
   answer = { issues: [] };
+  customHandler = null;
   requests = [];
   context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless: true,
@@ -273,4 +276,158 @@ test('включённые фильтры Главреда, нейрослопа
   expect(
     localRes.issues.some((i) => i.originalFragment.toLowerCase().includes('сегодняшний день'))
   ).toBe(true);
+});
+
+test('карточка перефразирования показывает пословный diff «было → стало», переключатель видов, Escape и замену', async () => {
+  const original = 'Вы опять прислали кривой отчёт! Без акта до пятницы мы не переведём 45 000 ₽.';
+  const rewritten = 'Вы снова прислали отчёт с замечаниями. Без акта до пятницы мы не переведём 45 000 ₽.';
+  answer = { rewritten, notes: 'Смягчён тон с сохранением сроков и суммы.' };
+
+  await options.evaluate(url => chrome.storage.local.set({
+    msc_settings: {
+      offlineOnly: false,
+      mode: 'manual',
+      enableSelectionToolbar: true,
+      primaryProvider: 'ollama',
+      providers: { ollama: { baseUrl: url, model: 'fixture' } },
+    },
+  }), baseUrl);
+
+  await context.route('http://127.0.0.1/diff-card-test', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: '<!doctype html><html lang="ru"><meta charset="utf-8"><body style="padding:120px"><textarea id="ta" style="width:520px;height:140px;font-size:16px"></textarea></body></html>',
+  }));
+
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1/diff-card-test');
+  const ta = page.locator('#ta');
+  await ta.click();
+  await ta.fill(original);
+
+  const host = page.locator('#msc-shadow-host');
+  await expect(host.locator('[data-msc-badge="true"]')).toBeVisible({ timeout: 10_000 });
+
+  // Select text inside textarea and fire mouseup to open SelectionToolbar
+  const selectAllAndOpen = async () => {
+    await page.evaluate(() => {
+      const el = document.getElementById('ta') as HTMLTextAreaElement;
+      el.focus();
+      el.setSelectionRange(0, el.value.length);
+      el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+  };
+
+  await selectAllAndOpen();
+  const openBtn = host.getByRole('button', { name: 'Перефразировать' });
+  await expect(openBtn).toBeVisible({ timeout: 10_000 });
+
+  // Escape closes the selection toolbar
+  await page.keyboard.press('Escape');
+  await expect(openBtn).toHaveCount(0);
+
+  // Re-open, request paraphrase, inspect word-level diff
+  await selectAllAndOpen();
+  await expect(openBtn).toBeVisible({ timeout: 10_000 });
+  await openBtn.click();
+  await host.getByRole('button', { name: 'Смягчить' }).click();
+
+  const diffView = host.locator('[data-msc-paraphrase-view="diff"]');
+  await expect(diffView).toBeVisible({ timeout: 10_000 });
+  await expect(diffView.locator('del')).toContainText(['опять']);
+  await expect(diffView.locator('ins')).toContainText(['снова']);
+  await expect(diffView).toContainText('45 000 ₽');
+
+  // Switch to clean view and back to diff view
+  const cleanTab = host.getByRole('button', { name: 'Готовый текст' });
+  const diffTab = host.getByRole('button', { name: 'Сравнение' });
+  await expect(diffTab).toHaveAttribute('aria-pressed', 'true');
+  await cleanTab.click();
+  await expect(cleanTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(host.locator('[data-msc-paraphrase-view="clean"]')).toContainText(rewritten);
+  await expect(host.locator('[data-msc-paraphrase-view="clean"] del')).toHaveCount(0);
+  await diffTab.click();
+  await expect(diffView).toBeVisible();
+
+  // Apply replacement into textarea
+  await host.getByRole('button', { name: 'Заменить' }).click();
+  await expect(ta).toHaveValue(rewritten);
+  await page.close();
+});
+
+test('прогрессивная выдача замечаний показывает результаты первого батча до завершения второго', async () => {
+  const sentences = [
+    'Первый блок содержит неверный абонемент для входа.',
+    'Вторая строка описывает текущий план работ команды.',
+    'Третья строка фиксирует дату ближайшей встречи.',
+    'Четвёртая строка уточняет список ответственных лиц.',
+    'Пятая строка подводит итоги прошлой недели.',
+    'Шестая строка перечисляет ключевые метрики сервиса.',
+    'Седьмая строка напоминает про обновление документации.',
+    'Восьмая строка закрывает первый пакет проверки.',
+    'Девятая строка открывает второй пакет проверки.',
+    'Десятая строка содержит лишний прецедентный дубль.',
+  ];
+  const fullText = sentences.join(' ');
+
+  let batchCalls = 0;
+  let releaseBatch2!: () => void;
+  const batch2Gate = new Promise<void>((resolve) => {
+    releaseBatch2 = resolve;
+  });
+
+  customHandler = async () => {
+    batchCalls++;
+    if (batchCalls === 1) {
+      return {
+        issues: [
+          issue('абонемент', ['абонент'], 'logic', 'Вероятно, имелся в виду абонент.'),
+        ],
+      };
+    }
+    await batch2Gate;
+    return {
+      issues: [
+        issue('прецедентный дубль', ['повтор'], 'style', 'Упростите формулировку.'),
+      ],
+    };
+  };
+
+  await options.evaluate(url => chrome.storage.local.set({
+    msc_settings: {
+      offlineOnly: false,
+      mode: 'manual',
+      primaryProvider: 'ollama',
+      providers: { ollama: { baseUrl: url, model: 'fixture' } },
+    },
+  }), baseUrl);
+
+  await context.route('http://127.0.0.1/progressive-test', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: '<!doctype html><html lang="ru"><meta charset="utf-8"><body style="padding:120px"><textarea id="ta" style="width:620px;height:220px;font-size:15px"></textarea></body></html>',
+  }));
+
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1/progressive-test');
+  const ta = page.locator('#ta');
+  await ta.click();
+  await ta.fill(fullText);
+
+  const host = page.locator('#msc-shadow-host');
+  await expect(host.locator('[data-msc-badge="true"]')).toBeVisible({ timeout: 10_000 });
+
+  // Trigger deep check (splits 10 sentences into 2 batches: 8 + 2)
+  await page.keyboard.press('Control+Shift+E');
+
+  // While batch 2 is still blocked, badge must show 1/2 progress AND batch 1 underline must already appear!
+  await expect(host.locator('[data-msc-deep-progress="1/2"]')).toBeVisible({ timeout: 10_000 });
+  await expect(host.locator('.msc-underline--logic')).toHaveCount(1, { timeout: 10_000 });
+
+  // Release batch 2 and verify final merged state (2 issues, progress cleared)
+  releaseBatch2();
+  await expect(host.locator('[data-msc-deep-progress]')).toHaveCount(0, { timeout: 10_000 });
+  await expect(host.locator('[data-msc-badge="true"]')).toContainText('2', { timeout: 10_000 });
+  await host.locator('[data-msc-badge="true"]').click();
+  await expect(host).toContainText('абонент', { timeout: 10_000 });
+  await expect(host).toContainText('повтор', { timeout: 10_000 });
+  await page.close();
 });

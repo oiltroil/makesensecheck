@@ -7,7 +7,13 @@ function normalizeBaseUrl(url: string): string {
 }
 
 const ollamaNoThinkFlagModels = new Set<string>();
+const ollamaNoSchemaModels = new Set<string>();
 const OLLAMA_THINKING_MODEL_RE = /(?:qwen3|deepseek-r1|qwq|gpt-oss|glm-4|r1[:_-])/i;
+
+export function clearOllamaCompatCache(): void {
+  ollamaNoThinkFlagModels.clear();
+  ollamaNoSchemaModels.clear();
+}
 
 export async function callOllamaJson(
   config: OllamaConfig,
@@ -28,6 +34,7 @@ export async function callOllamaJson(
   const cacheKey = `${baseUrl}|${model}`;
   let useDisableThink =
     OLLAMA_THINKING_MODEL_RE.test(model) && !ollamaNoThinkFlagModels.has(cacheKey);
+  let useJsonSchema = Boolean(req.jsonSchema) && !ollamaNoSchemaModels.has(cacheKey);
 
   const doFetch = async (): Promise<Response> => {
     try {
@@ -37,7 +44,7 @@ export async function callOllamaJson(
         body: JSON.stringify({
           model,
           stream: false,
-          format: 'json',
+          format: useJsonSchema && req.jsonSchema ? req.jsonSchema : 'json',
           ...(useDisableThink ? { think: false } : {}),
           options: {
             temperature: req.temperature ?? 0.15,
@@ -70,9 +77,33 @@ export async function callOllamaJson(
   };
 
   let response = await doFetch();
-  if (response.status === 400 && useDisableThink && !req.signal?.aborted) {
-    ollamaNoThinkFlagModels.add(cacheKey);
-    useDisableThink = false;
+  // Older Ollama versions or specific models may reject `think: false` or JSON Schema in `format`.
+  // Degrade cleanly to `format: 'json'` / without `think` and remember per endpoint+model.
+  for (
+    let attempt = 0;
+    attempt < 2 &&
+    (response.status === 400 || response.status === 422) &&
+    (useDisableThink || useJsonSchema) &&
+    !req.signal?.aborted;
+    attempt++
+  ) {
+    const preview = await response.clone().text().catch(() => '');
+    const mentionsThink = /\bthink\b/i.test(preview);
+    const mentionsFormat = /\bformat\b|schema|unmarshal|cannot unmarshal object/i.test(preview);
+    let changed = false;
+
+    if (useDisableThink && (mentionsThink || !useJsonSchema)) {
+      ollamaNoThinkFlagModels.add(cacheKey);
+      useDisableThink = false;
+      changed = true;
+    }
+    if (useJsonSchema && (mentionsFormat || !changed)) {
+      ollamaNoSchemaModels.add(cacheKey);
+      useJsonSchema = false;
+      changed = true;
+    }
+
+    if (!changed) break;
     response = await doFetch();
   }
 

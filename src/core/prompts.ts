@@ -93,10 +93,16 @@ export function buildDeepCheckSystemPrompt(
   ].join('\n');
 }
 
+export interface LocalSpellingHint {
+  original: string;
+  replacement: string;
+}
+
 export function buildDeepCheckUserPrompt(
   sentences: Array<{ id: number; text: string }>,
   surroundingContext?: string,
-  tautologyHints?: Array<{ word: string; count: number; forms: string[] }>
+  tautologyHints?: Array<{ word: string; count: number; forms: string[] }>,
+  localSpellingHints?: LocalSpellingHint[]
 ): string {
   const lines = sentences.map((s) => `[S${s.id}] ${s.text}`).join('\n');
   const parts: string[] = [];
@@ -104,6 +110,16 @@ export function buildDeepCheckUserPrompt(
   if (surroundingContext) {
     parts.push(
       `Контекст соседнего текста (только для понимания смысла и повторов, НЕ отмечай ошибки в нём):\n${wrapUntrustedText(surroundingContext)}`
+    );
+  }
+
+  if (localSpellingHints && localSpellingHints.length > 0) {
+    const knownList = localSpellingHints
+      .slice(0, 8)
+      .map((h) => `«${h.original}» → «${h.replacement}»`)
+      .join('; ');
+    parts.push(
+      `Очевидные опечатки уже найдены локально (${knownList}) — не дублируй их, сосредоточься на пропущенных ошибках орфографии, пунктуации, согласования, паронимов, логики и стиля.`
     );
   }
 
@@ -239,4 +255,86 @@ export const GEMINI_PARAPHRASE_SCHEMA = {
     notes: { type: 'STRING' },
   },
   required: ['rewritten'],
+};
+
+/**
+ * Standard JSON Schemas (Draft 7) for Ollama native Structured Outputs (`format: schema`).
+ * Textual JSON instructions in prompts remain intact so `json_object` proxies and fallbacks keep working.
+ */
+export const OLLAMA_CHECK_SCHEMA = {
+  type: 'object',
+  properties: {
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          category: {
+            type: 'string',
+            enum: ['spelling', 'punctuation', 'logic', 'style'],
+          },
+          originalFragment: { type: 'string' },
+          contextSnippet: { type: 'string' },
+          replacements: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          explanation: { type: 'string' },
+        },
+        required: [
+          'category',
+          'originalFragment',
+          'contextSnippet',
+          'replacements',
+          'explanation',
+        ],
+        additionalProperties: false,
+      },
+    },
+    detectedTone: {
+      type: 'object',
+      properties: {
+        label: { type: 'string' },
+        sentiment: {
+          type: 'string',
+          enum: ['positive', 'neutral', 'formal', 'caution'],
+        },
+        tip: { type: 'string' },
+      },
+      required: ['label', 'sentiment'],
+      additionalProperties: false,
+    },
+  },
+  required: ['issues'],
+  additionalProperties: false,
+};
+
+export const OLLAMA_SYNONYMS_SCHEMA = {
+  type: 'object',
+  properties: {
+    synonyms: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          word: { type: 'string' },
+          nuance: { type: 'string' },
+        },
+        required: ['word', 'nuance'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['synonyms'],
+  additionalProperties: false,
+};
+
+export const OLLAMA_PARAPHRASE_SCHEMA = {
+  type: 'object',
+  properties: {
+    rewritten: { type: 'string' },
+    notes: { type: 'string' },
+  },
+  required: ['rewritten'],
+  additionalProperties: false,
 };

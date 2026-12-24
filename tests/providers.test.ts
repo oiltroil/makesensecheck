@@ -1,14 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/core/constants';
-import { parseCheckResponseJson } from '../src/providers/jsonParser';
+import { OLLAMA_CHECK_SCHEMA } from '../src/core/prompts';
+import { extractJsonObject, parseCheckResponseJson } from '../src/providers/jsonParser';
 import {
   callOpenAiCompatJson,
   clearOpenAiCompatHintsCache,
   fetchOpenAiCompatModels,
 } from '../src/providers/openaiCompatProvider';
 import { callGeminiJson } from '../src/providers/geminiProvider';
-import { callOllamaJson } from '../src/providers/ollamaProvider';
-import { executeWithFallback } from '../src/providers/providerManager';
+import { callOllamaJson, clearOllamaCompatCache } from '../src/providers/ollamaProvider';
+import {
+  clearProviderLatencyCache,
+  executeWithFallback,
+  isProviderEndpointSlow,
+  recordProviderSpeed,
+} from '../src/providers/providerManager';
 import { ProviderError } from '../src/providers/types';
 
 function makeSettings(
@@ -37,6 +43,8 @@ function okOpenAiResponse(content: string): Response {
 
 afterEach(() => {
   clearOpenAiCompatHintsCache();
+  clearOllamaCompatCache();
+  clearProviderLatencyCache();
   vi.unstubAllGlobals();
 });
 
@@ -344,5 +352,151 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
         { systemPrompt: 'sys', userPrompt: 'usr' }
       )
     ).rejects.toMatchObject({ code: 'BAD_RESPONSE' });
+  });
+
+  it('Ollama передаёт нативную JSON-схему в format и мягко откатывается на format:"json" при HTTP 400/422 с кэшированием', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(parsed);
+      if (typeof parsed.format === 'object') {
+        return new Response('cannot unmarshal object into Go struct field ChatRequest.format of type string', {
+          status: 400,
+        });
+      }
+      return new Response(JSON.stringify({ message: { content: '{"issues":[]}' } }), { status: 200 });
+    });
+
+    const first = await callOllamaJson(
+      { baseUrl: 'http://localhost:11434', model: 'qwen2.5:7b' },
+      { systemPrompt: 'sys', userPrompt: 'usr', jsonSchema: OLLAMA_CHECK_SCHEMA }
+    );
+    expect(first).toBe('{"issues":[]}');
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].format).toEqual(OLLAMA_CHECK_SCHEMA);
+    expect(bodies[1].format).toBe('json');
+
+    // Cached fallback avoids retrying the schema on the next call
+    const second = await callOllamaJson(
+      { baseUrl: 'http://localhost:11434', model: 'qwen2.5:7b' },
+      { systemPrompt: 'sys', userPrompt: 'usr2', jsonSchema: OLLAMA_CHECK_SCHEMA }
+    );
+    expect(second).toBe('{"issues":[]}');
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2].format).toBe('json');
+  });
+
+  it('OpenAI-совместимый custom-прокси (например deepseek-flash) остаётся на json_object и откатывает параметры при HTTP 422', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(parsed);
+      if ('response_format' in parsed) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Unsupported response_format on this proxy' } }),
+          { status: 422 }
+        );
+      }
+      return okOpenAiResponse('{"issues":[]}');
+    });
+
+    const cfg = {
+      provider: 'custom' as const,
+      baseUrl: 'https://proxy.example.com/v1',
+      apiKey: 'sk-test-deepseek',
+      model: 'deepseek-flash',
+      requireApiKey: false,
+    };
+
+    const res = await callOpenAiCompatJson(cfg, {
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      jsonSchema: OLLAMA_CHECK_SCHEMA,
+    });
+    expect(res).toBe('{"issues":[]}');
+    expect(bodies).toHaveLength(2);
+    // Must stay on proven json_object, never force json_schema on custom proxies
+    expect(bodies[0].response_format).toEqual({ type: 'json_object' });
+    expect(bodies[1].response_format).toBeUndefined();
+  });
+
+  it('jsonParser извлекает JSON после оторванного </think> и фигурных скобок в преамбуле рассуждения', () => {
+    const orphanThink = 'Проверяю текст {черновик}...</think>\n{"issues":[]}';
+    expect(extractJsonObject(orphanThink)).toEqual({ issues: [] });
+
+    const withStrayBraces = 'Анализ шаблона {a} -> {b}:\n{"issues":[],"detectedTone":{"label":"Деловой","sentiment":"formal"}}';
+    const parsed = parseCheckResponseJson(withStrayBraces);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.detectedTone?.label).toBe('Деловой');
+
+    // Invalid payload without issues must still throw
+    expect(() => parseCheckResponseJson('Просто текст {не json} без ответа')).toThrow();
+  });
+
+  it('отслеживает медленные провайдеры (> 5 с) и восстанавливает статус при быстрых ответах', () => {
+    const settings = makeSettings('custom', 'none');
+    expect(isProviderEndpointSlow('custom', settings)).toBe(false);
+
+    recordProviderSpeed('custom', settings, 6500, false);
+    expect(isProviderEndpointSlow('custom', settings)).toBe(true);
+
+    // Fast responses bring EWMA back below threshold and clear slow state
+    recordProviderSpeed('custom', settings, 900, false);
+    recordProviderSpeed('custom', settings, 800, false);
+    expect(isProviderEndpointSlow('custom', settings)).toBe(false);
+
+    // Rate limit / timeout puts endpoint into temporary cooldown
+    recordProviderSpeed('custom', settings, 1200, true);
+    expect(isProviderEndpointSlow('custom', settings)).toBe(true);
+  });
+
+  it('автоматически увеличивает max_tokens и кэширует лимит, если модель со скрытыми рассуждениями исчерпала бюджет (finish_reason=length, content=null)', async () => {
+    const sentMaxTokens: number[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { max_tokens?: number };
+      const limit = parsed.max_tokens ?? 0;
+      sentMaxTokens.push(limit);
+      if (limit < 1000) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ finish_reason: 'length', message: { role: 'assistant', content: null } }],
+            usage: { completion_tokens_details: { reasoning_tokens: limit } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"issues":[]}' } }],
+          usage: { completion_tokens_details: { reasoning_tokens: 600 } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const cfg = {
+      provider: 'custom' as const,
+      baseUrl: 'https://proxy.example.com/v1',
+      apiKey: 'sk-test-reasoning',
+      model: 'deepseek-flash',
+      requireApiKey: false,
+    };
+
+    const first = await callOpenAiCompatJson(cfg, {
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      maxTokens: 350,
+    });
+    expect(first).toBe('{"issues":[]}');
+    expect(sentMaxTokens).toEqual([350, 2560]);
+
+    // Subsequent call starts directly with the cached reasoning-safe budget (single round-trip!)
+    const second = await callOpenAiCompatJson(cfg, {
+      systemPrompt: 'sys',
+      userPrompt: 'usr2',
+      maxTokens: 350,
+    });
+    expect(second).toBe('{"issues":[]}');
+    expect(sentMaxTokens).toEqual([350, 2560, 2560]);
   });
 });

@@ -17,6 +17,58 @@ export interface ManagedLlmResult {
   fallbackNotice?: FallbackNotice;
 }
 
+interface EndpointSpeedStats {
+  ewmaMs: number;
+  slowUntil: number;
+}
+
+const SLOW_ENDPOINT_THRESHOLD_MS = 5_000;
+const SLOW_COOLDOWN_MS = 2 * 60 * 1000;
+const endpointSpeedMap = new Map<string, EndpointSpeedStats>();
+
+function getSpeedKey(provider: ProviderId, settings: MscSettings): string {
+  const model = settings.providers[provider].model.trim();
+  const baseUrl =
+    provider === 'custom'
+      ? settings.providers.custom.baseUrl.trim()
+      : provider === 'ollama'
+        ? settings.providers.ollama.baseUrl.trim()
+        : provider;
+  return `${provider}|${baseUrl}|${model}`;
+}
+
+export function recordProviderSpeed(
+  provider: ProviderId,
+  settings: MscSettings,
+  latencyMs: number,
+  degraded = false
+): void {
+  const key = getSpeedKey(provider, settings);
+  if (endpointSpeedMap.size >= 64 && !endpointSpeedMap.has(key)) {
+    const oldest = endpointSpeedMap.keys().next().value;
+    if (oldest !== undefined) endpointSpeedMap.delete(oldest);
+  }
+  const prev = endpointSpeedMap.get(key);
+  const ewmaMs = prev ? Math.round(prev.ewmaMs * 0.4 + latencyMs * 0.6) : Math.round(latencyMs);
+  const now = Date.now();
+  const slowUntil = degraded
+    ? now + SLOW_COOLDOWN_MS
+    : ewmaMs <= 3_000
+      ? 0
+      : (prev?.slowUntil ?? 0);
+  endpointSpeedMap.set(key, { ewmaMs, slowUntil });
+}
+
+export function isProviderEndpointSlow(provider: ProviderId, settings: MscSettings): boolean {
+  const stats = endpointSpeedMap.get(getSpeedKey(provider, settings));
+  if (!stats) return false;
+  return stats.ewmaMs > SLOW_ENDPOINT_THRESHOLD_MS || stats.slowUntil > Date.now();
+}
+
+export function clearProviderLatencyCache(): void {
+  endpointSpeedMap.clear();
+}
+
 export async function callSingleProvider(
   provider: ProviderId,
   settings: MscSettings,
@@ -56,7 +108,10 @@ export async function callSingleProvider(
 
 function getDefaultTimeoutMs(provider: ProviderId, settings: MscSettings): number {
   if (provider === 'ollama') return 45_000;
-  if (provider === 'custom') return isLocalOnlyProvider('custom', settings) ? 40_000 : 35_000;
+  if (provider === 'custom') {
+    if (isLocalOnlyProvider('custom', settings)) return 40_000;
+    return isProviderEndpointSlow('custom', settings) ? 60_000 : 35_000;
+  }
   return 35_000;
 }
 
@@ -91,16 +146,23 @@ async function callSingleProviderWithTimeout(
     ctrl.abort();
   }, timeoutMs);
 
+  const startedAt = performance.now();
   try {
-    return await callSingleProvider(provider, settings, { ...req, signal: ctrl.signal });
+    const raw = await callSingleProvider(provider, settings, { ...req, signal: ctrl.signal });
+    recordProviderSpeed(provider, settings, performance.now() - startedAt, false);
+    return raw;
   } catch (err) {
     if (timedOut && !req.signal?.aborted) {
+      recordProviderSpeed(provider, settings, performance.now() - startedAt, true);
       throw new ProviderError({
         provider,
         code: 'TIMEOUT',
         message: `${PROVIDER_META[provider].shortName} не ответил за ${Math.round(timeoutMs / 1000)} сек.`,
         retryableForFallback: true,
       });
+    }
+    if (err instanceof ProviderError && err.code === 'RATE_LIMIT') {
+      recordProviderSpeed(provider, settings, performance.now() - startedAt, true);
     }
     throw err;
   } finally {

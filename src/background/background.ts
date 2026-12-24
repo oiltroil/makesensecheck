@@ -12,6 +12,11 @@ import type {
 } from '../types';
 import type { MscMessage } from '../types/messages';
 import { respectFinalPeriod, reviewAiIssue, rewriteRisk } from '../core/aiReview';
+import {
+  chooseBatchConcurrency,
+  collectLocalSpellingHints,
+  selectSentencesForAi,
+} from '../core/aiTriage';
 import { anchorIssuesToText } from '../core/fragmentMatcher';
 import {
   getFastDictLoadStats,
@@ -36,6 +41,9 @@ import {
   GEMINI_CHECK_SCHEMA,
   GEMINI_PARAPHRASE_SCHEMA,
   GEMINI_SYNONYMS_SCHEMA,
+  OLLAMA_CHECK_SCHEMA,
+  OLLAMA_PARAPHRASE_SCHEMA,
+  OLLAMA_SYNONYMS_SCHEMA,
 } from '../core/prompts';
 import { splitIntoSentences } from '../core/sentenceSplitter';
 import { findTautologyGroups } from '../core/tautologyDetector';
@@ -62,13 +70,15 @@ import {
   parseSynonymsJson,
 } from '../providers/jsonParser';
 import { fetchGeminiModels } from '../providers/geminiProvider';
-import { fetchOllamaModels } from '../providers/ollamaProvider';
+import { clearOllamaCompatCache, fetchOllamaModels } from '../providers/ollamaProvider';
 import {
   clearOpenAiCompatHintsCache,
   fetchOpenAiCompatModels,
 } from '../providers/openaiCompatProvider';
 import {
+  clearProviderLatencyCache,
   executeWithFallback,
+  isProviderEndpointSlow,
   testProviderConnection,
 } from '../providers/providerManager';
 import { isAbortError, ProviderError } from '../providers/types';
@@ -306,11 +316,19 @@ async function handleLocalCheck(text: string): Promise<CheckResult> {
   }
 }
 
+interface DeepCheckProgressTarget {
+  tabId: number;
+  frameId?: number;
+  requestId: string;
+  fieldId: string;
+}
+
 async function handleDeepCheck(
   tabKey: string,
   text: string,
   toneOverride?: TextTone,
-  forceRefresh = false
+  forceRefresh = false,
+  progressTarget?: DeepCheckProgressTarget
 ): Promise<CheckResult> {
   const startedAt = performance.now();
 
@@ -464,6 +482,13 @@ async function handleDeepCheck(
       ? toneLruCache.get(textToneCacheKey)
       : undefined;
 
+    const localIssues = await localIssuesPromise;
+    const triage = selectSentencesForAi(dirtySentences, sentences.length, localIssues, {
+      allowMissingFinalPeriod: !!effectiveSettings.allowMissingFinalPeriod,
+      hasCustomStyleGuide: Boolean(effectiveSettings.customStyleGuide?.trim()),
+    });
+    const sentencesToAnalyze = triage.toAnalyze;
+
     let freshLlmIssues: TextIssue[] = [];
     let providerUsed: ProviderId | undefined;
     let fallbackNotice: FallbackNotice | undefined;
@@ -474,16 +499,16 @@ async function handleDeepCheck(
         s.text.length >= 3 &&
         /[А-Яа-яЁё]/.test(s.text) &&
         !secretSkippedIndices.has(s.index) &&
-        !dirtySentences.includes(s)
+        !sentencesToAnalyze.includes(s)
     );
 
-    if (dirtySentences.length > 0) {
+    if (sentencesToAnalyze.length > 0) {
       // Split dirty sentences into bounded batches (<= 8 sentences or <= 1800 chars)
       // so long texts never truncate JSON mid-response and drop trailing checks!
-      const batches: Array<typeof dirtySentences> = [];
-      let currentBatch: typeof dirtySentences = [];
+      const batches: Array<typeof sentencesToAnalyze> = [];
+      let currentBatch: typeof sentencesToAnalyze = [];
       let currentBatchChars = 0;
-      for (const s of dirtySentences) {
+      for (const s of sentencesToAnalyze) {
         if (
           currentBatch.length > 0 &&
           (currentBatch.length >= 8 || currentBatchChars + s.text.length > 1800)
@@ -512,26 +537,30 @@ async function handleDeepCheck(
       const isAnonymousPollinations =
         effectiveSettings.primaryProvider === 'pollinations' &&
         !effectiveSettings.providers.pollinations.apiKey.trim();
-      const maxBatchConcurrency =
-        isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings) ||
-        isAnonymousPollinations
-          ? 1
-          : Math.min(3, batches.length);
+      const maxBatchConcurrency = chooseBatchConcurrency({
+        isLocalOnly: isLocalOnlyProvider(effectiveSettings.primaryProvider, effectiveSettings),
+        isAnonymousPollinations,
+        isSlowEndpoint: isProviderEndpointSlow(
+          effectiveSettings.primaryProvider,
+          effectiveSettings
+        ),
+        batchCount: batches.length,
+      });
 
       type BatchOutcome =
         | {
             ok: true;
-            batch: typeof dirtySentences;
+            batch: typeof sentencesToAnalyze;
             managed: Awaited<ReturnType<typeof executeWithFallback>>;
             parsedCheck: ReturnType<typeof parseCheckResponseJson>;
           }
         | {
             ok: false;
-            batch: typeof dirtySentences;
+            batch: typeof sentencesToAnalyze;
             error: unknown;
           };
 
-      const runBatch = async (batch: typeof dirtySentences): Promise<BatchOutcome> => {
+      const runBatch = async (batch: typeof sentencesToAnalyze): Promise<BatchOutcome> => {
         if (controller.signal.aborted) {
           return { ok: false, batch, error: new DOMException('Aborted', 'AbortError') };
         }
@@ -558,10 +587,12 @@ async function handleDeepCheck(
           }
         }
 
+        const localSpellingHints = collectLocalSpellingHints(batch, localIssues);
         const userPrompt = buildDeepCheckUserPrompt(
           batch.map((s) => ({ id: s.index + 1, text: sanitizeMentionsForLlm(s.text) })),
           surroundingContext ? sanitizeMentionsForLlm(surroundingContext) : undefined,
-          tautologyHints
+          tautologyHints,
+          localSpellingHints
         );
         const batchChars = batch.reduce((sum, s) => sum + s.text.length, 0);
         const maxTokens = Math.min(1800, Math.max(350, Math.ceil(batchChars * 2) + 250));
@@ -574,6 +605,7 @@ async function handleDeepCheck(
               systemPrompt,
               userPrompt,
               geminiSchema: GEMINI_CHECK_SCHEMA,
+              jsonSchema: OLLAMA_CHECK_SCHEMA,
               temperature: 0,
               maxTokens,
               signal: controller.signal,
@@ -593,47 +625,51 @@ async function handleDeepCheck(
         }
       };
 
-      const outcomes: BatchOutcome[] = new Array(batches.length);
       let nextIdx = 0;
       let stopScheduling = false;
+      let completedBatches = 0;
+      let firstBatchErr: unknown = null;
+      let abortedError: unknown = null;
 
-      const worker = async () => {
-        while (!stopScheduling && !controller.signal.aborted) {
-          const idx = nextIdx++;
-          if (idx >= batches.length) break;
-          const outcome = await runBatch(batches[idx]);
-          outcomes[idx] = outcome;
-          if (!outcome.ok) {
-            const pErr = outcome.error instanceof ProviderError ? outcome.error : null;
-            // On rate limit, auth error, or abort, avoid hammering the provider with remaining batches
-            if (
-              controller.signal.aborted ||
-              isAbortError(outcome.error) ||
-              pErr?.code === 'RATE_LIMIT' ||
-              pErr?.code === 'AUTH_ERROR' ||
-              pErr?.code === 'NO_API_KEY'
-            ) {
-              stopScheduling = true;
-            }
+      const emitProgress = async (doneCount: number) => {
+        if (!progressTarget || batches.length <= 1 || controller.signal.aborted) return;
+        const partialVerifiedRanges: Array<[number, number]> = verifiedSentences.map((s) => [
+          s.startOffset,
+          s.endOffset,
+        ]);
+        if (cachedLlmIssues.length || freshLlmIssues.length) {
+          await ensureRussianMorphLoaded();
+        }
+        if (controller.signal.aborted) return;
+        const partialMerged = mergeAndFilterIssues(
+          text,
+          localIssues,
+          [...cachedLlmIssues, ...freshLlmIssues],
+          effectiveSettings,
+          customDictionary,
+          partialVerifiedRanges
+        );
+        const msg: MscMessage = {
+          type: 'msc:deep-check-progress',
+          requestId: progressTarget.requestId,
+          fieldId: progressTarget.fieldId,
+          completedBatches: doneCount,
+          totalBatches: batches.length,
+          issues: partialMerged,
+          detectedTone,
+        };
+        try {
+          if (typeof progressTarget.frameId === 'number') {
+            chrome.tabs.sendMessage(progressTarget.tabId, msg, { frameId: progressTarget.frameId }).catch(() => {});
+          } else {
+            chrome.tabs.sendMessage(progressTarget.tabId, msg).catch(() => {});
           }
+        } catch {
+          // Tab closed or frame navigated away
         }
       };
 
-      await Promise.all(Array.from({ length: maxBatchConcurrency }, () => worker()));
-
-      let firstBatchErr: unknown = null;
-      for (const outcome of outcomes) {
-        if (!outcome) continue;
-        if (!outcome.ok) {
-          if (controller.signal.aborted || isAbortError(outcome.error)) {
-            throw outcome.error;
-          }
-          if (!firstBatchErr) {
-            firstBatchErr = outcome.error;
-          }
-          continue;
-        }
-
+      const commitSuccessfulBatch = (outcome: Extract<BatchOutcome, { ok: true }>) => {
         const { batch, managed, parsedCheck } = outcome;
         providerUsed = managed.providerUsed;
         if (managed.fallbackNotice) {
@@ -674,6 +710,50 @@ async function handleDeepCheck(
           verifiedSentences.push(s);
           sentenceLruCache.set(cacheKeys.get(s.index)!, bucketedBySentence.get(s.index) ?? []);
         }
+      };
+
+      if (batches.length > 1) {
+        void emitProgress(0);
+      }
+
+      const worker = async () => {
+        while (!stopScheduling && !controller.signal.aborted) {
+          const idx = nextIdx++;
+          if (idx >= batches.length) break;
+          const outcome = await runBatch(batches[idx]);
+          if (!outcome.ok) {
+            if (controller.signal.aborted || isAbortError(outcome.error)) {
+              if (!abortedError) abortedError = outcome.error;
+              stopScheduling = true;
+              continue;
+            }
+            if (!firstBatchErr) {
+              firstBatchErr = outcome.error;
+            }
+            const pErr = outcome.error instanceof ProviderError ? outcome.error : null;
+            // On rate limit or auth error, avoid hammering the provider with remaining batches
+            if (
+              pErr?.code === 'RATE_LIMIT' ||
+              pErr?.code === 'AUTH_ERROR' ||
+              pErr?.code === 'NO_API_KEY'
+            ) {
+              stopScheduling = true;
+            }
+            continue;
+          }
+
+          commitSuccessfulBatch(outcome);
+          completedBatches++;
+          if (batches.length > 1 && completedBatches < batches.length) {
+            await emitProgress(completedBatches);
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: maxBatchConcurrency }, () => worker()));
+
+      if (abortedError) {
+        throw abortedError;
       }
 
       if (firstBatchErr) {
@@ -695,7 +775,6 @@ async function handleDeepCheck(
       s.endOffset,
     ]);
 
-    const localIssues = await localIssuesPromise;
     if (cachedLlmIssues.length || freshLlmIssues.length) await ensureRussianMorphLoaded();
     const merged = mergeAndFilterIssues(
       text,
@@ -712,7 +791,7 @@ async function handleDeepCheck(
       providerUsed,
       fallbackNotice,
       cachedSentences: cachedCount,
-      analyzedSentences: dirtySentences.length,
+      analyzedSentences: sentencesToAnalyze.length,
       durationMs: Math.round(performance.now() - startedAt),
       ...(partialError ? { error: partialError, errorCode: partialErrorCode } : {}),
     };
@@ -801,6 +880,7 @@ async function handleSynonyms(
         systemPrompt: buildSynonymsSystemPrompt(),
         userPrompt: buildSynonymsUserPrompt(cleanWord, sanitizeMentionsForLlm(sentenceContext)),
         geminiSchema: GEMINI_SYNONYMS_SCHEMA,
+        jsonSchema: OLLAMA_SYNONYMS_SCHEMA,
         temperature: 0.35,
         maxTokens: 512,
       },
@@ -873,6 +953,7 @@ async function handleParaphrase(
           fullContext ? sanitizeMentionsForLlm(fullContext) : undefined
         ),
         geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
+        jsonSchema: OLLAMA_PARAPHRASE_SCHEMA,
         temperature: style === 'humanize' ? 0.3 : 0.35,
         maxTokens: style === 'humanize' ? 2400 : 1400,
       },
@@ -939,7 +1020,15 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
           `${tabId}:${rawMsg.fieldId}`,
           rawMsg.text,
           rawMsg.tone,
-          rawMsg.forceRefresh
+          rawMsg.forceRefresh,
+          typeof sender.tab?.id === 'number'
+            ? {
+                tabId: sender.tab.id,
+                frameId: sender.frameId,
+                requestId: rawMsg.requestId,
+                fieldId: rawMsg.fieldId,
+              }
+            : undefined
         );
 
       case 'msc:cancel-check': {
@@ -995,6 +1084,8 @@ chrome.runtime.onMessage.addListener((rawMsg: MscMessage, sender, sendResponse) 
         synonymsLruCache.clear();
         toneLruCache.clear();
         clearOpenAiCompatHintsCache();
+        clearOllamaCompatCache();
+        clearProviderLatencyCache();
         return { ok: true };
 
       case 'msc:open-options':

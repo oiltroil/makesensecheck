@@ -172,8 +172,9 @@ export function useOverlayGeometry({
   }, [recomputeGeometry]);
 
   useEffect(() => {
+    issuesRef.current = issues;
     recomputeGeometry();
-  }, [issues, activeField, recomputeGeometry]);
+  }, [issues, issuesRef, activeField, recomputeGeometry]);
 
   // Observe active field resizes, ancestor scrolls, horizontal <input> caret scroll, and detachment
   useEffect(() => {

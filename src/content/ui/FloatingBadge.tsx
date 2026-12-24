@@ -18,6 +18,7 @@ interface FloatingBadgeProps {
   issues: TextIssue[];
   isCheckingDeep: boolean;
   isCheckingLocal: boolean;
+  deepProgress?: { completed: number; total: number } | null;
   mode: CheckMode;
   offlineOnly: boolean;
   hasDeepCheckedCurrent: boolean;
@@ -42,6 +43,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   issues,
   isCheckingDeep,
   isCheckingLocal,
+  deepProgress = null,
   mode,
   offlineOnly,
   hasDeepCheckedCurrent,
@@ -110,9 +112,11 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   const badgeHeight = 28;
   const estimatedBadgeWidth = lastError
     ? 112
-    : canOfferDeepCheck
-      ? 112
-      : 56;
+    : isCheckingDeep && deepProgress && deepProgress.total > 1
+      ? 86
+      : canOfferDeepCheck
+        ? 112
+        : 56;
 
   const rawTop = fieldRect.top - badgeHeight - 6;
   const top = Math.max(8, Math.min(window.innerHeight - badgeHeight - 8, rawTop));
@@ -171,7 +175,11 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
     : 'border-slate-300 bg-white text-slate-900 hover:border-brand-600';
 
   const statusText = isCheckingDeep
-    ? 'Глубокий анализ текста...'
+    ? deepProgress && deepProgress.total > 1
+      ? deepProgress.completed > 0
+        ? `Глубокий анализ: готово ${deepProgress.completed} из ${deepProgress.total}`
+        : `Глубокий анализ: часть 1 из ${deepProgress.total}`
+      : 'Глубокий анализ текста...'
     : isCheckingLocal
       ? 'Проверка орфографии...'
       : lastError
@@ -395,8 +403,16 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         <BrandLogo key={badgeMood} size={20} mood={badgeMood} className="msc-mood shrink-0" />
 
         {isBusy ? (
-          <span className="inline-flex h-[20px] w-[20px] items-center justify-center rounded-full text-brand-600 dark:text-brand-400">
+          <span className="inline-flex h-[20px] items-center justify-center gap-[4px] rounded-full px-[2px] text-brand-600 dark:text-brand-400">
             <Loader2 className="h-[13.5px] w-[13.5px] animate-spin" aria-hidden="true" />
+            {isCheckingDeep && deepProgress && deepProgress.total > 1 && (
+              <span
+                data-msc-deep-progress={`${deepProgress.completed}/${deepProgress.total}`}
+                className="text-[11px] font-bold tabular-nums text-slate-800 dark:text-slate-100"
+              >
+                {deepProgress.completed}/{deepProgress.total}
+              </span>
+            )}
           </span>
         ) : lastError ? (
           <span className="flex items-center gap-[4px]">

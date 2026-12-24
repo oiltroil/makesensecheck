@@ -26,6 +26,7 @@ interface EndpointCompatHints {
   noThinking?: boolean;
   noPrivate?: boolean;
   useMaxCompletionTokens?: boolean;
+  minReasoningMaxTokens?: number;
   fallbackModel?: string;
 }
 
@@ -184,9 +185,10 @@ export async function callOpenAiCompatJson(
     : cached.reasoningEffort ?? 'none';
   let usePrivate = config.provider === 'pollinations' && !isPollinationsWithKey && !cached.noPrivate;
   let useMaxCompletionTokens = Boolean(cached.useMaxCompletionTokens);
+  let effectiveMaxTokens = Math.max(req.maxTokens ?? 2048, cached.minReasoningMaxTokens ?? 0);
 
   const buildBody = () => {
-    const tokenLimit = req.maxTokens ?? 2048;
+    const tokenLimit = effectiveMaxTokens;
     const payload: Record<string, unknown> = {
       model: activeModel,
       ...(useMaxCompletionTokens ? { max_completion_tokens: tokenLimit } : { max_tokens: tokenLimit }),
@@ -260,9 +262,14 @@ export async function callOpenAiCompatJson(
 
   let response = await doFetch();
 
-  // Some free / custom models reject optional parameters (response_format, temperature,
-  // reasoning_effort, thinking, max_tokens, private) -> strip/adjust cleanly and remember per model.
-  for (let attempt = 0; attempt < 3 && response.status === 400 && !req.signal?.aborted; attempt++) {
+  // Some free / custom proxies reject optional parameters (response_format, temperature,
+  // reasoning_effort, thinking, max_tokens, private) with HTTP 400 or 422 ->
+  // strip/adjust cleanly and remember per endpoint+model.
+  for (
+    let attempt = 0;
+    attempt < 3 && (response.status === 400 || response.status === 422) && !req.signal?.aborted;
+    attempt++
+  ) {
     const preview = await response.clone().text().catch(() => '');
     const isInvalidModel = /invalid model|unknown model|model.*not found|does not exist/i.test(preview);
 
@@ -441,29 +448,75 @@ export async function callOpenAiCompatJson(
     });
   }
 
-  const rawRespText = await response.text().catch(() => '');
-  let data: {
+  type OpenAiCompletionData = {
     choices?: Array<{
+      finish_reason?: string | null;
       message?: { content?: unknown; reasoning_content?: string; reasoning?: string };
     }>;
+    usage?: {
+      completion_tokens_details?: { reasoning_tokens?: number };
+    };
   };
-  try {
-    data = JSON.parse(rawRespText) as typeof data;
-  } catch {
-    const looksLikeStub = /^\s*ok\s*$/i.test(rawRespText);
-    throw new ProviderError({
-      provider: config.provider,
-      code: 'BAD_RESPONSE',
-      status: response.status,
-      message: looksLikeStub
-        ? `${name} вернул заглушку «OK» вместо ответа API: в РФ для этого провайдера нужен VPN. Без VPN работают Ollama и совместимые прокси.`
-        : `${name} вернул некорректный ответ (не JSON). Проверьте адрес API или VPN.`,
-      details: rawRespText.slice(0, 200),
-      retryableForFallback: true,
-    });
-  }
-  const msg = data.choices?.[0]?.message;
+
+  const parseCompletionBody = (rawRespText: string): OpenAiCompletionData => {
+    try {
+      return JSON.parse(rawRespText) as OpenAiCompletionData;
+    } catch {
+      const looksLikeStub = /^\s*ok\s*$/i.test(rawRespText);
+      throw new ProviderError({
+        provider: config.provider,
+        code: 'BAD_RESPONSE',
+        status: response.status,
+        message: looksLikeStub
+          ? `${name} вернул заглушку «OK» вместо ответа API: в РФ для этого провайдера нужен VPN. Без VPN работают Ollama и совместимые прокси.`
+          : `${name} вернул некорректный ответ (не JSON). Проверьте адрес API или VPN.`,
+        details: rawRespText.slice(0, 200),
+        retryableForFallback: true,
+      });
+    }
+  };
+
+  let rawRespText = await response.text().catch(() => '');
+  let data = parseCompletionBody(rawRespText);
+  let choice = data.choices?.[0];
+  let msg = choice?.message;
   let content = extractChoiceText(msg?.content).trim();
+  let reasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+
+  // Hidden-reasoning models (e.g. deepseek-flash / reasoning proxies that ignore reasoning_effort)
+  // can exhaust a small max_tokens budget on internal reasoning_tokens and return content: null
+  // with finish_reason: "length". Boost max_tokens once, cache per endpoint+model, and retry.
+  if (
+    !content &&
+    !req.signal?.aborted &&
+    effectiveMaxTokens < 4096 &&
+    (choice?.finish_reason === 'length' || reasoningTokens > 0)
+  ) {
+    const boostedMaxTokens = Math.min(4096, Math.max(2560, effectiveMaxTokens * 4));
+    if (boostedMaxTokens > effectiveMaxTokens) {
+      effectiveMaxTokens = boostedMaxTokens;
+      saveCompatHints(cacheKey, { minReasoningMaxTokens: boostedMaxTokens });
+      const retryResp = await doFetch();
+      if (retryResp.ok) {
+        response = retryResp;
+        rawRespText = await response.text().catch(() => '');
+        data = parseCompletionBody(rawRespText);
+        choice = data.choices?.[0];
+        msg = choice?.message;
+        content = extractChoiceText(msg?.content).trim();
+        reasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+      }
+    }
+  }
+
+  // Proactively remember reasoning token overhead so shorter follow-up requests won't truncate.
+  if (content && reasoningTokens >= 200) {
+    const recommendedMin = Math.min(4096, Math.max(2048, reasoningTokens * 2 + 512));
+    if (recommendedMin > (getCompatHints(cacheKey).minReasoningMaxTokens ?? 0)) {
+      saveCompatHints(cacheKey, { minReasoningMaxTokens: recommendedMin });
+    }
+  }
+
   if (!content) {
     const fallbackReasoning = (msg?.reasoning_content || msg?.reasoning || '').trim();
     if (fallbackReasoning && fallbackReasoning.includes('{') && fallbackReasoning.includes('}')) {
@@ -474,7 +527,10 @@ export async function callOpenAiCompatJson(
     throw new ProviderError({
       provider: config.provider,
       code: 'BAD_RESPONSE',
-      message: `${name} вернул пустой ответ.`,
+      message:
+        choice?.finish_reason === 'length' || reasoningTokens > 0
+          ? `${name} исчерпал лимит токенов на внутренние рассуждения модели и не успел вернуть ответ.`
+          : `${name} вернул пустой ответ.`,
       retryableForFallback: true,
     });
   }

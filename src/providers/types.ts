@@ -42,6 +42,8 @@ export interface LlmJsonRequest {
   systemPrompt: string;
   userPrompt: string;
   geminiSchema?: Record<string, unknown>;
+  /** Standard JSON Schema (Draft 7) used by Ollama native structured outputs. */
+  jsonSchema?: Record<string, unknown>;
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   SlidersHorizontal,
@@ -14,6 +14,7 @@ import type {
   SynonymsResult,
 } from '../../types';
 import { PARAPHRASE_STYLES } from '../../core/constants';
+import { computeWordDiff } from '../../core/wordDiff';
 
 export interface ActiveSelectionState {
   start: number;
@@ -42,8 +43,26 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [synonyms, setSynonyms] = useState<Array<{ word: string; nuance: string }> | null>(null);
   const [paraphrase, setParaphrase] = useState<ParaphraseResult | null>(null);
+  const [paraphraseView, setParaphraseView] = useState<'diff' | 'clean'>('diff');
   const [copied, setCopied] = useState(false);
   const [expandedParaphraseMenu, setExpandedParaphraseMenu] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  const diffChunks = useMemo(() => {
+    if (!paraphrase?.rewritten) return [];
+    return computeWordDiff(paraphrase.original.trim(), paraphrase.rewritten.trim());
+  }, [paraphrase]);
 
   const isExpanded =
     synonyms !== null ||
@@ -108,6 +127,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
       setError(res.error);
       return;
     }
+    setParaphraseView('diff');
     setParaphrase(res);
   };
 
@@ -256,9 +276,74 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
           )}
 
           {paraphrase && !loading && (
-            <div className="space-y-[9px]">
-              <div className="max-h-[170px] overflow-y-auto rounded-[8px] border border-brand-200 bg-brand-50/60 p-[10px] text-[13.5px] leading-[1.45] text-slate-900 dark:border-brand-800 dark:bg-brand-950/40 dark:text-slate-100">
-                {paraphrase.rewritten}
+            <div className="space-y-[9px]" data-msc-paraphrase-result="true">
+              <div className="flex items-center justify-between gap-[8px]">
+                <div
+                  role="group"
+                  aria-label="Режим просмотра перефразирования"
+                  className="inline-flex rounded-[7px] border border-slate-200 bg-slate-100 p-[2px] dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={paraphraseView === 'diff'}
+                    onClick={() => setParaphraseView('diff')}
+                    className={`rounded-[5px] px-[8px] py-[3px] text-[12px] font-semibold transition-colors ${
+                      paraphraseView === 'diff'
+                        ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#081715]'
+                        : 'text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white'
+                    }`}
+                  >
+                    Сравнение
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={paraphraseView === 'clean'}
+                    onClick={() => setParaphraseView('clean')}
+                    className={`rounded-[5px] px-[8px] py-[3px] text-[12px] font-semibold transition-colors ${
+                      paraphraseView === 'clean'
+                        ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#081715]'
+                        : 'text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white'
+                    }`}
+                  >
+                    Готовый текст
+                  </button>
+                </div>
+                {paraphraseView === 'diff' && (
+                  <span className="text-[11.5px] text-slate-600 dark:text-slate-400">
+                    было → стало
+                  </span>
+                )}
+              </div>
+
+              <div
+                data-msc-paraphrase-view={paraphraseView}
+                className="max-h-[180px] overflow-y-auto whitespace-pre-wrap break-words rounded-[8px] border border-brand-200 bg-brand-50/60 p-[10px] text-[13.5px] leading-[1.5] text-slate-900 dark:border-brand-800 dark:bg-brand-950/40 dark:text-slate-100"
+              >
+                {paraphraseView === 'diff'
+                  ? diffChunks.map((chunk, idx) => {
+                      if (chunk.type === 'remove') {
+                        return (
+                          <del
+                            key={idx}
+                            className="rounded-[3px] bg-red-100 px-[2px] text-red-800 line-through decoration-red-700 dark:bg-red-950 dark:text-red-300 dark:decoration-red-400"
+                          >
+                            {chunk.text}
+                          </del>
+                        );
+                      }
+                      if (chunk.type === 'add') {
+                        return (
+                          <ins
+                            key={idx}
+                            className="rounded-[3px] bg-green-100 px-[2px] font-medium text-green-800 underline decoration-green-700/70 underline-offset-2 dark:bg-green-950 dark:text-green-300 dark:decoration-green-400/70"
+                          >
+                            {chunk.text}
+                          </ins>
+                        );
+                      }
+                      return <React.Fragment key={idx}>{chunk.text}</React.Fragment>;
+                    })
+                  : paraphrase.rewritten}
               </div>
               {paraphrase.notes && (
                 <p className="text-[12px] text-slate-600 dark:text-slate-400">

@@ -1,11 +1,13 @@
 import type {
   CheckResult,
+  DetectedTone,
   OllamaModelsResult,
   ParaphraseResult,
   ParaphraseStyle,
   ProviderId,
   ProviderTestResult,
   SynonymsResult,
+  TextIssue,
   TextTone,
   UpdateCheckResult,
 } from './index';
@@ -23,6 +25,15 @@ export type MscMessage =
       text: string;
       tone?: TextTone;
       forceRefresh?: boolean;
+    }
+  | {
+      type: 'msc:deep-check-progress';
+      requestId: string;
+      fieldId: string;
+      completedBatches: number;
+      totalBatches: number;
+      issues: TextIssue[];
+      detectedTone?: DetectedTone;
     }
   | {
       type: 'msc:cancel-check';

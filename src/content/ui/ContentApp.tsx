@@ -84,6 +84,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
 
   const [isCheckingLocal, setIsCheckingLocal] = useState(false);
   const [isCheckingDeep, setIsCheckingDeep] = useState(false);
+  const [deepProgress, setDeepProgress] = useState<{ completed: number; total: number } | null>(null);
   const [hasDeepCheckedCurrent, setHasDeepCheckedCurrent] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
@@ -120,6 +121,13 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
   const requestSeqRef = useRef(0);
   const latestDeepReqRef = useRef(0);
   const latestLocalReqRef = useRef(0);
+  const activeDeepTargetRef = useRef<{
+    reqId: number;
+    field: EditableElement;
+    fieldId: string;
+    text: string;
+    forceRefresh: boolean;
+  } | null>(null);
 
   const onFieldDisconnectedRef = useRef<() => void>(() => {});
   const onScheduleChecksRef = useRef<(el: EditableElement) => void>(() => {});
@@ -286,6 +294,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
     setSelectionState(null);
     setIsCheckingLocal(false);
     setIsCheckingDeep(false);
+    setDeepProgress(null);
+    activeDeepTargetRef.current = null;
     setLastError(null);
     setLastErrorCode(null);
     setHasDeepCheckedCurrent(false);
@@ -308,6 +318,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
       resetPreSendBypass();
       setIsCheckingLocal(false);
       setIsCheckingDeep(false);
+      setDeepProgress(null);
+      activeDeepTargetRef.current = null;
       setHasDeepCheckedCurrent(false);
       setActivePopover(null);
       setSelectionState(null);
@@ -481,12 +493,19 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
         return;
       }
       if (inFlightDeepRef.current) return;
+      if (localTimerRef.current !== null) window.clearTimeout(localTimerRef.current);
+      localTimerRef.current = null;
       if (deepTimerRef.current !== null) window.clearTimeout(deepTimerRef.current);
       deepTimerRef.current = null;
+      latestLocalReqRef.current = ++requestSeqRef.current;
+      setIsCheckingLocal(false);
       const reqId = ++requestSeqRef.current;
+      const fieldId = getFieldId(el);
       latestDeepReqRef.current = reqId;
       inFlightDeepRef.current = true;
+      activeDeepTargetRef.current = { reqId, field: el, fieldId, text, forceRefresh };
       setIsCheckingDeep(true);
+      setDeepProgress(null);
       setLastError(null);
       setLastErrorCode(null);
 
@@ -498,7 +517,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
         const res = await sendRuntimeMessage<CheckResult>({
           type: 'msc:deep-check',
           requestId: String(reqId),
-          fieldId: getFieldId(el),
+          fieldId,
           text,
           tone: toneForSite,
           forceRefresh,
@@ -548,12 +567,66 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
       } finally {
         if (latestDeepReqRef.current === reqId) {
           inFlightDeepRef.current = false;
+          activeDeepTargetRef.current = null;
           setIsCheckingDeep(false);
+          setDeepProgress(null);
         }
       }
     },
     [filterIgnored, runLocalCheck, showFallbackNotice]
   );
+
+  // Apply progressive chunk updates from Service Worker during multi-batch deep checks
+  useEffect(() => {
+    const onMessage = (rawMsg: unknown) => {
+      if (!rawMsg || typeof rawMsg !== 'object') return;
+      const msg = rawMsg as {
+        type?: string;
+        requestId?: string;
+        fieldId?: string;
+        completedBatches?: number;
+        totalBatches?: number;
+        issues?: TextIssue[];
+        detectedTone?: DetectedTone;
+      };
+      if (msg.type !== 'msc:deep-check-progress') return;
+      const target = activeDeepTargetRef.current;
+      if (!target) return;
+      if (msg.requestId !== String(target.reqId) || msg.fieldId !== target.fieldId) return;
+      if (latestDeepReqRef.current !== target.reqId || activeFieldRef.current !== target.field) return;
+      if (
+        !target.field.isConnected ||
+        resolveEditableTarget(target.field) !== target.field ||
+        getFieldText(target.field) !== target.text
+      ) {
+        return;
+      }
+
+      if (typeof msg.completedBatches === 'number' && typeof msg.totalBatches === 'number') {
+        setDeepProgress({ completed: msg.completedBatches, total: msg.totalBatches });
+      }
+      if (Array.isArray(msg.issues)) {
+        checkedTextRef.current = target.text;
+        setIssues(filterIgnored(target.field, msg.issues, target.forceRefresh));
+      }
+      if (msg.detectedTone) {
+        setDetectedTone(msg.detectedTone);
+      }
+    };
+
+    try {
+      chrome.runtime?.onMessage?.addListener(onMessage);
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        chrome.runtime?.onMessage?.removeListener(onMessage);
+      } catch {
+        // Ignore invalidated context
+      }
+    };
+  }, [filterIgnored]);
 
   const previousPrivacy = useRef(settings);
   useEffect(() => {
@@ -675,6 +748,8 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
       setSelectionState(null);
       setIsCheckingLocal(false);
       setIsCheckingDeep(false);
+      setDeepProgress(null);
+      activeDeepTargetRef.current = null;
       setLastError(null);
       setLastErrorCode(null);
       setHasDeepCheckedCurrent(false);
@@ -902,6 +977,7 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
                 issues={issues}
                 isCheckingDeep={isCheckingDeep}
                 isCheckingLocal={isCheckingLocal}
+                deepProgress={deepProgress}
                 mode={settings.mode}
                 offlineOnly={Boolean(settings.offlineOnly)}
                 hasDeepCheckedCurrent={hasDeepCheckedCurrent}
