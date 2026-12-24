@@ -11,7 +11,7 @@ import type {
   TextTone,
 } from '../types';
 import type { MscMessage } from '../types/messages';
-import { respectFinalPeriod, reviewAiIssue, rewriteRisk } from '../core/aiReview';
+import { respectFinalPeriod, reviewAiIssue } from '../core/aiReview';
 import {
   chooseBatchConcurrency,
   collectLocalSpellingHints,
@@ -595,7 +595,7 @@ async function handleDeepCheck(
           localSpellingHints
         );
         const batchChars = batch.reduce((sum, s) => sum + s.text.length, 0);
-        const maxTokens = Math.min(1800, Math.max(350, Math.ceil(batchChars * 2) + 250));
+        const maxTokens = Math.min(3600, Math.max(1024, Math.ceil(batchChars * 4) + 600));
 
         try {
           let parsedCheck: ReturnType<typeof parseCheckResponseJson> | undefined;
@@ -964,9 +964,6 @@ async function handleParaphrase(
     const parsed = parseParaphraseJson(managed.rawText);
     const rewritten = respectFinalPeriod(text, parsed.rewritten, allowMissingPeriod);
     if (!rewritten || rewritten === text.trim()) throw new Error('ИИ не предложил изменений.');
-    await ensureRussianMorphLoaded();
-    const risk = rewriteRisk(text, rewritten, { style });
-    if (risk) throw new Error(risk + ' Вариант ИИ отклонён, исходный текст сохранён.');
     return {
       original: text,
       rewritten,

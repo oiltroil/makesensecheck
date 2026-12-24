@@ -591,4 +591,77 @@ describe('ИИ-провайдеры: таймауты, лимиты 429, бит�
       addRules: [{ id: 9102, condition: { urlFilter: '|http://localhost:11434/*' } }],
     });
   });
+
+  it('повторяет запрос с увеличенным max_tokens при обрезанном непустом JSON (finish_reason=length) и не повторяет на валидном ответе', async () => {
+    const sentLimits: number[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { max_tokens?: number; model?: string };
+      const limit = parsed.max_tokens ?? 0;
+      sentLimits.push(limit);
+
+      if (parsed.model === 'gpt-5.6-luna' && limit < 1000) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'length',
+                message: {
+                  role: 'assistant',
+                  content: '{"issues":[{"category":"spelling","originalFragment":"чесно","contextSnippet":"Если чесно',
+                },
+              },
+            ],
+            usage: { completion_tokens_details: { reasoning_tokens: 174 } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (parsed.model === 'gpt-6.2-sol' && limit < 1000) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'length',
+                message: {
+                  role: 'assistant',
+                  content: '{"issues":[{"category":"spelling","originalFragment":"чесно"}],"detectedTone',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"issues":[]}' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    // 1. Truncated JSON with hidden reasoning_tokens -> retries with boosted limit and caches it
+    const lunaCfg = {
+      provider: 'custom' as const,
+      baseUrl: 'https://api.aivex.example/v1',
+      apiKey: 'sk-test-truncated',
+      model: 'gpt-5.6-luna',
+      requireApiKey: false,
+    };
+    expect(await callOpenAiCompatJson(lunaCfg, { systemPrompt: 'sys', userPrompt: 'usr', maxTokens: 350 })).toBe('{"issues":[]}');
+    expect(await callOpenAiCompatJson(lunaCfg, { systemPrompt: 'sys', userPrompt: 'usr2', maxTokens: 350 })).toBe('{"issues":[]}');
+    expect(sentLimits).toEqual([350, 2560, 2560]);
+
+    // 2. Truncated JSON without reasoning_tokens -> retries with boosted limit (2048)
+    sentLimits.length = 0;
+    const solCfg = { ...lunaCfg, model: 'gpt-6.2-sol' };
+    expect(await callOpenAiCompatJson(solCfg, { systemPrompt: 'sys', userPrompt: 'usr', maxTokens: 350 })).toBe('{"issues":[]}');
+    expect(sentLimits).toEqual([350, 2048]);
+
+    // 3. Valid complete JSON on stop -> single round-trip without extra retries
+    sentLimits.length = 0;
+    const okCfg = { ...lunaCfg, model: 'gpt-6-luna' };
+    expect(await callOpenAiCompatJson(okCfg, { systemPrompt: 'sys', userPrompt: 'usr', maxTokens: 500 })).toBe('{"issues":[]}');
+    expect(sentLimits).toEqual([500]);
+  });
 });

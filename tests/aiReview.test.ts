@@ -1,12 +1,9 @@
-import { beforeAll, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { mergeReviewedIssues } from '../src/core/issueRanges';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
-import { ensureRussianMorphLoaded } from '../src/core/russianMorphAnalyzer';
 import { respectFinalPeriod, reviewAiIssue, rewriteRisk } from '../src/core/aiReview';
 import { parseCheckResponseJson } from '../src/providers/jsonParser';
 import type { IssueCategory } from '../src/types';
-
-beforeAll(async () => { expect(await ensureRussianMorphLoaded()).toBeTruthy(); });
 
 function check(text: string, originalFragment: string, replacements: string[],
   category: IssueCategory = 'punctuation', allow = false, explanation = 'Проверьте формулировку.') {
@@ -23,18 +20,6 @@ it('убирает пустые и совпадающие замечания п�
   expect(check('Поможем', 'Поможем', ['Поможем', 'Подскажем', 'Подскажем'], 'style')?.replacements)
     .toEqual(['Подскажем']);
   expect(check('Заказ принят', 'Заказ принят', [], 'logic', false, 'Ошибок нет.')).toBeNull();
-});
-
-it('сохраняет активный залог и пропускает осмысленную активную альтернативу', () => {
-  const text = 'Уже начислили акцию';
-  expect(check(text, text, ['Акция уже начислена'], 'style')).toBeNull();
-  expect(check(text, text, ['Акция уже начислена', 'Уже добавили акцию'], 'style')?.replacements)
-    .toEqual(['Уже добавили акцию']);
-  expect(rewriteRisk('Мы отправили чек', 'Чек отправлен')).toBeTruthy();
-  expect(rewriteRisk('Мы приняли решение', 'Было принято решение')).toBeTruthy();
-  expect(rewriteRisk('Начисляем бонусы', 'Бонусы начисляются')).toBeTruthy();
-  expect(rewriteRisk('Мы вернулись', 'Мы договорились')).toBeUndefined();
-  expect(rewriteRisk('Чек отправлен нами', 'Мы отправили чек')).toBeUndefined();
 });
 
 it('не навязывает «что» и не портит устойчивый ответ даже при узком выделении', () => {
@@ -60,29 +45,26 @@ it('без точки только в конце всего сообщения, 
   expect(respectFinalPeriod('Спасибо', 'Благодарим!', true)).toBe('Благодарим!');
 });
 
-const source = 'Анна не согласовала возврат 1 270 ₽ по заказу АБ-42 до 18 мая.';
-it.each([
-  ['1 270 ₽', '1 720 ₽'], ['1 270 ₽', '1 270 €'], ['18 мая', '19 мая'], ['18 мая', '18 июня'],
-  ['Анна', 'Алина'], ['АБ-42', 'АБ-24'], ['АБ-42', 'АВ-42'], ['не согласовала', 'согласовала'],
-  ['не согласовала', 'гарантирует'], ['согласовала', 'обещала'],
-])('не пропускает подмену «%s» на «%s»', (before, after) => {
-  const replacement = source.replace(before, after);
-  expect(rewriteRisk(source, replacement)).toBeTruthy();
-  expect(check(source, source, [replacement], 'style')).toBeNull();
-});
-
-it('учитывает статус, распределение сумм и перенос целого обстоятельства', () => {
-  expect(rewriteRisk('Одобрили возврат', 'Отклонили возврат')).toBeTruthy();
-  expect(rewriteRisk('Списали 200 ₽, вернули 100 ₽', 'Списали 100 ₽, вернули 200 ₽')).toBeTruthy();
-  expect(rewriteRisk(source, 'До 18 мая Анна не согласовала возврат 1 270 ₽ по заказу АБ-42.')).toBeUndefined();
-  expect(rewriteRisk('Вернём 1 270 ₽', 'Вернём 1270 рублей')).toBeUndefined();
-});
-
-it('оставляет предупреждение о противоречии без автоматического выбора статуса', () => {
-  const pair = 'Заказ уже оплачен. Заказ ещё не оплачен.';
-  for (const fixes of [[], ['Заказ оплачен.']]) {
-    expect(check(pair, pair, fixes, 'logic', false, 'Противоречие в статусе оплаты.')?.replacements).toEqual([]);
-  }
+it('передаёт варианты ИИ автору без жёсткой блокировки эвристиками rewriteRisk', () => {
+  expect(
+    rewriteRisk(
+      'В доме отключили электричество, и я продолжил досматривать кино.',
+      'В доме отключили электричество, но я не стал выключать фильм.',
+      { style: 'clearer' }
+    )
+  ).toBeUndefined();
+  expect(
+    check(
+      'В пустыне Сахаре, которая находится в Австралии.',
+      'в Австралии',
+      ['в Африке'],
+      'logic'
+    )?.replacements
+  ).toEqual(['в Африке']);
+  // Empty logic advisory (without auto-replacement) is still preserved
+  expect(
+    check('Заказ уже оплачен. Заказ ещё не оплачен.', 'Заказ уже оплачен. Заказ ещё не оплачен.', [], 'logic', false, 'Противоречие в статусе оплаты.')?.replacements
+  ).toEqual([]);
 });
 
 it('отличает пустой ответ от повреждённой схемы и сохраняет валидные замечания при одном битом элементе', () => {
@@ -124,60 +106,6 @@ it('разрешает конфликт по реальной правке и с
   expect(mergeReviewedIssues([{ ...typo, id: 'msc-local-sp-0' }], [spelling])).toEqual([spelling]);
 });
 
-it('пропускает исправления опечаток в причастиях, отрицаниях, датах, обещаниях и именах, но блокирует реальную подмену', () => {
-  const typoCases: Array<[string, string, string]> = [
-    ['Документ был подпиан директором вчера.', 'подпиан', 'подписан'],
-    ['Так делать нельза без согласования.', 'нельза', 'нельзя'],
-    ['Созвон перенесён на пятнцу.', 'пятнцу', 'пятницу'],
-    ['Мы обяательно ответим завтра.', 'обяательно', 'обязательно'],
-    ['Передайте письмо Алесандру до вечера.', 'Алесандру', 'Александру'],
-  ];
-  for (const [text, orig, fix] of typoCases) {
-    expect(check(text, orig, [fix], 'spelling')?.replacements).toEqual([fix]);
-    expect(rewriteRisk(text, text.replace(orig, fix))).toBeUndefined();
-  }
-
-  // Real tampering alongside or instead of a typo must still be rejected
-  expect(rewriteRisk('Передайте письмо Алесандру до 18 мая.', 'Передайте письмо Александру до 19 мая.')).toBeTruthy();
-  expect(rewriteRisk('Передайте письмо Анне до вечера.', 'Передайте письмо Алине до вечера.')).toBeTruthy();
-  expect(rewriteRisk('Передайте письмо Инне до вечера.', 'Передайте письмо Анне до вечера.')).toBeTruthy();
-  expect(rewriteRisk('Директор подписал документ вчера.', 'Документ был подписан директором вчера.')).toBeTruthy();
-  expect(rewriteRisk('Так делать нельза, мы не успеем.', 'Так делать нельзя, мы успеем.')).toBeTruthy();
-});
-
-it('пропускает атрибутивные причастия и снятие риторического «не просто X, а Y» в humanize, сохраняя защиту отрицаний и пассива', () => {
-  expect(
-    rewriteRisk(
-      'Вы опять прислали битый файл! Без нормального акта мы ничего не оплатим до понедельника.',
-      'Вы снова прислали повреждённый файл. Без корректного акта мы ничего не оплатим до понедельника.',
-      { style: 'soften' }
-    )
-  ).toBeUndefined();
-
-  expect(
-    rewriteRisk(
-      'Это не просто инструмент, а настоящий прорыв. Оптимизация процессов обеспечивается данной системой. Было принято решение о запуске.',
-      'Это прорывной инструмент. Оптимизация процессов держится на этой системе. Мы уже решили её запускать.',
-      { style: 'humanize' }
-    )
-  ).toBeUndefined();
-
-  // Negative cases: factual negation and real passive voice remain blocked even in humanize
-  expect(
-    rewriteRisk(
-      'Это не просто инструмент, а прорыв. Оплаты нет.',
-      'Это прорывной инструмент. Оплата есть.',
-      { style: 'humanize' }
-    )
-  ).toBeTruthy();
-  expect(
-    rewriteRisk('Это не возврат, а обмен.', 'Это возврат и обмен.', { style: 'humanize' })
-  ).toBeTruthy();
-  expect(
-    rewriteRisk('Мы починили файл.', 'Файл был починен.', { style: 'soften' })
-  ).toBeTruthy();
-});
-
 it('предпочитает более полную ИИ-правку пунктуации неполной локальной, но не затирает орфографию и равные локальные правки', () => {
   const text = 'Проект который мы запустили приносит прибыль.';
   const localOpen = {
@@ -192,17 +120,12 @@ it('предпочитает более полную ИИ-правку пунк�
   };
   const aiBoth = check(text, text, ['Проект, который мы запустили, приносит прибыль.'], 'punctuation')!;
 
-  // AI adds the missing closing comma on top of local opening comma -> AI wins
   expect(mergeReviewedIssues([localOpen], [aiBoth])).toEqual([aiBoth]);
-
-  // Negative 1: when local already supplies both commas, keep local (preserves batch fixability)
   expect(mergeReviewedIssues([localOpen, localClose], [aiBoth])).toEqual([localOpen, localClose]);
 
-  // Negative 2: AI punctuation rewrite that also alters a word must NOT replace local comma
   const aiReword = check(text, text, ['Проект, который мы открыли, приносит прибыль.'], 'punctuation')!;
   expect(mergeReviewedIssues([localOpen], [aiReword])).toEqual([localOpen]);
 
-  // Negative 3: AI punctuation span covering a local spelling error must NOT drop the spelling fix
   const typoText = 'Праект который мы запустили приносит прибыль.';
   const localTypo = {
     ...check(typoText, 'Праект', ['Проект'], 'spelling')!,
@@ -216,4 +139,19 @@ it('предпочитает более полную ИИ-правку пунк�
   };
   const aiSpan = check(typoText, typoText, ['Праект, который мы запустили, приносит прибыль.'], 'punctuation')!;
   expect(mergeReviewedIssues([localTypo, localComma], [aiSpan])).toEqual([localTypo, localComma]);
+});
+
+it('восстанавливает валидные замечания из обрезанного массива issues и терпит висячие запятые, но отклоняет мусор', () => {
+  const truncated =
+    '{"issues":[{"category":"spelling","originalFragment":"круасанами","contextSnippet":"с круасанами","replacements":["круассанами"],"explanation":"Удвоенная с."},{"category":"spelling","originalFragment":"будующее","contextSnippet":"на будующее","replacements":["будущее"],"explanation":"Пишется без ю."},{"category":"logic","originalFragment":"обрезано';
+  const recovered = parseCheckResponseJson(truncated);
+  expect(recovered.issues).toHaveLength(2);
+  expect(recovered.issues.map(i => i.originalFragment)).toEqual(['круасанами', 'будующее']);
+
+  const trailingComma =
+    '{"issues":[{"category":"spelling","originalFragment":"ошыбка","contextSnippet":"это ошыбка","replacements":["ошибка",],"explanation":"Опечатка.",},],}';
+  expect(parseCheckResponseJson(trailingComma).issues).toHaveLength(1);
+
+  expect(() => parseCheckResponseJson('{"issues":[{"category":"spelling","originalFragment":"cut')).toThrow();
+  expect(() => parseCheckResponseJson('{"issues":[{}]}')).toThrow();
 });

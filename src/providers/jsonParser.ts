@@ -67,10 +67,110 @@ function isEscapedBackwards(text: string, quoteIdx: number): boolean {
   return backslashes % 2 === 1;
 }
 
+function stripTrailingCommasOutsideStrings(input: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < input.length && /\s/.test(input[j])) j++;
+      if (input[j] === '}' || input[j] === ']') {
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function tryParseJsonObject(candidate: string): Record<string, unknown> | null {
+  for (const variant of [candidate, stripTrailingCommasOutsideStrings(candidate)]) {
+    try {
+      const parsed = JSON.parse(variant);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Try next variant
+    }
+  }
+  return null;
+}
+
+function recoverTruncatedIssuesPayload(raw: string): Record<string, unknown> | null {
+  let cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const orphanCloseThink = cleaned.lastIndexOf('</think>');
+  if (orphanCloseThink !== -1) {
+    cleaned = cleaned.slice(orphanCloseThink + '</think>'.length).trim();
+  }
+  const issuesMatch = /"issues"\s*:\s*\[/.exec(cleaned);
+  if (!issuesMatch) return null;
+
+  const items: Record<string, unknown>[] = [];
+  let i = issuesMatch.index + issuesMatch[0].length;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let objStart = -1;
+
+  for (; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart !== -1) {
+          const parsed = tryParseJsonObject(cleaned.slice(objStart, i + 1));
+          if (parsed) items.push(parsed);
+          objStart = -1;
+        }
+      }
+    } else if (ch === ']' && depth === 0) {
+      break;
+    }
+  }
+
+  return items.length > 0 ? { issues: items } : null;
+}
+
 /**
  * Extracts a JSON object from potentially noisy LLM output
  * (handles <think>...</think> blocks, stray unclosed </think> preambles,
- * markdown ```json fences, or extra text with braces before the JSON payload).
+ * markdown ```json fences, trailing commas, or extra text with braces before the JSON payload).
  */
 export function extractJsonObject(raw: string): Record<string, unknown> {
   let cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
@@ -82,28 +182,16 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
   }
 
   // Direct parse first
-  try {
-    const parsed = JSON.parse(cleaned);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Continue to extraction fallbacks
-  }
+  const direct = tryParseJsonObject(cleaned);
+  if (direct) return direct;
 
   // Extract fenced ```json ... ``` block (prefer last fence if reasoning preceded it)
   const fenceMatches = Array.from(cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi));
   for (let i = fenceMatches.length - 1; i >= 0; i--) {
     const block = fenceMatches[i][1]?.trim();
     if (!block) continue;
-    try {
-      const parsed = JSON.parse(block);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      // Continue
-    }
+    const parsed = tryParseJsonObject(block);
+    if (parsed) return parsed;
   }
 
   // Outer braces extraction
@@ -111,16 +199,11 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
   const lastBrace = cleaned.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
     const candidate = cleaned.slice(firstBrace, lastBrace + 1);
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      // Fallback: reasoning preamble may contain stray '{...}' before the final JSON object
-      const balanced = findLastBalancedJsonObject(cleaned);
-      if (balanced) return balanced;
-    }
+    const parsed = tryParseJsonObject(candidate);
+    if (parsed) return parsed;
+    // Fallback: reasoning preamble may contain stray '{...}' before the final JSON object
+    const balanced = findLastBalancedJsonObject(cleaned);
+    if (balanced) return balanced;
   }
 
   throw new Error('Модель вернула ответ в некорректном JSON-формате.');
@@ -130,7 +213,14 @@ export function parseCheckResponseJson(rawText: string): {
   issues: RawLlmIssue[];
   detectedTone?: DetectedTone;
 } {
-  const obj = extractJsonObject(rawText);
+  let obj: Record<string, unknown>;
+  try {
+    obj = extractJsonObject(rawText);
+  } catch (err) {
+    const recovered = recoverTruncatedIssuesPayload(rawText);
+    if (!recovered) throw err;
+    obj = recovered;
+  }
   if (!Array.isArray(obj.issues)) throw new Error('В ответе ИИ отсутствует список замечаний.');
   const rawList = obj.issues;
   const results: RawLlmIssue[] = [];

@@ -1,7 +1,18 @@
 import type { OllamaModelsResult, ProviderId } from '../types';
 import { redactErrorSecrets, validateProviderBaseUrl } from '../core/urlSafety';
+import { extractJsonObject } from './jsonParser';
 import { ensureStripExtensionOriginRule } from './originHeaderRule';
 import { isAbortError, type LlmJsonRequest, ProviderError } from './types';
+
+function isCompleteJsonPayload(text: string): boolean {
+  if (!text) return false;
+  try {
+    extractJsonObject(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface OpenAiCompatConfig {
   provider: Extract<ProviderId, 'pollinations' | 'custom'>;
@@ -488,16 +499,18 @@ export async function callOpenAiCompatJson(
   let content = extractChoiceText(msg?.content).trim();
   let reasoningTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
 
-  // Hidden-reasoning models (e.g. deepseek-flash / reasoning proxies that ignore reasoning_effort)
-  // can exhaust a small max_tokens budget on internal reasoning_tokens and return content: null
-  // with finish_reason: "length". Boost max_tokens once, cache per endpoint+model, and retry.
-  if (
-    !content &&
-    !req.signal?.aborted &&
-    effectiveMaxTokens < 4096 &&
-    (choice?.finish_reason === 'length' || reasoningTokens > 0)
-  ) {
-    const boostedMaxTokens = Math.min(4096, Math.max(2560, effectiveMaxTokens * 4));
+  // Models with hidden reasoning_tokens (e.g. gpt-5.6-luna / deepseek-flash) or verbose JSON
+  // output can hit finish_reason: "length" and return either content: null or a truncated,
+  // unclosed JSON object. Boost max_tokens once, cache per endpoint+model, and retry.
+  const needsLengthBoost =
+    (!content && (choice?.finish_reason === 'length' || reasoningTokens > 0)) ||
+    (choice?.finish_reason === 'length' && !isCompleteJsonPayload(content));
+
+  if (needsLengthBoost && !req.signal?.aborted && effectiveMaxTokens < 4096) {
+    const boostedMaxTokens =
+      reasoningTokens > 0
+        ? Math.min(4096, Math.max(2560, effectiveMaxTokens * 4))
+        : Math.min(4096, Math.max(2048, effectiveMaxTokens * 3));
     if (boostedMaxTokens > effectiveMaxTokens) {
       effectiveMaxTokens = boostedMaxTokens;
       saveCompatHints(cacheKey, { minReasoningMaxTokens: boostedMaxTokens });
@@ -515,7 +528,7 @@ export async function callOpenAiCompatJson(
   }
 
   // Proactively remember reasoning token overhead so shorter follow-up requests won't truncate.
-  if (content && reasoningTokens >= 200) {
+  if (content && reasoningTokens >= 100) {
     const recommendedMin = Math.min(4096, Math.max(2048, reasoningTokens * 2 + 512));
     if (recommendedMin > (getCompatHints(cacheKey).minReasoningMaxTokens ?? 0)) {
       saveCompatHints(cacheKey, { minReasoningMaxTokens: recommendedMin });
