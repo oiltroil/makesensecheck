@@ -4,16 +4,16 @@ import {
   EyeOff,
   X,
   ArrowRight,
-  Cpu,
   ChevronLeft,
   ChevronRight,
   Loader2,
-  BookOpen,
-  SlidersHorizontal,
+  BookMarked,
+  TextQuote,
 } from 'lucide-react';
 import type { ParaphraseResult, SynonymsResult, TextIssue } from '../../types';
 import { CATEGORY_META } from '../../core/constants';
 import { getRuleCardForIssue } from '../../core/ruleHandbook';
+import { OfflineDictIcon, QuillNibIcon } from '../../shared/BrandIcons';
 
 interface IssuePopoverProps {
   issue: TextIssue;
@@ -139,33 +139,30 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onMouseDown={(e) => e.stopPropagation()}
-      className="msc-animate-in msc-paper pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[5px] border border-slate-300 bg-white text-[13.5px] leading-[1.45] text-slate-900 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="msc-animate-in msc-paper pointer-events-auto fixed z-[2147483647] flex flex-col overflow-hidden rounded-[12px] border border-line-card text-[13.5px] leading-[1.45] text-slate-900 dark:border-line-darkCard dark:text-slate-100"
     >
       <div className="overflow-y-auto p-[14px]">
         {/* Compact Header */}
         <div className="mb-[10px] flex items-center justify-between gap-[8px]">
           <div className="flex min-w-0 items-center gap-[7px]">
-            <span
-              className="h-[8px] w-[8px] shrink-0 rounded-full"
-              style={{ backgroundColor: meta.color }}
-            />
-            <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+            <span className={`h-[8px] w-[8px] shrink-0 rounded-full ${meta.dotClass}`} />
+            <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-100">
               {meta.shortLabel}
             </span>
           </div>
 
           <div className="flex shrink-0 items-center gap-[5px]">
             {totalIssues > 1 && (
-              <div className="inline-flex items-center rounded-[3px] border border-slate-200 bg-slate-100 px-[3px] py-[1px] text-[11.5px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              <div className="inline-flex items-center rounded-full border border-line-ui bg-paper-soft px-[2px] py-[1px] text-[11.5px] font-semibold text-slate-700 dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-200">
                 <button
                   type="button"
                   title="Предыдущая правка (Alt+←)"
                   aria-label="Предыдущая правка"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onNavigate(-1)}
-                  className="rounded-[5px] p-[5px] hover:text-slate-950 dark:hover:text-white"
+                  className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-full hover:text-slate-950 dark:hover:text-slate-100"
                 >
-                  <ChevronLeft className="h-[13px] w-[13px]" aria-hidden="true" />
+                  <ChevronLeft className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                 </button>
                 <span className="px-[3px] tabular-nums">
                   {issueIndex + 1}/{totalIssues}
@@ -176,20 +173,20 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                   aria-label="Следующая правка"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onNavigate(1)}
-                  className="rounded-[5px] p-[5px] hover:text-slate-950 dark:hover:text-white"
+                  className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-full hover:text-slate-950 dark:hover:text-slate-100"
                 >
-                  <ChevronRight className="h-[13px] w-[13px]" aria-hidden="true" />
+                  <ChevronRight className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                 </button>
               </div>
             )}
 
             <span
-              title={issue.source === 'local' ? 'Локальный движок (офлайн)' : 'Глубокий анализ нейросетью'}
-              className="inline-flex items-center gap-[4px] rounded-[3px] bg-slate-100 px-[7px] py-[2px] text-[11.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              title={issue.source === 'local' ? 'Локальный движок (офлайн)' : 'Проверка ИИ'}
+              className="inline-flex items-center gap-[4px] rounded-full bg-paper-soft px-[8px] py-[2px] text-[11.5px] font-medium text-slate-600 dark:bg-paper-darkSoft dark:text-slate-300"
             >
               {issue.source === 'local' ? (
                 <>
-                  <Cpu className="h-[11.5px] w-[11.5px]" aria-hidden="true" />
+                  <OfflineDictIcon className="h-[11.5px] w-[11.5px]" />
                   Офлайн
                 </>
               ) : (
@@ -201,31 +198,26 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Закрыть"
-              className="rounded-[3px] p-[4px] text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-[8px] text-slate-600 hover:bg-paper-soft hover:text-slate-900 dark:text-slate-300 dark:hover:bg-paper-darkSoft dark:hover:text-slate-100"
             >
               <X className="h-[15px] w-[15px]" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Clickable Inline Diff */}
-        <div className="mb-[10px] flex flex-wrap items-center gap-[7px] rounded-[3px] bg-slate-100 px-[10px] py-[7px] text-[13.5px] dark:bg-slate-800">
-          <span className={`min-w-0 break-words font-medium text-slate-700 dark:text-slate-200 ${
-            effectiveReplacements.length ? 'line-through decoration-red-500 decoration-2' : ''
+        {/* Read-only Inline Diff Preview (actions live in the single replacement row below) */}
+        <div className="mb-[10px] flex flex-wrap items-center gap-[7px] rounded-[8px] bg-paper-soft px-[10px] py-[8px] text-[13.5px] dark:bg-paper-darkSoft">
+          <span className={`min-w-0 break-words font-medium text-slate-800 dark:text-slate-200 ${
+            effectiveReplacements.length ? 'line-through decoration-msc-spelling decoration-2 dark:decoration-msc-spellingDark' : ''
           }`}>
             {issue.originalFragment}
           </span>
           {effectiveReplacements.length > 0 && (
             <>
-              <ArrowRight className="h-[13px] w-[13px] shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onApplyReplacement(issue, effectiveReplacements[0])}
-                className="min-w-0 break-words rounded-[3px] bg-white px-[6px] py-[3px] dark:bg-slate-900 font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
-              >
+              <ArrowRight className="h-[13px] w-[13px] shrink-0 text-slate-500 dark:text-slate-300" aria-hidden="true" />
+              <span className="min-w-0 break-words rounded-[8px] bg-msc-insBg px-[7px] py-[2px] font-semibold text-msc-okText dark:bg-msc-insDarkBg dark:text-msc-okDarkText">
                 {effectiveReplacements[0] || 'Удалить'}
-              </button>
+              </span>
             </>
           )}
         </div>
@@ -242,23 +234,23 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowRule((prev) => !prev)}
-                className="inline-flex items-center gap-[5px] rounded-[3px] bg-slate-100 px-[8px] py-[3px] text-[12px] font-semibold text-slate-700 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-brand-400"
+                className="inline-flex min-h-7 items-center gap-[5px] rounded-[8px] bg-paper-soft px-[8px] py-[3px] text-[12px] font-semibold text-slate-700 transition-colors hover:bg-brand-50 hover:text-brand-700 dark:bg-paper-darkSoft dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-brand-400"
               >
-                <BookOpen className="h-[12px] w-[12px]" aria-hidden="true" />
+                <BookMarked className="h-[12px] w-[12px]" aria-hidden="true" />
                 {showRule ? 'Скрыть правило' : 'Почему?'}
               </button>
 
               {showRule && (
-                <div className="mt-[7px] space-y-[4px] rounded-[3px] border border-slate-200 bg-slate-50 px-[10px] py-[8px] text-[12px] leading-[1.45] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                  <div className="font-semibold text-slate-900 dark:text-white">
+                <div className="mt-[7px] space-y-[4px] rounded-[8px] border border-line-card bg-paper-soft px-[10px] py-[8px] text-[12px] leading-[1.45] text-slate-700 dark:border-line-darkCard dark:bg-paper-darkSoft dark:text-slate-200">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {ruleCard.title}
                   </div>
                   <p>{ruleCard.rule}</p>
-                  <p className="text-emerald-700 dark:text-emerald-300">
+                  <p className="text-msc-okText dark:text-msc-okDarkText">
                     <span className="font-semibold">Пример:</span> {ruleCard.exampleGood}
                   </p>
                   {ruleCard.pitfall && (
-                    <p className="text-amber-800 dark:text-amber-300">
+                    <p className="text-msc-warnText dark:text-msc-warnDarkText">
                       <span className="font-semibold">Не путать:</span> {ruleCard.pitfall}
                     </p>
                   )}
@@ -279,13 +271,13 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 onClick={() => onApplyReplacement(issue, rep)}
                 className={
                   idx === 0
-                    ? 'inline-flex items-center gap-[6px] rounded-[3px] bg-brand-600 px-[11px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300'
-                    : 'rounded-[3px] border border-slate-300 bg-slate-50 px-[11px] py-[6px] text-[13px] font-medium text-slate-800 transition-colors hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-slate-700'
+                    ? 'inline-flex items-center gap-[6px] rounded-[8px] bg-brand-600 px-[12px] py-[6px] text-[13px] font-semibold text-brand-onLight shadow-msc-cta hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-ink dark:hover:bg-brand-300'
+                    : 'rounded-[8px] border border-line-ui bg-paper-soft px-[11px] py-[6px] text-[13px] font-medium text-slate-800 hover:border-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-slate-700'
                 }
               >
                 <span>{rep || 'Удалить'}</span>
                 {idx === 0 && (
-                  <kbd className="rounded-[4px] bg-black/15 px-[4px] py-[1px] text-[10.5px] font-medium dark:bg-black/15 dark:text-[#081715]">
+                  <kbd className="rounded-[6px] bg-black/15 px-[5px] py-[1px] text-[10.5px] font-medium dark:bg-black/15 dark:text-brand-ink">
                     Alt+↵
                   </kbd>
                 )}
@@ -302,16 +294,16 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               disabled={loadingSyns}
               onMouseDown={(e) => e.preventDefault()}
               onClick={handleSimplifySentence}
-              className="inline-flex items-center gap-[6px] rounded-[3px] bg-brand-600 px-[11px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
+              className="inline-flex items-center gap-[6px] rounded-[8px] bg-brand-600 px-[11px] py-[6px] text-[13px] font-semibold text-brand-onLight shadow-msc-cta hover:bg-brand-700 disabled:opacity-60 dark:bg-brand-400 dark:text-brand-ink dark:hover:bg-brand-300"
             >
               {loadingSyns ? (
                 <>
                   <Loader2 className="h-[13.5px] w-[13.5px] animate-spin" aria-hidden="true" />
-                  {isLongSentenceIssue ? 'Разбиваем предложение...' : 'Переписываем...'}
+                  {isLongSentenceIssue ? 'Разбиваем предложение…' : 'Переписываем…'}
                 </>
               ) : (
                 <>
-                  <SlidersHorizontal className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
+                  <QuillNibIcon className="h-[13.5px] w-[13.5px]" />
                   {isLongSentenceIssue
                     ? 'Разбить и упростить (ИИ)'
                     : isPassiveIssue
@@ -321,7 +313,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
               )}
             </button>
             {synsError && (
-              <p className="mt-[6px] text-[12px] text-amber-800 dark:text-amber-300">
+              <p className="mt-[6px] text-[12px] text-msc-warnText dark:text-msc-warnDarkText">
                 {synsError}
               </p>
             )}
@@ -339,22 +331,22 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 disabled={loadingSyns}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={handleLoadSyns}
-                className="inline-flex items-center gap-[6px] rounded-[3px] bg-[#6D28D9] px-[11px] py-[6px] text-[13px] font-semibold text-white transition-colors hover:bg-[#5B21B6] disabled:opacity-60"
+                className="inline-flex items-center gap-[6px] rounded-[8px] bg-brand-600 px-[11px] py-[6px] text-[13px] font-semibold text-brand-onLight shadow-msc-cta hover:bg-brand-700 disabled:opacity-60 dark:bg-brand-400 dark:text-brand-ink dark:hover:bg-brand-300"
               >
                 {loadingSyns ? (
                   <>
                     <Loader2 className="h-[13.5px] w-[13.5px] animate-spin" aria-hidden="true" />
-                    Подбираем синонимы...
+                    Подбираем синонимы…
                   </>
                 ) : (
                   <>
-                    <BookOpen className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
+                    <TextQuote className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                     Подобрать синонимы (ИИ)
                   </>
                 )}
               </button>
               {synsError && (
-                <p className="mt-[6px] text-[12px] text-amber-800 dark:text-amber-300">
+                <p className="mt-[6px] text-[12px] text-msc-warnText dark:text-msc-warnDarkText">
                   {synsError}
                 </p>
               )}
@@ -362,13 +354,13 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
           )}
 
         {/* Footer actions */}
-        <div className="flex items-center justify-between gap-[6px] border-t border-slate-200 pt-[9px] dark:border-slate-800">
+        <div className="flex items-center justify-between gap-[6px] border-t border-line-subtle pt-[9px] dark:border-line-darkSubtle">
           <div className="flex flex-wrap items-center gap-[4px]">
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onIgnore(issue)}
-              className="inline-flex items-center gap-[5px] rounded-[3px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              className="inline-flex items-center gap-[5px] rounded-[8px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-paper-soft hover:text-slate-900 dark:text-slate-300 dark:hover:bg-paper-darkSoft dark:hover:text-slate-100"
             >
               <EyeOff className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
               Игнорировать
@@ -379,7 +371,7 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onAddToDictionary(issue.originalFragment.trim(), issue)}
-                className="inline-flex items-center gap-[5px] rounded-[3px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-brand-400"
+                className="inline-flex items-center gap-[5px] rounded-[8px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-paper-soft hover:text-brand-700 dark:text-slate-300 dark:hover:bg-paper-darkSoft dark:hover:text-brand-400"
               >
                 <BookPlus className="h-[13.5px] w-[13.5px]" aria-hidden="true" />
                 В словарь
@@ -392,14 +384,14 @@ export const IssuePopover: React.FC<IssuePopoverProps> = ({
                 title="Снять подсветку со всех повторов этого слова в текущем тексте"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onIgnoreWordRepeats(issue)}
-                className="inline-flex items-center gap-[4px] rounded-[3px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#6D28D9] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-violet-300"
+                className="inline-flex items-center gap-[4px] rounded-[8px] px-[7px] py-[4px] text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-paper-soft hover:text-brand-700 dark:text-slate-300 dark:hover:bg-paper-darkSoft dark:hover:text-brand-400"
               >
                 Пропустить все
               </button>
             )}
           </div>
-          <span className="shrink-0 text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
-            Esc закрыть
+          <span className="inline-flex shrink-0 items-center gap-[4px] text-[11.5px] font-medium text-slate-500 dark:text-slate-300">
+            <kbd className="msc-kbd">Esc</kbd> закрыть
           </span>
         </div>
       </div>

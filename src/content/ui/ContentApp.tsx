@@ -1022,6 +1022,13 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
               offlineOnly={Boolean(settings.offlineOnly)}
               isCheckingLocal={isCheckingLocal}
               error={lastError}
+              needsCloudConsent={lastErrorCode === 'CONSENT_REQUIRED'}
+              primaryProviderName={PROVIDER_META[settings.primaryProvider].shortName}
+              quickSwitchProvider={
+                settings.offlineOnly || lastErrorCode === 'LOCAL_FAILED'
+                  ? null
+                  : quickSwitchProvider
+              }
               isCheckingDeep={isCheckingDeep}
               onApplyOne={handleApplyReplacement}
               onFixAll={handleFixAll}
@@ -1033,6 +1040,9 @@ export const ContentApp: React.FC<ContentAppProps> = ({ initialContextText, comm
                 openPopoverForIssue(iss);
               }}
               onRecheck={() => runDeepCheck(activeField, true)}
+              onGrantCloudConsent={() => handleGrantCloudConsent(true)}
+              onQuickSwitchProvider={handleQuickSwitchProvider}
+              onOpenOptions={handleOpenOptions}
               onClose={() => setIsDrawerOpen(false)}
             />
           )}

@@ -1,154 +1,91 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-@font-face {
-  font-family: "Golos Text";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/golos-text-cyrillic.woff2") format("woff2");
-  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+body {
+  width: 390px;
+  max-width: 100%;
+  min-height: 280px;
+  overflow-x: hidden;
 }
 
-@font-face {
-  font-family: "Golos Text";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/golos-text-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@layer base {
-  :root {
-    color-scheme: light;
-  }
-
-  html.dark {
-    color-scheme: dark;
-  }
-
-  body {
-    width: 390px;
-    min-height: 280px;
-    margin: 0;
-    background-color: #F5F4EB;
-    color: #202216;
-    font-family: "Golos Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    overflow-x: hidden;
-  }
-
-  html.msc-panel body {
-    width: 100%;
-    min-width: 280px;
-    min-height: 100vh;
-  }
-
-  html.dark body {
-    background-color: #14170E;
-    color: #F4F3E2;
-  }
-
-  a[href],
-  button:not(:disabled),
-  select:not(:disabled),
-  summary,
-  label[for] {
-    cursor: pointer;
-  }
-
-  button:disabled,
-  select:disabled {
-    cursor: not-allowed;
-  }
-
-  a:focus-visible,
-  button:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid #535E32 !important;
-    outline-offset: 2px;
-  }
-
-  html.dark a:focus-visible,
-  html.dark button:focus-visible,
-  html.dark input:focus-visible,
-  html.dark select:focus-visible,
-  html.dark textarea:focus-visible {
-    outline-color: #BBC982 !important;
-  }
-
-  select {
-    appearance: none;
-    -webkit-appearance: none;
-    padding-right: 2rem !important;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23656951' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 0.55rem center;
-    background-size: 14px 14px;
-  }
-
-  html.dark select {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23A3A68F' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+html.msc-panel body {
+  width: 100%;
+  min-width: 280px;
+  min-height: 100vh;
 }
 
 /* Keep the writing surface first, even in a narrow browser side panel. */
 .power-switch {
   display: grid;
   align-items: center;
-  width: 38px;
+  width: 40px;
   height: 24px;
-  border-radius: 24px;
+  border-radius: 9999px;
   padding: 3px;
-  background: #80836E;
+  background: #777465;
+  transition: background-color 150ms ease;
+}
+html.dark .power-switch {
+  background: #5C574D;
 }
 .power-switch::before {
   content: "";
   width: 18px;
   height: 18px;
-  background: white;
+  background: #FFFEF5;
   border-radius: 50%;
-  transition: transform 160ms ease;
+  transition: transform 160ms ease, background-color 150ms ease;
 }
-.power-switch[aria-checked=true] { background: #535E32; }
-.power-switch[aria-checked=true]::before { transform: translateX(14px); }
-.quick-check label { font-size: 15px; letter-spacing: -.025em; }
+.power-switch[aria-checked="true"] {
+  background: #535E32;
+}
+html.dark .power-switch[aria-checked="true"] {
+  background: #CCD695;
+}
+html.dark .power-switch[aria-checked="true"]::before {
+  background: #171614;
+}
+.power-switch[aria-checked="true"]::before {
+  transform: translateX(16px);
+}
+
+.quick-check label { font-size: 14.5px; letter-spacing: -.015em; }
 .modes > div {
   padding: 8px 0;
-  border-top: 1px solid #83896a70;
+  border-top: 1px solid #DFDCD0;
+}
+html.dark .modes > div {
+  border-top-color: #2F2C27;
 }
 .modes label, .modes select { font-size: 13px; }
-.modes select { border-radius: 2px; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .draft-editor { animation: editor-in .2s ease-out; }
-  .draft-editor [role="status"] { animation: editor-in .15s ease-out; }
-  @keyframes editor-in { from { opacity: 0; translate: 0 -4px; } }
+  .draft-editor { animation: editor-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .draft-editor [role="status"] { animation: editor-in 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes editor-in { from { opacity: 0; translate: 0 -3px; } }
+
+  .msc-fix-flash {
+    animation: mscFixFlash 420ms ease-out;
+  }
+  @keyframes mscFixFlash {
+    0% { box-shadow: 0 0 0 2px rgba(83, 94, 50, 0.34); }
+    100% { box-shadow: 0 0 0 0 rgba(83, 94, 50, 0); }
+  }
+  html.dark .msc-fix-flash {
+    animation-name: mscFixFlashDark;
+  }
+  @keyframes mscFixFlashDark {
+    0% { box-shadow: 0 0 0 2px rgba(204, 214, 149, 0.36); }
+    100% { box-shadow: 0 0 0 0 rgba(204, 214, 149, 0); }
+  }
 }
-footer kbd { border: 1px solid #81886066; border-radius: 5px; padding: 2px 4px; }
-.quick-check > div:first-child button { min-width: 26px; }
+
+.quick-check > div:first-child button { min-width: 28px; }
 .quick-check textarea { display: block; font-size: 14px; line-height: 1.55; }
-.quick-check textarea::placeholder { color: #656951; }
-.dark .quick-check textarea::placeholder { color: #BFC2A5; }
 
 main select { min-height: 34px; max-width: 62%; }
-footer button { min-height: 26px; }
+footer button { min-height: 28px; }
 .msc-panel #root > div { min-height: 100vh; }
 @media (max-width: 355px) {
   .msc-panel header, .msc-panel footer, .msc-panel main { padding-inline: 9px; }
-  .msc-panel header h1 { font-size: 12px; }
+  .msc-panel header h1 { font-size: 13px; }
   .msc-panel header > div { gap: 5px; }
   .msc-panel .quick-check > div:first-child { flex-wrap: wrap; }
   .msc-panel .quick-check > div:first-child > div { margin-left: auto; }

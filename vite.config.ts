@@ -2,6 +2,12 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import { copyFileSync, existsSync, mkdirSync } from 'fs';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const tailwindcss = require('tailwindcss');
+const autoprefixer = require('autoprefixer');
+const baseTailwindConfig = require('./tailwind.config.cjs');
 
 /**
  * Copies Russian Hunspell dictionary files (dictionary-ru) into dist/dictionaries
@@ -79,6 +85,24 @@ function copyRussianDictionaryPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), copyRussianDictionaryPlugin()],
+  css: {
+    postcss: {
+      plugins: [
+        tailwindcss({
+          ...baseTailwindConfig,
+          content: [
+            './popup.html',
+            './options.html',
+            './src/popup/**/*.{ts,tsx,css}',
+            './src/options/**/*.{ts,tsx,css}',
+            './src/shared/**/*.{ts,tsx,css}',
+            './src/core/constants.ts',
+          ],
+        }),
+        autoprefixer(),
+      ],
+    },
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

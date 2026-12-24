@@ -33,13 +33,13 @@ export const SecretInputField: React.FC<SecretInputFieldProps> = ({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 pr-10 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          className="w-full rounded-[8px] border border-line-ui bg-paper-soft px-3 py-2 pr-10 font-mono text-sm text-slate-900 dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-100"
         />
         <button
           type="button"
           aria-label={visible ? 'Скрыть ключ' : 'Показать ключ'}
           onClick={() => setVisible((v) => !v)}
-          className="absolute right-2.5 top-2.5 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+          className="absolute right-1.5 top-1/2 inline-flex min-h-7 min-w-7 -translate-y-1/2 items-center justify-center rounded-[8px] text-slate-600 hover:bg-paper-surface hover:text-slate-900 dark:text-slate-300 dark:hover:bg-paper-darkSurface dark:hover:text-slate-100"
         >
           {visible ? (
             <EyeOff aria-hidden="true" className="h-4 w-4" />

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Info, AlertTriangle, CheckCircle2, X, Undo2, Copy, Check } from 'lucide-react';
+import { X, Undo2, Copy, Check } from 'lucide-react';
+import { BrandLogo, type MascotMood } from '../../shared/BrandLogo';
 
 export interface ToastItem {
   id: string;
@@ -17,14 +18,8 @@ interface ToastProps {
 export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
   if (!toast) return null;
 
-  const icon =
-    toast.kind === 'warning' ? (
-      <AlertTriangle className="mt-[2px] h-[16px] w-[16px] shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-    ) : toast.kind === 'success' ? (
-      <CheckCircle2 className="mt-[2px] h-[16px] w-[16px] shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-    ) : (
-      <Info className="mt-[2px] h-[16px] w-[16px] shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-    );
+  const mascotMood: MascotMood =
+    toast.kind === 'warning' ? 'alert' : toast.kind === 'success' ? 'happy' : 'idle';
 
   const labelLower = (toast.actionLabel ?? '').toLowerCase();
   const actionIcon = labelLower.startsWith('копир') ? (
@@ -43,11 +38,11 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
         e.preventDefault();
         e.stopPropagation();
       }}
-      className="msc-animate-in pointer-events-auto fixed bottom-[16px] right-[16px] z-[2147483647] flex max-w-[380px] items-start gap-[10px] rounded-[10px] border border-slate-300 bg-white px-[13px] py-[11px] text-[13px] leading-[1.4] text-slate-700 shadow-msc-card dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+      className="msc-animate-in msc-paper pointer-events-auto fixed bottom-[16px] right-[16px] z-[2147483647] flex max-w-[380px] items-start gap-[10px] rounded-[12px] border border-line-card px-[13px] py-[11px] text-[13px] leading-[1.4] text-slate-700 dark:border-line-darkCard dark:text-slate-200"
     >
-      {icon}
+      <BrandLogo size={22} mood={mascotMood} framed className="mt-[1px]" />
       <div className="min-w-0 flex-1">
-        <div className="mb-[2px] font-semibold text-slate-900 dark:text-white">
+        <div className="mb-[2px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-100">
           MakeSenseCheck
         </div>
         <div>{toast.message}</div>
@@ -58,7 +53,7 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
               onDismiss();
               toast.onAction?.();
             }}
-            className="mt-[8px] inline-flex items-center gap-[5px] rounded-[6px] bg-brand-600 px-[10px] py-[4px] text-[12px] font-semibold text-white transition-colors hover:bg-brand-700 dark:bg-brand-400 dark:text-[#081715] dark:hover:bg-brand-300"
+            className="mt-[8px] inline-flex items-center gap-[5px] rounded-[8px] bg-brand-600 px-[10px] py-[4px] text-[12px] font-semibold text-brand-onLight shadow-msc-cta hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-ink dark:hover:bg-brand-300"
           >
             {actionIcon}
             {toast.actionLabel}
@@ -69,7 +64,7 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
         type="button"
         onClick={onDismiss}
         aria-label="Закрыть уведомление"
-        className="rounded-[6px] p-[2px] text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+        className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-[8px] text-slate-600 hover:bg-paper-soft hover:text-slate-900 dark:text-slate-300 dark:hover:bg-paper-darkSoft dark:hover:text-slate-100"
       >
         <X className="h-[15px] w-[15px]" aria-hidden="true" />
       </button>

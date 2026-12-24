@@ -12,7 +12,7 @@ export interface PreSendGuardVerdict {
 /**
  * Opt-in Pre-Send Guard: intercepts the first send keypress (Enter in chat/input composers
  * or Ctrl/Cmd+Enter in any field) when critical spelling errors or harsh tone are present.
- * Pressing send again within 3.5 seconds bypasses the guard and sends as-is.
+ * Pressing send again within 5 seconds bypasses the guard and sends as-is.
  */
 export function usePreSendGuard() {
   const bypassUntilRef = useRef(0);
@@ -57,7 +57,7 @@ export function usePreSendGuard() {
         return { blocked: false };
       }
 
-      bypassUntilRef.current = performance.now() + 3500;
+      bypassUntilRef.current = performance.now() + 5000;
       const reasons: string[] = [];
       if (spellingCount > 0) {
         reasons.push(

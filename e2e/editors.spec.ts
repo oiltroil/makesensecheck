@@ -268,18 +268,19 @@ test.describe('MakeSenseCheck Chromium E2E: редакторы и UI расши�
     await optPage.goto(`chrome-extension://${extensionId}/options.html`);
     await expect(optPage.getByRole('heading', { name: 'MakeSenseCheck', exact: true })).toBeVisible();
 
-    // Switch AI modes
-    await optPage.getByRole('button', { name: /Только офлайн/ }).click();
+    // Switch AI modes via accessible radiogroup
+    await optPage.getByRole('radio', { name: /Только офлайн/ }).click();
     await expect(optPage.getByText('Полностью офлайн-режим активен')).toBeVisible();
 
-    await optPage.getByRole('button', { name: /Свой OpenAI API/ }).click();
-    await expect(optPage.getByLabel(/Base URL/)).toBeVisible();
-    await optPage.getByRole('button', { name: 'DeepSeek', exact: true }).click();
-    await expect(optPage.getByLabel(/Base URL/)).toHaveValue('https://api.deepseek.com/v1');
+    await optPage.getByRole('radio', { name: /Свой OpenAI API/ }).click();
+    await expect(optPage.getByLabel(/Адрес API/)).toBeVisible();
+    await optPage.locator('#msc-custom-preset').selectOption('DeepSeek');
+    await expect(optPage.getByLabel(/Адрес API/)).toHaveValue('https://api.deepseek.com/v1');
 
     // Switch to Checking tab and expand Editorial accordion
     await optPage.getByRole('button', { name: 'Проверка и стиль', exact: true }).click();
-    await expect(optPage.getByRole('heading', { name: 'База (без шума)' })).toBeVisible();
+    await expect(optPage.getByRole('heading', { name: 'Основные правила' })).toBeVisible();
+    await expect(optPage.getByRole('heading', { name: 'Поведение в редакторах' })).toBeVisible();
     const editorialToggle = optPage.getByRole('button', { name: /Редактура/ });
     await expect(editorialToggle).toHaveAttribute('aria-expanded', 'false');
     await editorialToggle.click();

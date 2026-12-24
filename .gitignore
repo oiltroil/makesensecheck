@@ -27,3 +27,5 @@ playwright-report/
 
 /.codex-attachments/
 /MakeSenseCheck-UI.zip
+.agents/
+.impeccable/

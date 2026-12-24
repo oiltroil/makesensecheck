@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import '../shared/uiBase.css';
 import './index.css';
 import { OptionsApp } from './OptionsApp';
 

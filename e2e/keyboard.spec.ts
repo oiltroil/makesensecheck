@@ -62,7 +62,7 @@ test('пакетная правка оставляет совет по стил�
   const drawer = page.getByRole('dialog', { name: 'Замечания MakeSenseCheck' });
   await drawer.getByRole('button', { name: 'Исправить явные (1)' }).click();
   await expect(input).toHaveValue('Ошибка в письме. В июле месяце запустим проект.');
-  await expect(drawer).toContainText('Вручную');
+  await expect(drawer).toContainText('На выбор');
   await expect(drawer.getByRole('button', { name: /Исправить (явные|всё)/ })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'В июле', exact: true }).click();
   await expect(input).toHaveValue('Ошибка в письме. В июле запустим проект.');

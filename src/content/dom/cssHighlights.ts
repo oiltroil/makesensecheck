@@ -52,24 +52,24 @@ function ensureHighlightStylesheet(doc: Document, isDarkSurface: boolean): void 
 
   const colors = isDarkSurface
     ? {
-        spellingLine: '#F87171',
-        spellingBg: 'rgba(248, 113, 113, 0.14)',
-        punctuationLine: '#FB923C',
-        punctuationBg: 'rgba(251, 146, 60, 0.14)',
-        logicLine: '#60A5FA',
-        logicBg: 'rgba(96, 165, 250, 0.14)',
-        styleLine: '#A78BFA',
-        styleBg: 'rgba(167, 139, 250, 0.14)',
+        spellingLine: '#FA7E64',
+        spellingBg: 'rgba(250, 126, 100, 0.14)',
+        punctuationLine: '#F1B553',
+        punctuationBg: 'rgba(241, 181, 83, 0.14)',
+        logicLine: '#A4C7E4',
+        logicBg: 'rgba(164, 199, 228, 0.14)',
+        styleLine: '#D4ACD7',
+        styleBg: 'rgba(212, 172, 215, 0.14)',
       }
     : {
-        spellingLine: '#DC2626',
-        spellingBg: 'rgba(220, 38, 38, 0.08)',
-        punctuationLine: '#C2410C',
-        punctuationBg: 'rgba(194, 65, 12, 0.08)',
-        logicLine: '#1D4ED8',
-        logicBg: 'rgba(29, 78, 216, 0.08)',
-        styleLine: '#6D28D9',
-        styleBg: 'rgba(109, 40, 217, 0.08)',
+        spellingLine: '#BF3827',
+        spellingBg: 'rgba(191, 56, 39, 0.09)',
+        punctuationLine: '#B54B0D',
+        punctuationBg: 'rgba(181, 75, 13, 0.09)',
+        logicLine: '#386EAC',
+        logicBg: 'rgba(56, 110, 172, 0.09)',
+        styleLine: '#70468B',
+        styleBg: 'rgba(112, 70, 139, 0.09)',
       };
 
   styleEl.textContent = [

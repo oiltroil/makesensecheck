@@ -238,7 +238,7 @@ export function useDocumentBindings({
       if (guard.blocked && guard.reason) {
         e.preventDefault();
         e.stopPropagation();
-        showToast('warning', guard.reason, 4000, {
+        showToast('warning', guard.reason, 4500, {
           label: 'Показать',
           onClick: () => setIsDrawerOpen(true),
         });
@@ -251,6 +251,28 @@ export function useDocumentBindings({
       if (e.target instanceof Element && e.target.id === 'msc-shadow-host') {
         return;
       }
+      window.setTimeout(() => {
+        if (activeFieldRef.current === el) {
+          inspectSelection(el);
+        }
+      }, 30);
+    };
+
+    const onSelectionKeyUp = (e: KeyboardEvent) => {
+      const el = activeFieldRef.current;
+      if (!el || !el.contains(getDeepEventTarget(e) as Node)) return;
+      const isShiftNav =
+        e.shiftKey &&
+        (e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'Home' ||
+          e.key === 'End');
+      const isSelectAll =
+        (e.ctrlKey || e.metaKey) &&
+        (e.code === 'KeyA' || e.key.toLowerCase() === 'a' || e.key.toLowerCase() === 'ф');
+      if (!isShiftNav && !isSelectAll) return;
       window.setTimeout(() => {
         if (activeFieldRef.current === el) {
           inspectSelection(el);
@@ -364,6 +386,7 @@ export function useDocumentBindings({
     document.addEventListener('compositionstart', onComposition, true);
     document.addEventListener('compositionend', onComposition, true);
     document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keyup', onSelectionKeyUp, true);
     document.addEventListener('mouseup', onPointerUpOrDblClick, true);
     document.addEventListener('dblclick', onPointerUpOrDblClick, true);
     document.addEventListener('mousemove', onMouseMove, { capture: true, passive: true });
@@ -384,6 +407,7 @@ export function useDocumentBindings({
       document.removeEventListener('compositionstart', onComposition, true);
       document.removeEventListener('compositionend', onComposition, true);
       document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keyup', onSelectionKeyUp, true);
       document.removeEventListener('mouseup', onPointerUpOrDblClick, true);
       document.removeEventListener('dblclick', onPointerUpOrDblClick, true);
       document.removeEventListener('mousemove', onMouseMove, true);

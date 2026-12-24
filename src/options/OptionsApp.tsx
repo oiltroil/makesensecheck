@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
-  Cpu,
   Download,
   ExternalLink,
   Globe,
@@ -10,7 +9,6 @@ import {
   Monitor,
   Moon,
   RefreshCw,
-  Shield,
   Sliders,
   Sun,
   X,
@@ -34,6 +32,7 @@ import {
   subscribeStorageChanges,
 } from '../core/storage';
 import { decodeTeamRulesPack, encodeTeamRulesPack } from '../core/teamPack';
+import { EditorialAiIcon, QuillNibIcon } from '../shared/BrandIcons';
 import { BrandLogo } from '../shared/BrandLogo';
 import { useDocumentThemeSync } from '../shared/theme';
 import { CheckingSettingsSection } from './components/CheckingSettingsSection';
@@ -71,14 +70,15 @@ export const OptionsApp: React.FC = () => {
   const [updateNotice, setUpdateNotice] = useState<string | null>(null);
 
   const savedBannerTimerRef = useRef<number | null>(null);
+  const cacheClearTimerRef = useRef<number | null>(null);
   const persistDebounceTimerRef = useRef<number | null>(null);
   const pendingSettingsRef = useRef<MscSettings | null>(null);
 
   const currentVersion = (() => {
     try {
-      return chrome.runtime.getManifest().version || '2.3.1';
+      return chrome.runtime.getManifest().version || '';
     } catch {
-      return '2.3.1';
+      return '';
     }
   })();
 
@@ -165,6 +165,9 @@ export const OptionsApp: React.FC = () => {
       if (savedBannerTimerRef.current !== null) {
         window.clearTimeout(savedBannerTimerRef.current);
       }
+      if (cacheClearTimerRef.current !== null) {
+        window.clearTimeout(cacheClearTimerRef.current);
+      }
       if (persistDebounceTimerRef.current !== null) {
         window.clearTimeout(persistDebounceTimerRef.current);
         if (pendingSettingsRef.current) {
@@ -205,14 +208,18 @@ export const OptionsApp: React.FC = () => {
     }
   };
 
+  const mainRef = useRef<HTMLElement | null>(null);
+
   const handleAddWord = async (word: string) => {
     const next = await addWordToCustomDictionary(word);
     setDictionary(next);
+    showSavedBanner();
   };
 
   const handleRemoveWord = async (word: string) => {
     const next = await removeWordFromCustomDictionary(word);
     setDictionary(next);
+    showSavedBanner();
   };
 
   const handleAddDomain = async (domain: string) => {
@@ -223,17 +230,25 @@ export const OptionsApp: React.FC = () => {
     if (!cleaned) return;
     const next = await setDomainDisabled(cleaned, true);
     setDisabledDomains(next);
+    showSavedBanner();
   };
 
   const handleRemoveDomain = async (domain: string) => {
     const next = await setDomainDisabled(domain, false);
     setDisabledDomains(next);
+    showSavedBanner();
   };
 
   const handleClearCache = async () => {
     await sendMsg({ type: 'msc:clear-cache' });
     setCacheCleared(true);
-    window.setTimeout(() => setCacheCleared(false), 2000);
+    if (cacheClearTimerRef.current !== null) {
+      window.clearTimeout(cacheClearTimerRef.current);
+    }
+    cacheClearTimerRef.current = window.setTimeout(() => {
+      cacheClearTimerRef.current = null;
+      setCacheCleared(false);
+    }, 2000);
   };
 
   const handleExportProfile = () => {
@@ -405,7 +420,7 @@ export const OptionsApp: React.FC = () => {
 
       setImportStatus({
         ok: true,
-        text: `Пакет правил применён. Слов в словаре — ${mergedDict.length}, стоп-слов — ${existingStops.size}, тонов — ${Object.keys(nextSettings.siteTones).length}.`,
+        text: `Пакет правил применён. Слов в словаре: ${mergedDict.length}, стоп-слов: ${existingStops.size}, тонов по сайтам: ${Object.keys(nextSettings.siteTones).length}.`,
       });
     } catch (err) {
       setImportStatus({
@@ -417,23 +432,62 @@ export const OptionsApp: React.FC = () => {
 
   if (!loaded) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F4EB] text-[#414530] dark:bg-[#14170E] dark:text-[#D3D4BE]">
-        <div className="flex items-center gap-2 text-sm">
-          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-[#535E32] dark:text-[#BBC982]" />
-          <span>Загрузка настроек...</span>
+      <div className="min-h-screen bg-paper-canvas text-slate-900 dark:bg-paper-darkCanvas dark:text-slate-100">
+        <header className="border-b border-line-subtle bg-paper-surface/90 backdrop-blur-md dark:border-line-darkSubtle dark:bg-paper-darkSurface/90">
+          <div className="mx-auto flex max-w-6xl items-center gap-3 px-6 py-3.5">
+            <BrandLogo size={34} mood="thinking" framed />
+            <div>
+              <h1 className="text-[17px] font-semibold tracking-[-0.02em]">MakeSenseCheck</h1>
+              <p className="text-xs text-slate-600 dark:text-slate-300">Настройки расширения</p>
+            </div>
+          </div>
+        </header>
+        <div
+          role="status"
+          className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-6 py-8 md:grid-cols-[232px_minmax(0,1fr)]"
+        >
+          <div className="space-y-2">
+            <div className="h-10 rounded-[8px] bg-paper-soft dark:bg-paper-darkSoft" />
+            <div className="h-10 rounded-[8px] bg-paper-soft dark:bg-paper-darkSoft" />
+            <div className="h-10 rounded-[8px] bg-paper-soft dark:bg-paper-darkSoft" />
+            <div className="h-10 rounded-[8px] bg-paper-soft dark:bg-paper-darkSoft" />
+          </div>
+          <div className="msc-surface space-y-4 rounded-[12px] p-5">
+            <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-brand-600 dark:text-brand-400" />
+              <span>Загрузка настроек…</span>
+            </div>
+            <div className="h-14 rounded-[8px] bg-paper-soft dark:bg-paper-darkSoft" />
+            <div className="h-14 rounded-[8px] bg-paper-soft dark:bg-paper-darkSoft" />
+          </div>
         </div>
       </div>
     );
   }
 
+  const showingWelcomeHero = showWelcome && activeTab === 'providers';
+  const headerMood = checkingUpdate
+    ? 'thinking'
+    : activeTab === 'dictionary' && importStatus && !importStatus.ok
+      ? 'error'
+      : savedBanner
+        ? 'happy'
+        : 'idle';
+
   return (
-    <div className="min-h-screen bg-[#F5F4EB] text-[#202216] dark:bg-[#14170E] dark:text-[#F4F3E2]">
-      <header className="sticky top-0 z-20 border-b border-[#BCBDAC] bg-white dark:border-[#484E38] dark:bg-[#22261A]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
+    <div className="min-h-screen bg-paper-canvas text-slate-900 dark:bg-paper-darkCanvas dark:text-slate-100">
+      <header className="sticky top-0 z-20 border-b border-line-subtle bg-paper-surface/90 backdrop-blur-md dark:border-line-darkSubtle dark:bg-paper-darkSurface/90">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <BrandLogo size={36} />
+            {showingWelcomeHero ? (
+              <span className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-fur-ring bg-fur-soft text-fur-accent dark:border-fur-darkRing dark:bg-fur-darkSoft dark:text-fur-darkAccent">
+                <QuillNibIcon className="h-5 w-5" />
+              </span>
+            ) : (
+              <BrandLogo size={34} mood={headerMood} framed />
+            )}
             <div>
-              <h1 className="text-lg font-bold uppercase tracking-tighter text-slate-900 dark:text-slate-100">
+              <h1 className="text-lg font-semibold tracking-[-0.02em] text-slate-900 dark:text-slate-100">
                 MakeSenseCheck
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -446,7 +500,7 @@ export const OptionsApp: React.FC = () => {
             {savedBanner && (
               <span
                 role="status"
-                className="inline-flex items-center gap-1 rounded-[3px] bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+                className="inline-flex items-center gap-1.5 rounded-full border border-msc-okBorder bg-msc-okBg px-3 py-1 text-xs font-semibold text-msc-okText dark:border-msc-okDarkBorder dark:bg-msc-okDarkBg dark:text-msc-okDarkText"
               >
                 <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
                 Сохранено
@@ -455,7 +509,7 @@ export const OptionsApp: React.FC = () => {
             <div
               role="group"
               aria-label="Выбор темы интерфейса"
-              className="inline-flex rounded-[3px] border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800"
+              className="inline-flex rounded-[8px] border border-line-ui bg-paper-soft p-0.5 dark:border-line-darkUi dark:bg-paper-darkSoft"
             >
               {(
                 [
@@ -471,10 +525,10 @@ export const OptionsApp: React.FC = () => {
                   aria-label={title}
                   aria-pressed={settings.theme === id}
                   onClick={() => void persist({ ...settings, theme: id })}
-                  className={`rounded-md p-1.5 transition-colors ${
+                  className={`msc-btn-press rounded-[8px] p-1.5 ${
                     settings.theme === id
-                      ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-400'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                      ? 'bg-paper-surface text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-400'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                   }`}
                 >
                   <Icon aria-hidden="true" className="h-4 w-4" />
@@ -485,43 +539,117 @@ export const OptionsApp: React.FC = () => {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 md:grid-cols-[226px_minmax(0,1fr)] md:gap-x-8 md:py-8 md:grid-rows-[auto_1fr]">
-        <nav aria-label="Разделы настроек" className="settings-nav self-start md:sticky md:top-24 md:z-10">
-          {(
-            [
-              { id: 'providers', label: 'Режим и ИИ', icon: Cpu },
-              { id: 'checking', label: 'Проверка и стиль', icon: Sliders },
-              { id: 'dictionary', label: `Словарь (${dictionary.length})`, icon: BookOpen },
-              { id: 'domains', label: `Сайты (${disabledDomains.length})`, icon: Globe },
-            ] as Array<{ id: TabId; label: string; icon: typeof Cpu }>
-          ).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={activeTab === id ? 'page' : undefined}
-              onClick={() => {
-                setActiveTab(id);
-                window.scrollTo(0, 0);
-              }}
-              className={`flex w-full items-center gap-2.5 rounded-[3px] px-3.5 py-2.5 text-left text-sm font-semibold transition-colors ${
-                activeTab === id
-                  ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-[#171A0D]'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-900'
-              }`}
-            >
-              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span className="truncate">{label}</span>
-            </button>
-          ))}
-        </nav>
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-5 px-4 py-5 sm:px-6 md:grid-cols-[232px_minmax(0,1fr)] md:gap-x-8 md:py-8">
+        <div className="settings-rail self-start space-y-4 md:sticky md:top-24 md:z-10">
+          <nav aria-label="Разделы настроек" className="settings-nav">
+            {(
+              [
+                { id: 'providers', label: 'Режим и ИИ', count: null, icon: EditorialAiIcon },
+                { id: 'checking', label: 'Проверка и стиль', count: null, icon: Sliders },
+                { id: 'dictionary', label: 'Словарь', count: dictionary.length, icon: BookOpen },
+                { id: 'domains', label: 'Сайты', count: disabledDomains.length, icon: Globe },
+              ] as Array<{ id: TabId; label: string; count: number | null; icon: React.ComponentType<{ className?: string }> }>
+            ).map(({ id, label, count, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={activeTab === id ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab(id);
+                  if (id !== 'dictionary') setImportStatus(null);
+                  window.scrollTo(0, 0);
+                  requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+                }}
+                className={`msc-btn-press flex w-full items-center gap-2.5 rounded-[8px] px-3.5 py-2.5 text-left text-sm font-semibold ${
+                  activeTab === id
+                    ? 'bg-brand-600 text-brand-onLight shadow-msc-cta dark:bg-brand-400 dark:text-brand-ink'
+                    : 'text-slate-700 hover:bg-paper-surface/85 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-paper-darkSurface/85'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{label}</span>
+                {count !== null && (
+                  <span
+                    className={`ml-auto text-xs tabular-nums ${
+                      activeTab === id ? 'opacity-90' : 'text-slate-500 dark:text-slate-300'
+                    }`}
+                  >
+                    ({count})
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
 
-        <main className="space-y-5 md:col-start-2 md:row-start-1 md:row-span-2">
+          <aside className="hidden space-y-3 md:block">
+            <div className="msc-surface rounded-[12px] p-3.5 text-xs text-slate-700 dark:text-slate-300">
+              <div className="mb-2 font-semibold text-slate-900 dark:text-slate-100">
+                Горячие клавиши
+              </div>
+              <dl className="space-y-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="whitespace-nowrap">Проверка ИИ</dt>
+                  <dd className="inline-flex shrink-0 items-center gap-0.5">
+                    <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="whitespace-nowrap">Раскладка</dt>
+                  <dd className="inline-flex shrink-0 items-center gap-0.5">
+                    <kbd>Alt</kbd>+<kbd>L</kbd>
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="whitespace-nowrap">Выделенное</dt>
+                  <dd className="inline-flex shrink-0 items-center gap-0.5">
+                    <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="whitespace-nowrap">По правкам</dt>
+                  <dd className="inline-flex shrink-0 items-center gap-0.5">
+                    <kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="msc-surface rounded-[12px] p-3.5 text-xs text-slate-700 dark:text-slate-300">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                  {currentVersion ? `Версия v${currentVersion}` : 'Версия расширения'}
+                </span>
+                {updateInfo?.hasUpdate && (
+                  <span className="rounded-full bg-msc-okBg px-2 py-0.5 text-[11px] font-semibold text-msc-okText tabular-nums dark:bg-msc-okDarkBg dark:text-msc-okDarkText">
+                    v{updateInfo.latestVersion}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={() => void handleManualUpdateCheck()}
+                className="msc-btn-press inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[8px] border border-line-ui bg-paper-soft px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-brand-600 hover:bg-paper-surface hover:text-brand-800 disabled:opacity-60 dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-paper-darkSurface dark:hover:text-brand-300"
+              >
+                <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                {checkingUpdate ? 'Проверяем…' : 'Проверить обновления'}
+              </button>
+              {updateNotice && (
+                <p role="status" className="mt-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                  {updateNotice}
+                </p>
+              )}
+            </div>
+          </aside>
+        </div>
+
+        <main ref={mainRef} tabIndex={-1} className="space-y-5 outline-none">
           {updateInfo?.hasUpdate && (
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-msc-okBorder bg-msc-okBg px-5 py-3.5 text-xs text-msc-okText dark:border-msc-okDarkBorder dark:bg-msc-okDarkBg dark:text-msc-okDarkText">
               <div className="flex items-center gap-2.5">
-                <Download aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <div>
-                  <div className="font-bold">
+                  <div className="font-semibold">
                     Вышла версия MakeSenseCheck v{updateInfo.latestVersion}
                     {updateInfo.sizeFormatted ? ` (${updateInfo.sizeFormatted})` : ''}
                   </div>
@@ -535,7 +663,7 @@ export const OptionsApp: React.FC = () => {
                   href={updateInfo.downloadUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-[3px] bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                  className="msc-btn-press inline-flex items-center gap-1 rounded-[8px] bg-brand-600 px-3 py-1.5 font-semibold text-brand-onLight shadow-msc-cta hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-ink dark:hover:bg-brand-300"
                 >
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />
                   Скачать ZIP
@@ -544,7 +672,7 @@ export const OptionsApp: React.FC = () => {
                   href={updateInfo.releaseUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-[3px] border border-emerald-400 bg-white px-3 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+                  className="msc-btn-press inline-flex items-center gap-1 rounded-[8px] border border-msc-okBorder bg-paper-surface px-3 py-1.5 font-semibold text-msc-okText hover:bg-paper-soft dark:border-msc-okDarkBorder dark:bg-paper-darkSurface dark:text-msc-okDarkText"
                 >
                   Что нового
                   <ExternalLink aria-hidden="true" className="h-3 w-3" />
@@ -554,63 +682,77 @@ export const OptionsApp: React.FC = () => {
           )}
 
           {showWelcome && activeTab === 'providers' && (
-            <section className="welcome p-6">
-              <div className="mb-2 flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img src="/editor.webp" width="130" height="130" alt="" />
-                  <h2 className="text-base font-bold">Первая правка</h2>
+            <section className="msc-surface rounded-[12px] p-5">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col items-start gap-4 sm:flex-row">
+                  <div className="shrink-0 rounded-[12px] border border-fur-ring bg-fur-soft p-2.5 shadow-[inset_0_1px_0_rgba(255,255,245,0.85)] dark:border-fur-darkRing dark:bg-fur-darkSoft dark:shadow-none">
+                    <img
+                      src="/editor.webp"
+                      width="72"
+                      height="72"
+                      alt=""
+                      className="h-[72px] w-[72px] object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                      Выберите режим работы
+                    </h2>
+                    <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                      Орфография, пунктуация и раскладка уже работают офлайн без отправки текста.
+                      Если нужны глубокая проверка смысла и перефразирование, выберите локальную
+                      Ollama или подключите свой API-ключ.
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void completeOnboarding({
+                            offlineOnly: true,
+                            cloudConsentGranted: false,
+                            mode: 'manual',
+                          })
+                        }
+                        className="msc-btn-press min-h-9 rounded-[8px] bg-brand-600 px-4 py-2 text-xs font-semibold text-brand-onLight shadow-msc-cta hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-ink dark:hover:bg-brand-300"
+                      >
+                        Остаться офлайн
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('providers');
+                          void completeOnboarding({
+                            offlineOnly: false,
+                            primaryProvider: 'ollama',
+                          });
+                        }}
+                        className="msc-btn-press min-h-9 rounded-[8px] border border-line-ui bg-paper-soft px-3.5 py-2 text-xs font-semibold text-slate-800 hover:border-brand-600 hover:bg-paper-surface dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-paper-darkSurface"
+                      >
+                        Настроить Ollama
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('providers');
+                          void completeOnboarding({
+                            offlineOnly: false,
+                            primaryProvider: 'custom',
+                          });
+                        }}
+                        className="msc-btn-press min-h-9 rounded-[8px] border border-line-ui bg-paper-soft px-3.5 py-2 text-xs font-semibold text-slate-800 hover:border-brand-600 hover:bg-paper-surface dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-paper-darkSurface"
+                      >
+                        Подключить свой API
+                      </button>
+                    </div>
+                  </div>
                 </div>
                 <button
                   type="button"
                   aria-label="Скрыть приветствие"
                   onClick={() => void completeOnboarding()}
-                  className="rounded-[3px] p-1.5 text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                  className="msc-btn-press inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-[8px] p-1.5 text-slate-600 hover:bg-paper-soft hover:text-slate-900 dark:text-slate-300 dark:hover:bg-paper-darkSoft dark:hover:text-slate-100"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-              <p className="mb-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                Нажмите на подчёркнутое слово в письме или чате, чтобы выбрать замену. Проверка работает офлайн. Для глубокой проверки и перефразирования подключите локальную Ollama или свой OpenAI-совместимый API.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void completeOnboarding({
-                      offlineOnly: true,
-                      cloudConsentGranted: false,
-                      mode: 'manual',
-                    })
-                  }
-                  className="rounded-[3px] bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700 dark:bg-brand-400 dark:text-[#171A0D] dark:hover:bg-brand-300"
-                >
-                  Остаться офлайн
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('providers');
-                    void completeOnboarding({
-                      offlineOnly: false,
-                      primaryProvider: 'ollama',
-                    });
-                  }}
-                  className="rounded-[3px] border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
-                >
-                  Настроить Ollama
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('providers');
-                    void completeOnboarding({
-                      offlineOnly: false,
-                      primaryProvider: 'custom',
-                    });
-                  }}
-                  className="rounded-[3px] border border-brand-300 bg-white px-3.5 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-50 dark:border-brand-700 dark:bg-slate-900 dark:text-brand-300 dark:hover:bg-slate-800"
-                >
-                  Подключить свой API
                 </button>
               </div>
             </section>
@@ -632,6 +774,7 @@ export const OptionsApp: React.FC = () => {
               onPersistDebounced={persistDebounced}
               onClearCache={handleClearCache}
               cacheCleared={cacheCleared}
+              onOpenProviders={() => setActiveTab('providers')}
             />
           )}
 
@@ -659,47 +802,61 @@ export const OptionsApp: React.FC = () => {
               onPersist={persist}
             />
           )}
-        </main>
 
-        <aside className="settings-info self-start md:col-start-1 md:row-start-2">
-          <div className="mt-5 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <div className="mb-1 flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
-              <Shield aria-hidden="true" className="h-3.5 w-3.5 text-brand-700 dark:text-brand-400" />
-              Приватность по умолчанию
-            </div>
-            <p className="leading-relaxed">
-              Орфография и базовая пунктуация работают офлайн. Облачный ИИ включается только после
-              вашего согласия.
-            </p>
-          </div>
+          {/* Mobile / 200% zoom footer info blocks (visible below md so hotkeys stay reachable) */}
+          <aside className="space-y-3 md:hidden">
+            <details className="msc-surface rounded-[12px] p-3.5 text-xs text-slate-700 dark:text-slate-300">
+              <summary className="font-semibold text-slate-900 dark:text-slate-100">
+                Горячие клавиши
+              </summary>
+              <dl className="mt-2.5 space-y-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt>Проверка ИИ</dt>
+                  <dd className="inline-flex items-center gap-0.5"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt>Раскладка</dt>
+                  <dd className="inline-flex items-center gap-0.5"><kbd>Alt</kbd>+<kbd>L</kbd></dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt>Выделенное</dt>
+                  <dd className="inline-flex items-center gap-0.5"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd></dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt>По правкам</dt>
+                  <dd className="inline-flex items-center gap-0.5"><kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd></dd>
+                </div>
+              </dl>
+            </details>
 
-          <div className="mt-3 rounded-[3px] border border-slate-200 bg-white p-3.5 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-bold text-slate-900 dark:text-slate-100">
-                Версия v{currentVersion}
-              </span>
-              {updateInfo?.hasUpdate && (
-                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                  v{updateInfo.latestVersion}
+            <div className="msc-surface rounded-[12px] p-3.5 text-xs text-slate-700 dark:text-slate-300">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                  {currentVersion ? `Версия v${currentVersion}` : 'Версия расширения'}
                 </span>
+                {updateInfo?.hasUpdate && (
+                  <span className="rounded-full bg-msc-okBg px-2 py-0.5 text-[11px] font-semibold text-msc-okText tabular-nums dark:bg-msc-okDarkBg dark:text-msc-okDarkText">
+                    v{updateInfo.latestVersion}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={() => void handleManualUpdateCheck()}
+                className="msc-btn-press inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-[8px] border border-line-ui bg-paper-soft px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-brand-600 hover:bg-paper-surface hover:text-brand-800 disabled:opacity-60 dark:border-line-darkUi dark:bg-paper-darkSoft dark:text-slate-100 dark:hover:border-brand-400 dark:hover:bg-paper-darkSurface dark:hover:text-brand-300"
+              >
+                <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                {checkingUpdate ? 'Проверяем…' : 'Проверить обновления'}
+              </button>
+              {updateNotice && (
+                <p role="status" className="mt-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                  {updateNotice}
+                </p>
               )}
             </div>
-            <button
-              type="button"
-              disabled={checkingUpdate}
-              onClick={() => void handleManualUpdateCheck()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-[3px] border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-brand-600 hover:text-brand-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:text-brand-300"
-            >
-              <RefreshCw aria-hidden="true" className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              {checkingUpdate ? 'Проверяем...' : 'Проверить обновления'}
-            </button>
-            {updateNotice && (
-              <p role="status" className="mt-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
-                {updateNotice}
-              </p>
-            )}
-          </div>
-        </aside>
+          </aside>
+        </main>
       </div>
     </div>
   );

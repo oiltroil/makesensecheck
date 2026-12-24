@@ -3,7 +3,7 @@ import {
   Check,
   Loader2,
   AlertTriangle,
-  RotateCw,
+  RefreshCw,
   Settings,
   ArrowRightLeft,
   ShieldCheck,
@@ -12,6 +12,7 @@ import {
 import type { CheckMode, ProviderId, TextIssue } from '../../types';
 import { PROVIDER_META } from '../../core/constants';
 import { BrandLogo, type MascotMood } from '../../shared/BrandLogo';
+import { computeBadgeAnchor } from './badgeAnchor';
 
 interface FloatingBadgeProps {
   fieldRect: DOMRect | null;
@@ -73,6 +74,18 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   }, [lastError]);
 
   useEffect(() => {
+    if (!errorPinned) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setErrorPinned(false);
+        setHovered(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [errorPinned]);
+
+  useEffect(() => {
     return () => {
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
@@ -103,13 +116,6 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           ? 'happy'
           : 'idle';
 
-  // Anchor cleanly just ABOVE the top-right edge of the active field:
-  // - Never covers typed text inside the field
-  // - Never covers Send buttons at the bottom-right of chat composers (Pachca, HelpDeskEddy, Pyrus)
-  // - Never flies away into an unrelated right sidebar (Pyrus "ФАЙЛЫ", HelpDeskEddy ticket panel)
-  // - Nudges left if a small toolbar button sits at the exact top-right corner (e.g. HelpDeskEddy templates/emoji icons)
-  const viewportW = document.documentElement.clientWidth || window.innerWidth;
-  const badgeHeight = 28;
   const estimatedBadgeWidth = lastError
     ? 112
     : isCheckingDeep && deepProgress && deepProgress.total > 1
@@ -118,42 +124,20 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         ? 112
         : 56;
 
-  const rawTop = fieldRect.top - badgeHeight - 6;
-  const top = Math.max(8, Math.min(window.innerHeight - badgeHeight - 8, rawTop));
-  let right = Math.max(12, Math.min(viewportW - estimatedBadgeWidth - 8, viewportW - fieldRect.right + 4));
-
-  // Avoid colliding with small buttons sitting immediately above the field's top-right corner
-  // (e.g., HelpDeskEddy's templates/emoji buttons), while staying right of any left-aligned label/tabs
-  const minAllowedLeft = Math.min(fieldRect.left + Math.max(96, fieldRect.width * 0.45), fieldRect.right - estimatedBadgeWidth);
-  for (let step = 0; step < 3; step++) {
-    const curRightEdge = viewportW - right;
-    const sampleX = Math.max(8, Math.min(viewportW - 8, curRightEdge - estimatedBadgeWidth / 2));
-    const sampleY = Math.max(8, Math.min(window.innerHeight - 8, top + badgeHeight / 2));
-    const hitEl = document.elementFromPoint(sampleX, sampleY);
-    const blockingCtrl =
-      hitEl && hitEl.id !== 'msc-shadow-host'
-        ? hitEl.closest('button, a, [role="button"], [role="tab"], input, select')
-        : null;
-    if (!blockingCtrl) break;
-    const ctrlRect = blockingCtrl.getBoundingClientRect();
-    const nudgedLeft = ctrlRect.left - 8 - estimatedBadgeWidth;
-    if (nudgedLeft < minAllowedLeft) break;
-    right = Math.max(12, viewportW - (ctrlRect.left - 8));
-  }
-
-  const badgeLeft = viewportW - right - estimatedBadgeWidth;
+  const anchor = computeBadgeAnchor(fieldRect, estimatedBadgeWidth);
+  const { top, right, left: badgeLeft, viewportW } = anchor;
   const openTooltipRight = badgeLeft < 260 && right > badgeLeft;
   const tooltipMaxWidth = openTooltipRight
     ? Math.max(180, Math.min(320, viewportW - (badgeLeft + estimatedBadgeWidth) - 20))
     : Math.max(180, Math.min(320, badgeLeft - 16));
 
   const severityBadgeClass = issues.some((i) => i.category === 'spelling')
-    ? 'bg-[#DC2626] text-white'
+    ? 'bg-msc-spelling text-white'
     : issues.some((i) => i.category === 'punctuation')
-      ? 'bg-[#C2410C] text-white'
+      ? 'bg-msc-punctuation text-white'
       : issues.some((i) => i.category === 'logic')
-        ? 'bg-[#1D4ED8] text-white'
-        : 'bg-[#6D28D9] text-white';
+        ? 'bg-msc-logic text-white'
+        : 'bg-msc-style text-white';
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -171,21 +155,21 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
   };
 
   const surfaceClass = isSurfaceDark
-    ? 'border-slate-700 bg-slate-900 text-slate-100 hover:border-brand-400'
-    : 'border-slate-300 bg-white text-slate-900 hover:border-brand-600';
+    ? 'border-line-darkUi bg-paper-darkSurface text-slate-100 hover:border-brand-400'
+    : 'border-line-ui bg-paper-surface text-slate-900 hover:border-brand-600';
 
   const statusText = isCheckingDeep
     ? deepProgress && deepProgress.total > 1
       ? deepProgress.completed > 0
-        ? `Глубокий анализ: готово ${deepProgress.completed} из ${deepProgress.total}`
-        : `Глубокий анализ: часть 1 из ${deepProgress.total}`
-      : 'Глубокий анализ текста...'
+        ? `Проверка ИИ: готово ${deepProgress.completed} из ${deepProgress.total}`
+        : `Проверка ИИ: часть 1 из ${deepProgress.total}`
+      : 'Проверка ИИ…'
     : isCheckingLocal
-      ? 'Проверка орфографии...'
+      ? 'Проверка орфографии…'
       : lastError
         ? lastError
         : canOfferDeepCheck
-          ? 'Нажмите для глубокой проверки (Ctrl+Shift+E)'
+          ? 'Нажмите для проверки ИИ (Ctrl+Shift+E)'
           : issueCount > 0
             ? `Замечаний: ${issueCount}. Нажмите, чтобы открыть список`
             : offlineOnly ? 'Офлайн-проверка завершена. Замечаний нет. Нажмите, чтобы перепроверить'
@@ -222,16 +206,17 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           } ${openTooltipUpward ? 'bottom-0' : 'top-0'}`}
         >
           <div
+            role={lastError ? 'alert' : 'status'}
             style={{ maxWidth: `${tooltipMaxWidth}px` }}
             onMouseDown={(e) => {
               e.stopPropagation();
             }}
-            className={`msc-animate-in w-max max-h-[calc(100vh-24px)] overflow-y-auto rounded-[10px] border px-[12px] py-[9px] text-[13px] font-medium leading-[1.4] shadow-msc-card ${
+            className={`msc-animate-in w-max max-h-[calc(100vh-24px)] overflow-y-auto rounded-[12px] border px-[13px] py-[10px] text-[13px] font-medium leading-[1.4] shadow-msc-card ${
               lastError
-                ? 'border-amber-500/70 bg-slate-950 text-amber-100'
+                ? 'border-msc-warnDarkBorder bg-paper-darkCanvas text-msc-warnDarkText'
                 : isSurfaceDark
-                  ? 'border-slate-700 bg-slate-900 text-slate-100'
-                  : 'border-slate-300 bg-white text-slate-800'
+                  ? 'border-line-darkCard bg-paper-darkSurface text-slate-100'
+                  : 'border-line-card bg-paper-surface text-slate-900'
             }`}
           >
             <div>{statusText}</div>
@@ -253,9 +238,9 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                       window.location.reload();
                     }
                   }}
-                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-[#F59E0B] px-[10px] py-[5px] text-[12px] font-semibold text-[#111816] hover:bg-[#D97706]"
+                  className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-msc-punctuationDark px-[10px] py-[5px] text-[12px] font-semibold text-brand-ink hover:opacity-90"
                 >
-                  <RotateCw className="h-[13px] w-[13px]" aria-hidden="true" />
+                  <RefreshCw className="h-[13px] w-[13px]" aria-hidden="true" />
                   Обновить вкладку
                 </button>
 
@@ -272,7 +257,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                       setErrorPinned(false);
                       onDismissInvalidated();
                     }}
-                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-white/10 px-[10px] py-[5px] text-[12px] font-semibold text-slate-200 hover:bg-white/20"
+                    className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12px] font-semibold text-slate-200 hover:bg-white/20"
                   >
                     <X className="h-[13px] w-[13px]" aria-hidden="true" />
                     Скрыть
@@ -296,7 +281,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                       setErrorPinned(false);
                       onGrantCloudConsent();
                     }}
-                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-brand-400 px-[10px] py-[5px] text-[12px] font-semibold text-[#081715] hover:bg-brand-300"
+                    className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-brand-400 px-[10px] py-[5px] text-[12px] font-semibold text-brand-ink hover:bg-brand-300"
                   >
                     <ShieldCheck className="h-[13px] w-[13px]" aria-hidden="true" />
                     Разрешить отправку ({primaryProviderName})
@@ -315,7 +300,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                     setErrorPinned(false);
                     onOpenOptions();
                   }}
-                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-white/10 px-[10px] py-[5px] text-[12px] font-semibold text-slate-200 hover:bg-white/20"
+                  className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12px] font-semibold text-slate-200 hover:bg-white/20"
                 >
                   <Settings className="h-[13px] w-[13px]" aria-hidden="true" />
                   Настройки
@@ -337,9 +322,9 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                     setErrorPinned(false);
                     onTriggerDeepCheck();
                   }}
-                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-[#F59E0B] px-[10px] py-[5px] text-[12px] font-semibold text-[#111816] hover:bg-[#D97706]"
+                  className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-msc-punctuationDark px-[10px] py-[5px] text-[12px] font-semibold text-brand-ink hover:opacity-90"
                 >
-                  <RotateCw className="h-[13px] w-[13px]" aria-hidden="true" />
+                  <RefreshCw className="h-[13px] w-[13px]" aria-hidden="true" />
                   Повторить
                 </button>
 
@@ -356,7 +341,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                       setErrorPinned(false);
                       onQuickSwitchProvider(quickSwitchProvider);
                     }}
-                    className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-brand-400 px-[10px] py-[5px] text-[12px] font-semibold text-[#081715] hover:bg-brand-300"
+                    className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-brand-400 px-[10px] py-[5px] text-[12px] font-semibold text-brand-ink hover:bg-brand-300"
                   >
                     <ArrowRightLeft className="h-[13px] w-[13px]" aria-hidden="true" />
                     На {PROVIDER_META[quickSwitchProvider].shortName}
@@ -375,7 +360,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
                     setErrorPinned(false);
                     onOpenOptions();
                   }}
-                  className="pointer-events-auto inline-flex cursor-pointer items-center gap-[5px] rounded-[6px] bg-white/10 px-[10px] py-[5px] text-[12px] font-semibold text-slate-200 hover:bg-white/20"
+                  className="pointer-events-auto inline-flex items-center gap-[5px] rounded-[8px] bg-white/10 px-[10px] py-[5px] text-[12px] font-semibold text-slate-200 hover:bg-white/20"
                 >
                   <Settings className="h-[13px] w-[13px]" aria-hidden="true" />
                   Настройки
@@ -386,7 +371,7 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         </div>
       )}
 
-      {/* Single compact 28px floating pill */}
+      {/* Single compact 28px floating pill (clean mascot without nested inner ring) */}
       <button
         type="button"
         data-msc-badge="true"
@@ -395,10 +380,12 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
         aria-expanded={isDrawerOpen || issueCount > 0 ? isDrawerOpen : undefined}
         aria-haspopup={issueCount > 0 ? 'dialog' : undefined}
         onMouseDown={(e) => e.preventDefault()}
+        onFocus={handleEnter}
+        onBlur={handleLeave}
         onClick={handleClick}
-        className={`group flex h-[28px] items-center gap-[6px] rounded-full border pl-[4px] pr-[6px] text-[12px] font-semibold shadow-msc-badge transition-colors duration-150 ${surfaceClass} ${
-          isDrawerOpen ? 'ring-2 ring-brand-600 dark:ring-brand-400' : ''
-        }`}
+        className={`group flex h-[28px] items-center gap-[5px] rounded-full border pl-[4px] pr-[5px] text-[12px] font-semibold transition-[border-color,background-color,transform] duration-150 active:scale-[0.97] ${surfaceClass} ${
+          isSurfaceDark ? 'shadow-msc-badge-dark' : 'shadow-msc-badge'
+        } ${isDrawerOpen ? 'ring-2 ring-brand-600 dark:ring-brand-400' : ''}`}
       >
         <BrandLogo key={badgeMood} size={20} mood={badgeMood} className="msc-mood shrink-0" />
 
@@ -416,13 +403,13 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           </span>
         ) : lastError ? (
           <span className="flex items-center gap-[4px]">
-            <span className="inline-flex h-[20px] items-center gap-[3px] rounded-full bg-[#B45309] px-[7px] text-[11px] font-bold text-white dark:bg-[#F59E0B] dark:text-[#111816]">
+            <span className="inline-flex h-[20px] items-center gap-[3px] rounded-full bg-msc-warnText px-[7px] text-[11px] font-bold text-white dark:bg-msc-punctuationDark dark:text-brand-ink">
               <AlertTriangle className="h-[11.5px] w-[11.5px] stroke-[2.5]" aria-hidden="true" />
               <span>Ошибка</span>
             </span>
             {issueCount > 0 && (
               <span
-                className={`inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full px-[5px] text-[11.5px] font-bold leading-none ${severityBadgeClass}`}
+                className={`inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full px-[5px] text-[11.5px] font-bold leading-none tabular-nums ${severityBadgeClass}`}
               >
                 {issueCount}
               </span>
@@ -430,16 +417,16 @@ export const FloatingBadge: React.FC<FloatingBadgeProps> = ({
           </span>
         ) : issueCount > 0 ? (
           <span
-            className={`inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full px-[6px] text-[11.5px] font-bold leading-none ${severityBadgeClass}`}
+            className={`inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full px-[6px] text-[11.5px] font-bold leading-none tabular-nums ${severityBadgeClass}`}
           >
             {issueCount}
           </span>
         ) : canOfferDeepCheck ? (
-          <span className="inline-flex h-[20px] items-center rounded-full bg-brand-600 px-[8px] text-[11.5px] font-semibold text-white dark:bg-brand-400 dark:text-[#081715]">
+          <span className="inline-flex h-[20px] items-center rounded-full bg-brand-600 px-[8px] text-[11.5px] font-semibold text-brand-onLight dark:bg-brand-400 dark:text-brand-ink">
             Проверить
           </span>
         ) : (
-          <span className="inline-flex h-[20px] w-[20px] items-center justify-center rounded-full bg-[#15803D] text-white">
+          <span className="inline-flex h-[20px] w-[20px] items-center justify-center rounded-full bg-msc-clean text-white dark:bg-msc-cleanDark dark:text-brand-ink">
             <Check className="h-[12px] w-[12px] stroke-[3]" aria-hidden="true" />
           </span>
         )}

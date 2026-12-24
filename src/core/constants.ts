@@ -93,9 +93,8 @@ export interface CategoryMeta {
   shortLabel: string;
   description: string;
   color: string;
-  bgLight: string;
-  bgDark: string;
-  borderColor: string;
+  dotClass: string;
+  pillActiveClass: string;
 }
 
 export const CATEGORY_META: Record<IssueCategory, CategoryMeta> = {
@@ -104,40 +103,36 @@ export const CATEGORY_META: Record<IssueCategory, CategoryMeta> = {
     label: 'Орфография и опечатки',
     shortLabel: 'Орфография',
     description: 'Ошибки написания, опечатки, слитное/раздельное/дефисное написание, ёфикация',
-    color: '#DC2626',
-    bgLight: '#FEF2F2',
-    bgDark: 'rgba(248, 113, 113, 0.16)',
-    borderColor: '#FCA5A5',
+    color: '#BF3827',
+    dotClass: 'bg-msc-spelling dark:bg-msc-spellingDark',
+    pillActiveClass: 'bg-msc-spelling text-white dark:bg-msc-spellingDark dark:text-brand-ink',
   },
   punctuation: {
     id: 'punctuation',
     label: 'Пунктуация и грамматика',
     shortLabel: 'Пунктуация',
     description: 'Запятые, причастные и деепричастные обороты, вводные слова, согласование по Розенталю и Лопатину',
-    color: '#C2410C',
-    bgLight: '#FFF7ED',
-    bgDark: 'rgba(251, 146, 60, 0.16)',
-    borderColor: '#FDBA74',
+    color: '#B54B0D',
+    dotClass: 'bg-msc-punctuation dark:bg-msc-punctuationDark',
+    pillActiveClass: 'bg-msc-punctuation text-white dark:bg-msc-punctuationDark dark:text-brand-ink',
   },
   logic: {
     id: 'logic',
     label: 'Логика, смысл и структура',
     shortLabel: 'Логика и смысл',
     description: 'Нарушение логики, неестественный порядок слов, противоречия, канцелярит, плеоназмы и тавтологии',
-    color: '#1D4ED8',
-    bgLight: '#EFF6FF',
-    bgDark: 'rgba(96, 165, 250, 0.16)',
-    borderColor: '#93C5FD',
+    color: '#386EAC',
+    dotClass: 'bg-msc-logic dark:bg-msc-logicDark',
+    pillActiveClass: 'bg-msc-logic text-white dark:bg-msc-logicDark dark:text-brand-ink',
   },
   style: {
     id: 'style',
     label: 'Стилистика и замена слов',
     shortLabel: 'Стилистика',
     description: 'Точные синонимы, устранение повторов в соседних предложениях, улучшение ритма и читаемости',
-    color: '#6D28D9',
-    bgLight: '#F5F3FF',
-    bgDark: 'rgba(192, 132, 252, 0.16)',
-    borderColor: '#C4B5FD',
+    color: '#70468B',
+    dotClass: 'bg-msc-style dark:bg-msc-styleDark',
+    pillActiveClass: 'bg-msc-style text-white dark:bg-msc-styleDark dark:text-brand-ink',
   },
 };
 
