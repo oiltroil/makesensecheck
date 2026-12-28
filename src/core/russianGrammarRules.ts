@@ -80,7 +80,8 @@ function phraseFitsContext(pattern: string, text: string, start: number, end: nu
 const NO_COMMA_BEFORE_CONJ_PREV = new Set([
   'и', 'а', 'но', 'или', 'либо', 'не', 'ни', 'же', 'бы', 'ли', 'ведь', 'даже', 'лишь', 'только',
   'именно', 'просто', 'вот', 'для', 'ради', 'вместо', 'из-за', 'оттого', 'потому', 'перед', 'после',
-  'прежде', 'при', 'без', 'под', 'над', 'про', 'как', 'чем', 'если', 'когда', 'что', 'чтобы', 'хотя',
+  'прежде', 'при', 'без', 'под', 'над', 'про', 'во', 'на', 'за', 'со', 'ко', 'об', 'обо', 'по',
+  'как', 'чем', 'если', 'когда', 'что', 'чтобы', 'хотя',
   'того', 'тем', 'то', 'этого', 'том', 'так', 'уже', 'ещё', 'еще', 'очень', 'всегда', 'никогда',
   'отчасти', 'скорее', 'особенно', 'частично', 'почти', 'вовсе', 'совсем', 'нет', 'разве', 'будь',
   'вроде', 'словно', 'будто', 'более', 'менее',
@@ -844,6 +845,16 @@ export function runRussianGrammarCheck(
       // NEVER insert comma before particle "хотя бы" / "хотя б" ("подтвердилась хотя бы на одном этапе")
       if (conjLower === 'хотя' && /^\s+бы?(?![А-Яа-яЁё])/i.test(text.slice(m.index + m[0].length))) {
         continue;
+      }
+      // Do not insert comma before «зато» when it is an erroneous spelling of preposition+pronoun «за то»
+      if (conjLower === 'зато') {
+        const afterZato = text.slice(m.index + m[0].length);
+        if (
+          /^(?:,\s*(?:что|чтобы|как|кто|кого|чего|где|куда|какой|какая|какое|какие)|\s+(?:же|самое|что|чтобы))(?![А-Яа-яЁё])/i.test(afterZato) ||
+          nextWordReadings(afterZato).some((p) => p.tag.GNdr === 'neut' && p.tag.NMbr === 'sing' && p.tag.CAse === 'accs')
+        ) {
+          continue;
+        }
       }
       pushIssue(
         `msc-local-gram-cm-conj-${m.index}`,

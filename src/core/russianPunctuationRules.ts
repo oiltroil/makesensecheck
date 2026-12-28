@@ -118,10 +118,6 @@ const DIRECT_SPEECH_COLON_RE =
 const DAVAI_EXTRA_COMMA_RE =
   /(?:^|(?<=[.!?\n]\s*))(Давай|Давайте),\s+([а-яё]{3,})(?![А-Яа-яЁё-])/g;
 
-// Missing comma before "чем" after comparative adjectives/adverbs
-const COMP_CHEM_RE =
-  /(?<![А-Яа-яЁё])(лучше|хуже|больше|меньше|быстрее|медленнее|проще|сложнее|дешевле|дороже|выше|ниже|раньше|позже|чаще|реже|точнее|важнее|интереснее|удобнее|выгоднее|сильнее|слабее|длиннее|короче)\s+(чем)(?=\s+[А-Яа-яЁё0-9])/gi;
-
 // Missing comma before "словно / будто" inside clause
 const SLOVNO_COMMA_RE =
   /(?<![А-Яа-яЁё])([а-яё]{3,})\s+(словно|будто)(?=\s+[а-яё]{2,})/gi;
@@ -450,26 +446,8 @@ export function runRussianPunctuationCheck(
     );
   }
 
-  // 4. Missing comma before "чем" after comparative
-  COMP_CHEM_RE.lastIndex = 0;
-  while ((m = COMP_CHEM_RE.exec(text)) !== null) {
-    const before = text.slice(Math.max(0, m.index - 8), m.index).toLowerCase();
-    // Skip "не более чем", "не менее чем", "не раньше чем", "не позже чем"
-    if (/(?:^|[^а-яё])не\s+$/.test(before)) continue;
-    const after = text.slice(m.index + m[0].length);
-    if (/^(?:больше|меньше|раньше|позже|дороже|дешевле|выше|ниже)$/i.test(m[1])) {
-      if (/^\s+(?:\d|через|в|за|на|к|до|завтра|сегодня|вчера|час|день|месяц|год|недел[юи]|сутки|полчаса|минут[уы]|полгода)(?![а-яё])/i.test(after)) continue;
-      if (nextWordReadings(after).some(p => p.tag.POS === 'NUMR' || p.tag.Anum)) continue;
-    }
-    pushIssue(
-      `msc-local-p2-chem-${m.index}`,
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [`${m[1]}, ${m[2]}`],
-      'Перед сравнительным союзом «чем» ставится запятая.'
-    );
-  }
+  // 4. Comparative comma before "чем" is handled morphologically via OpenCorpora COMP
+  // in src/core/syntax/productiveMorphRules.ts.
 
   // 5. Missing comma before "словно / будто" (skipping predicate comparisons like "Выглядит словно новый" / "Небо словно зеркало")
   SLOVNO_COMMA_RE.lastIndex = 0;

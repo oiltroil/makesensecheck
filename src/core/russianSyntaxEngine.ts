@@ -19,6 +19,8 @@ import {
 } from './syntax/clausePunctuationRules';
 import { resolveTsyaClauseIssue } from './syntax/tsyaClauseRules';
 import { checkVocativePunctuation } from './syntax/vocativeRules';
+import { checkHomophoneConjunctions } from './syntax/homophoneRules';
+import { checkProductiveMorphology } from './syntax/productiveMorphRules';
 
 export { allowsObjectCase, governedCase, type RussianSyntaxOptions };
 
@@ -72,7 +74,10 @@ export function runRussianSyntaxCheck(
     const t0 = tokens[i];
     if (t0.kind !== 'word') continue;
 
+    checkProductiveMorphology(tokens, i, text, morph, options, pushIssue);
+
     if (options.enableSpelling) {
+      checkHomophoneConjunctions(tokens, i, text, pushIssue);
       checkEarlyTokenAgreement(tokens, i, text, morph, pushIssue);
     }
 

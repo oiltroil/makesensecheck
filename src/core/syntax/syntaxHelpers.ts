@@ -15,6 +15,7 @@ export interface RussianSyntaxOptions {
   enableSpelling: boolean;
   enablePunctuation: boolean;
   enableLogic: boolean;
+  isValidWord?: (word: string) => boolean;
 }
 
 export type PushSyntaxIssue = (

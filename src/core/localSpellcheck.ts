@@ -21,6 +21,7 @@ import {
 import { isVocativeFirstName, runRussianPunctuationCheck } from './russianPunctuationRules';
 import { dictionaryReadings, ensureRussianMorphLoaded, nextWordReadings } from './russianMorphAnalyzer';
 import { governedCase, runRussianSyntaxCheck } from './russianSyntaxEngine';
+import { isNumericCompoundNounPart } from './syntax/productiveMorphRules';
 import { splitIntoSentences } from './sentenceSplitter';
 import { buildTautologyIssues } from './tautologyDetector';
 import { buildNonProseMask } from './textMasking';
@@ -336,6 +337,7 @@ export async function runLocalSpellcheck(
           enableSpelling: options.enableSpelling,
           enablePunctuation: options.enablePunctuation && options.enableLocalPunctuation,
           enableLogic: options.enableLogic,
+          isValidWord: isValidDictWord,
         })
       );
     }
@@ -539,6 +541,7 @@ export async function runLocalSpellcheck(
 
       if (lower === 'гига' && /(?:^|\s)(?:два|три|четыре)(?:[ \t]+[а-яё]+)?[ \t]+$/i.test(text.slice(Math.max(0, start - 34), start))) continue;
       if (lower === 'мана' && /^(?:какого|этого|того|моего|нашего)$/.test(preceding.toLowerCase())) continue;
+      if (text[start - 1] === '-' && /\d/.test(text[start - 2] ?? '') && isNumericCompoundNounPart(lower)) continue;
       if (customSet.has(lower) || grammarCovers(start, end) || INFORMAL_WORD.test(lower) || ACCEPT_ONLY.test(lower)) continue;
 
       // Optional unambiguous yoification
@@ -597,6 +600,27 @@ export async function runLocalSpellcheck(
 
       // Main fast dictionary check (skip if already covered by contextual grammar rule)
       if (!isCorrectRussianWord(checker, word, customSet)) {
+        // Productive solid «пол-» + consonant-initial inanimate singular genitive noun («полторта», «полбанки», «полчашки»)
+        if (
+          morphAnalyzer &&
+          !word.includes('-') &&
+          lower.startsWith('пол') &&
+          lower.length >= 7 &&
+          /^[бвгджзйкмнпрстфхцчшщ]/.test(lower.slice(3)) &&
+          checker.correctExact(lower.slice(3)) &&
+          morphAnalyzer
+            .parse(lower.slice(3))
+            .some(
+              (p) =>
+                p.parser === 'Dictionary' &&
+                p.tag.POS === 'NOUN' &&
+                p.tag.CAse === 'gent' &&
+                p.tag.NMbr === 'sing' &&
+                !p.tag.stat.includes('anim')
+            )
+        ) {
+          continue;
+        }
         // Only accept exact standard dictionary analyses, never suffix predictions or OpenCorpora Infr/Dist/Erro/Slng entries.
         if (
           morphAnalyzer &&

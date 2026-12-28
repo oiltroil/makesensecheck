@@ -145,19 +145,69 @@ function nounPredicate(tokens: SynToken[], index: number): number {
   const subjects = noun.parses.filter(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'nomn');
   if (!subjects.length || !atClauseStart(tokens, index, subjects)) return -1;
   let j = index + 1;
-  // «Заявка клиента поступила» or «Показатели за март оказались».
-  const complement = tokens[j]?.parses;
-  if (complement && isPureNoun(complement) && complement.some(p => p.tag.CAse === 'gent')) {
-    if (QUANTITY_HEADS.has(noun.lower) ||
-      (noun.lower !== 'срок' && complement.some(p => p.tag.CAse === 'nomn') &&
-        !complement.some(p => p.tag.CAse === 'gent' && p.score >= 0.8))) return -1;
-    j++;
-    // «Срок хранения моего заказа» contains a second dependent genitive.
-    if (noun.lower === 'срок' && ['хранения', 'действия', 'доставки', 'возврата', 'выполнения'].includes(tokens[index + 1].lower)) {
-      if (tokens[j]?.parses.some(p => p.tag.POS === 'ADJF' && p.tag.CAse === 'gent')) j++;
-      if (tokens[j]?.parses.some(p => p.tag.POS === 'NOUN' && p.tag.CAse === 'gent')) j++;
+  // Consume up to 2 chained dependent genitive NPs (each with an optional agreeing ADJF/PRTF in gent):
+  // e.g. «Заявка клиента поступила», «Цена нового билета выросла»,
+  // «Срок аренды моего склада истёк», «Период хранения моего заказа истёк»,
+  // «Уровень подготовки новых сотрудников вырос».
+  const canStepGenitive = !QUANTITY_HEADS.has(noun.lower);
+  let consumedGenitives = 0;
+  if (canStepGenitive) {
+    while (consumedGenitives < 2 && tokens[j]?.kind === 'word') {
+      const cur = tokens[j];
+      // Never cross clause heads or coordinating conjunctions
+      if (
+        CLAUSE_HEADS.has(cur.lower) ||
+        ['и', 'или', 'либо', 'а', 'но', 'да', 'однако', 'зато'].includes(cur.lower)
+      ) {
+        break;
+      }
+      // Option A: agreeing ADJF/PRTF in gent + dependent NOUN in gent
+      // Checked before verb-homograph break so adjectives like «свежей» (also impr of «свежеть») work.
+      const curGentMods = cur.parses.filter(
+        (p) => (p.tag.POS === 'ADJF' || p.tag.POS === 'PRTF') && normalizeCase(p.tag.CAse) === 'gent'
+      );
+      if (
+        curGentMods.length > 0 &&
+        tokens[j + 1]?.kind === 'word' &&
+        isPureNoun(tokens[j + 1].parses) &&
+        anyPairAgrees(curGentMods, tokens[j + 1].parses, ['gent'])
+      ) {
+        const headNoun = tokens[j + 1];
+        // Guard against a standalone nominative noun phrase masquerading as genitive
+        if (
+          consumedGenitives === 0 &&
+          headNoun.parses.some((p) => normalizeCase(p.tag.CAse) === 'nomn') &&
+          !headNoun.parses.some((p) => normalizeCase(p.tag.CAse) === 'gent' && p.score >= 0.7) &&
+          cur.parses.some((p) => normalizeCase(p.tag.CAse) === 'nomn')
+        ) {
+          break;
+        }
+        j += 2;
+        consumedGenitives++;
+        continue;
+      }
+      // Never cross predicates
+      if (cur.parses.some((p) => ['VERB', 'INFN', 'ADJS', 'PRTS', 'PRED'].includes(p.tag.POS ?? ''))) {
+        break;
+      }
+      // Option B: bare dependent NOUN in gent
+      if (isPureNoun(cur.parses) && cur.parses.some((p) => normalizeCase(p.tag.CAse) === 'gent')) {
+        if (
+          consumedGenitives === 0 &&
+          cur.parses.some((p) => normalizeCase(p.tag.CAse) === 'nomn') &&
+          !cur.parses.some((p) => normalizeCase(p.tag.CAse) === 'gent' && p.score >= 0.8)
+        ) {
+          break;
+        }
+        j++;
+        consumedGenitives++;
+        continue;
+      }
+      break;
     }
-  } else if (
+  }
+  if (
+    consumedGenitives === 0 &&
     tokens[j]?.kind === 'word' &&
     PREP_ALLOWED_CASES[tokens[j].lower] &&
     tokens[j + 1]?.kind === 'word' &&
@@ -196,10 +246,11 @@ function nounPredicateFix(tokens: SynToken[], index: number, j: number): string 
     predicate.parses.some((p) => p.tag.POS === 'ADJS' && p.tag.GNdr === 'neut') &&
     predicate.parses.every((p) => p.tag.POS === 'ADJS' || p.tag.POS === 'ADVB') &&
     (number === 'plur' || gender !== 'neut') &&
-    !/^(?:временно|постоянно|обычно|часто|редко|быстро|медленно|долго|сразу|точно|полностью|частично|сильно|слабо|плохо|хорошо|отлично|нормально|правильно|неправильно|близко|далеко|рядом|рано|поздно|высоко|низко|глубоко|тесно|пусто|темно|светло|тихо|шумно|жарко|холодно|тепло|сухо|сыро|больно|трудно|сложно|легко|просто|важно|нужно|возможно|невозможно|видно|слышно|понятно|известно|ясно|очевидно)$/.test(predicate.lower) &&
+    !/^(?:скоро|временно|постоянно|обычно|часто|редко|быстро|медленно|долго|сразу|точно|полностью|частично|сильно|слабо|плохо|хорошо|отлично|нормально|правильно|неправильно|близко|далеко|рядом|рано|поздно|высоко|низко|глубоко|тесно|пусто|темно|светло|тихо|шумно|жарко|холодно|тепло|сухо|сыро|больно|трудно|сложно|легко|просто|важно|нужно|возможно|невозможно|видно|слышно|понятно|известно|ясно|очевидно|внезапно|неожиданно|постепенно|недавно|давно|срочно|случайно|успешно|окончательно)$/.test(predicate.lower) &&
     !tokens.slice(j + 1, j + 4).some((t) =>
       t.kind === 'word' &&
-      t.parses.some((p) => ['VERB', 'INFN', 'PRTS', 'ADJS', 'PRED'].includes(p.tag.POS ?? ''))
+      (t.parses.length === 0 ||
+        t.parses.some((p) => ['VERB', 'INFN', 'PRTS', 'ADJS', 'PRED'].includes(p.tag.POS ?? '')))
     );
 
   const verbs = isPureIndicativeVerb(predicate.parses)
@@ -632,7 +683,7 @@ export function checkGovernmentAndAgreement(
   //    2b) Direct ADJF + NOUN (no preposition before ADJF): catch nomn/accs gender & number mismatches
   const prev = tokens[i - 1];
   const hasPrepBefore = prev?.kind === 'word' && Boolean(PREP_ALLOWED_CASES[prev.lower]);
-  const hasNumeralBefore = prev?.kind === 'word' && NUMERAL_SKIP_RE.test(prev.lower);
+  const hasNumeralBefore = Boolean(prev && NUMERAL_SKIP_RE.test(prev.lower));
   const hasLinkingBefore = prev?.kind === 'word' && LINKING_VERBS.has(prev.lower);
   // In an interrogative predicate «такое» agrees with «что», not with
   // the noun being defined. The same applies in indirect questions.

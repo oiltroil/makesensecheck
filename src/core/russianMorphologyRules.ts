@@ -42,22 +42,6 @@ const INDECLINABLE_NEUTER_RE =
 const PO_NOVOMU_VERB_NEXT_RE =
   /^\s+(?:смотрю|живу|пишу|вижу|работаю|делаю|думаю|считаю|понимаю|знаю|чувствую|выгляжу|звучу|выглядит|работает|звучит|читается|смотрится|воспринимается|решили|сделали|будет|стало|пошло|ид[ёе]т|жив[ёе]т|думает|видит|строят|считают|делают|работать|жить|смотреть|делать|думать|выглядеть)(?![А-Яа-яЁё])/i;
 
-// Real genitive nouns taking "пол-" hyphen before vowel / "л" (protects literal "пол" = floor/gender)
-const POL_HYPHEN_GENITIVE_NOUNS = new Set([
-  'арбуза', 'апельсина', 'ананаса', 'автобуса', 'аудитории', 'армии', 'аллеи', 'аптеки', 'апреля', 'августа',
-  'яблока', 'ящика', 'яйца', 'января',
-  'литра', 'лимона', 'ложки', 'листа', 'ленты', 'лета', 'луковицы', 'леса', 'линии',
-  'огурца', 'окна', 'острова', 'офиса', 'отдела', 'отпуска', 'оборота', 'обеда', 'осени', 'октября', 'озера', 'облака',
-  'улицы', 'урока', 'утра', 'упаковки', 'ужина', 'уха',
-  'экрана', 'этажа', 'эфира', 'эпохи',
-  'игры', 'июня', 'июля', 'истории', 'идеи',
-  'елки', 'ёлки', 'юбки', 'юга',
-]);
-
-// Verbs right before literal "пол" (floor / gender)
-const LITERAL_POL_PREV_RE =
-  /(?:укажите|выберите|изменить|помыть|мыть|протереть|покрасить|стелить|вымыть|подмести|чистый|грязный|мокрый|тёплый|теплый|мужской|женский)\s+$/i;
-
 // Subject/clause starters after ", а" that mean a new clause, NOT an antonym contrast for "не"
 const NE_CONTRAST_CLAUSE_START = new Set([
   'я', 'мы', 'ты', 'вы', 'он', 'она', 'оно', 'они', 'это', 'там', 'тут', 'здесь', 'потом',
@@ -75,8 +59,6 @@ interface SimpleMorphRule {
 
 const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   // Слитно/раздельно омофоны и устойчивые
-  { pattern: 'а так же', replacements: ['а также'], category: 'spelling', explanation: 'Союз «а также» в значении «и» пишется слитно.' },
-  { pattern: 'от того что', replacements: ['оттого что'], category: 'spelling', explanation: 'Причинный союз «оттого что» (= потому что) пишется слитно.' },
   { pattern: 'в виду того что', replacements: ['ввиду того что'], category: 'spelling', explanation: 'Предлог причины «ввиду того что» пишется слитно.' },
   { pattern: 'в виду того, что', replacements: ['ввиду того, что', 'потому что'], category: 'spelling', explanation: 'Предлог причины «ввиду» пишется слитно.' },
   { pattern: 'в последствии', replacements: ['впоследствии'], category: 'spelling', explanation: 'Наречие времени «впоследствии» пишется слитно и с «и» на конце.' },
@@ -93,11 +75,6 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'во первых', replacements: ['во-первых'], category: 'spelling', explanation: 'Вводное слово «во-первых» пишется через дефис.' },
   { pattern: 'во вторых', replacements: ['во-вторых'], category: 'spelling', explanation: 'Вводное слово «во-вторых» пишется через дефис.' },
   { pattern: 'в третьих', replacements: ['в-третьих'], category: 'spelling', explanation: 'Вводное слово «в-третьих» пишется через дефис.' },
-  { pattern: 'всё таки', replacements: ['всё-таки'], category: 'spelling', explanation: 'Частица «всё-таки» пишется через дефис.' },
-  { pattern: 'все таки', replacements: ['всё-таки', 'все-таки'], category: 'spelling', explanation: 'Частица «всё-таки» пишется через дефис.' },
-  { pattern: 'довольно таки', replacements: ['довольно-таки'], category: 'spelling', explanation: 'Частица «-таки» с наречием «довольно» пишется через дефис: «довольно-таки».' },
-  { pattern: 'прямо таки', replacements: ['прямо-таки'], category: 'spelling', explanation: 'Частица «-таки» с наречием «прямо» пишется через дефис: «прямо-таки».' },
-  { pattern: 'опять таки', replacements: ['опять-таки'], category: 'spelling', explanation: 'Частица «-таки» с наречием «опять» пишется через дефис: «опять-таки».' },
   { pattern: 'тоже самое', replacements: ['то же самое'], category: 'spelling', explanation: 'Местоимение «то» с частицей «же» перед «самое» пишется раздельно: «то же самое».' },
   { pattern: 'из за', replacements: ['из-за'], category: 'spelling', explanation: 'Сложный предлог «из-за» пишется через дефис.' },
   { pattern: 'из под', replacements: ['из-под'], category: 'spelling', explanation: 'Сложный предлог «из-под» пишется через дефис.' },
@@ -110,9 +87,6 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'кое как', replacements: ['кое-как'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-как».' },
   { pattern: 'кое куда', replacements: ['кое-куда'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-куда».' },
   { pattern: 'куда нибудь', replacements: ['куда-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «куда-нибудь».' },
-  { pattern: 'поллитра', replacements: ['пол-литра'], category: 'spelling', explanation: 'Перед «л» часть «пол-» пишется через дефис: «пол-литра».' },
-  { pattern: 'поллимона', replacements: ['пол-лимона'], category: 'spelling', explanation: 'Перед «л» часть «пол-» пишется через дефис: «пол-лимона».' },
-  { pattern: 'поларбуза', replacements: ['пол-арбуза'], category: 'spelling', explanation: 'Перед гласной часть «пол-» пишется через дефис: «пол-арбуза».' },
 
   // Частые ошибки в корнях с чередованием
   { pattern: 'загарать', replacements: ['загорать'], category: 'spelling', explanation: 'Корень -гар-/-гор- без ударения пишется с «о»: «загорать».' },
@@ -155,22 +129,10 @@ const COMPILED_SIMPLE_MORPH = SIMPLE_MORPH_RULES.map((rule, idx) => ({
 }));
 
 // Contextual regexes
-const TAKZHE_KAK_RE = /(?<![А-Яа-яЁё])также(?=(?:,)?\s+как(?![А-Яа-яЁё]))/gi;
-const CHTO_BY_RE = /(?<![А-Яа-яЁё])что\s+бы(?=\s+[А-Яа-яЁё])/gi;
-const CHTO_BY_INF_NEXT_RE = /^\s+(?:не\s+)?[а-яё]{3,}(?:ить|ать|ять|еть|уть|оть|ыть|ться)(?![А-Яа-яЁё])/i;
-const CHTO_BY_SUBJ_NEXT_RE =
-  /^\s+(?:не\s+(?:было|стало|вышло|получилось|пропало|сломалось|случилось|потерялись|терялись|пришлось)|(?:[а-яё]+\s+){1,3}(?:не\s+)?[а-яё]{2,}(?:л|ла|ло|ли|лся|лась|лось|лись)(?![А-Яа-яЁё]))/i;
-const CHTO_BY_QUESTION_PREV_RE =
-  /(?:знаю|знает|знаем|знал[аои]?|понять|решить|выбрать|думаю|думает|думаем|подумай|подумать|ищу|ищет|ищем|подскажите|посоветуйте|спросил[аои]?|узнать|гадаю|интересно)\s*,?\s*$/i;
-const ZA_TO_AFTER_COMMA_RE = /(?<=,\s*)за\s+то(?=\s+[А-Яа-яЁё])/gi;
-const ZA_TO_LITERAL_NEXT_RE =
-  /^\s+(?:же|самое|время|место|дело|слово|здание|дерево|окно|письмо|решение|сообщение|фото|видео|утро|лето|число|правило|условие|задание|направление|предложение|объявление|преступление|нарушение|поведение|отношение|обслуживание|качество|количество|что|как|куда|откуда)(?![А-Яа-яЁё])/i;
 const PO_ETOMU_RE = /(?<![А-Яа-яЁё])по\s+этому(?![А-Яа-яЁё])/gi;
 const PO_ETOMU_NEUTER_DATIVE_RE =
   /^\s+(?:времени|имени|племени|знамени|пламени|семени|стремени|темени)(?![А-Яа-яЁё])/i;
 const PO_NOVOMU_RE = /(?<![А-Яа-яЁё])по\s+(новому|старому|моему|твоему|нашему|вашему|своему|прежнему|настоящему|видимому)(?![А-Яа-яЁё])/gi;
-const POL_HYPHEN_RE =
-  /(?<![А-Яа-яЁё])пол\s+([аеёиоуыэюял][а-яё]{2,}|[А-ЯЁ][а-яё]{2,})(?![А-Яа-яЁё])/g;
 const INDEFINITE_RE =
   /(?<![\p{L}\d_-])(кто|кого|кому|кем|ком|что|чего|чему|чем|чём|где|куда|откуда|когда|почему|зачем|как|как(?:ой|ая|ое|ие|ого|ому|ую|им|ом|их|ими|ою)|чей|чь(?:я|[ёе]|и|его|ему|ей|ю|им|[её]м|их|ими)|скольк(?:о|их|им|ими))[^\S\r\n]+(то|нибудь|либо)(?![\p{L}\d_-])/giu;
 
@@ -181,10 +143,6 @@ const EMPHATIC_TO_RE =
 // "тоже" + neuter singular noun ("тоже блюдо" -> "то же блюдо")
 const TOZHE_NEUT_NOUN_RE =
   /(?<![\p{L}\d_-])(тоже)[^\S\r\n]+([а-яё]{3,})(?![\p{L}\d_-])/giu;
-
-// "Чтобы <pronoun> <past verb> ...?" or "Чтобы <dative pronoun> <infinitive> ...?" -> "Что бы ..."
-const CHTOBY_QUESTION_RE =
-  /(?:^|(?<=[.!?\n]\s*))(Чтобы)[^\S\r\n]+(?:(?:ты|вы|я|мы|он|она|они)[^\S\r\n]+[а-яё]{3,}(?:л|ла|ло|ли|лся|лась|лось|лись)|(?:мне|тебе|ему|ей|нам|вам|им)[^\S\r\n]+[а-яё]{3,}(?:ть|ться|ти|чь))([^.!?\n]{0,80}\?)/g;
 
 // Double "нн" in short passive participles ("поврежденно" -> "повреждено", "выполненно" -> "выполнено")
 const SHORT_PRTS_NN_RE =
@@ -406,8 +364,6 @@ export function runRussianMorphologyCheck(
     while ((m = item.regex.exec(text)) !== null) {
       const orig = m[0];
       const after = text.slice(m.index + orig.length, m.index + orig.length + 80);
-      if (item.rule.pattern === 'а так же' && /^(?:,?\s+)(?:как|и|точно)(?![а-яё])/i.test(after)) continue;
-      if (item.rule.pattern === 'от того что' && /завис[а-яё]*\s+$/i.test(text.slice(Math.max(0, m.index - 25), m.index))) continue;
       if (item.rule.pattern === 'в виду того, что' && /име[а-яё]*\s+$/i.test(text.slice(Math.max(0, m.index - 25), m.index))) continue;
       if (['во первых', 'во вторых', 'в третьих'].includes(item.rule.pattern) &&
           nextWordReadings(after).some(p => p.tag.CAse === 'loct' && p.tag.NMbr === 'plur')) continue;
@@ -430,64 +386,9 @@ export function runRussianMorphologyCheck(
     }
   }
 
-  // 2. "также как" -> "так же"
-  TAKZHE_KAK_RE.lastIndex = 0;
-  while ((m = TAKZHE_KAK_RE.exec(text)) !== null) {
-    // "Сообщите также как..." may introduce a second indirect question.
-    const tail = text.slice(m.index + m[0].length);
-    if (!tail.startsWith(',') && !/^\s+как\s+и(?![а-яё])/i.test(tail)) continue;
-    pushIssue(
-      `msc-local-morph-takzhe-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [matchInitialCase(m[0], 'так же')],
-      'В сравнительной конструкции «так же, как» наречие «так» с частицей «же» пишется раздельно.'
-    );
-  }
-
-  // 3. "что бы" -> "чтобы" in purpose clauses (infinitive OR subjunctive clause), guarded against questions & "что бы ни"
-  CHTO_BY_RE.lastIndex = 0;
-  while ((m = CHTO_BY_RE.exec(text)) !== null) {
-    const before = text.slice(Math.max(0, m.index - 28), m.index);
-    const after = text.slice(m.index + m[0].length);
-    if (/^(?:\s+[а-яё]+){0,3}\s+ни(?![А-Яа-яЁё])/i.test(after)) continue;
-    if (CHTO_BY_QUESTION_PREV_RE.test(before)) continue;
-    const restOfSentence = text.slice(m.index, m.index + 200).split('\n', 1)[0];
-    const endPunct = restOfSentence.match(/[.!?]/)?.[0];
-    if (endPunct === '?') continue;
-    const hasInfinitive = CHTO_BY_INF_NEXT_RE.test(after);
-    const hasNegImpersonal = /^\s+не\s+(?:было|стало|вышло|получилось|пропало|сломалось|случилось|потерялись|терялись|пришлось)(?![А-Яа-яЁё])/i.test(after);
-    const hasSubjunctiveClause = /,\s*$/.test(before) && CHTO_BY_SUBJ_NEXT_RE.test(after);
-    if (!hasInfinitive && !hasNegImpersonal && !hasSubjunctiveClause) continue;
-    pushIssue(
-      `msc-local-morph-chtoby-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [matchInitialCase(m[0], 'чтобы')],
-      'Союз цели «чтобы» пишется слитно.'
-    );
-  }
-
-  // 4. ", за то" -> ", зато" (structural check with literal demonstrative noun blacklist)
-  ZA_TO_AFTER_COMMA_RE.lastIndex = 0;
-  while ((m = ZA_TO_AFTER_COMMA_RE.exec(text)) !== null) {
-    const after = text.slice(m.index + m[0].length);
-    if (ZA_TO_LITERAL_NEXT_RE.test(after)) continue;
-    if (nextWordReadings(after).some(p => p.tag.GNdr === 'neut' && p.tag.CAse === 'accs')) continue;
-    pushIssue(
-      `msc-local-morph-zato-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [matchInitialCase(m[0], 'зато')],
-      'Союз «зато» (в значении «но, однако») пишется слитно.'
-    );
-  }
+  // 2–4. Homonymous conjunctions («чтобы/что бы», «также/так же», «зато/за то»,
+  // «причём/при чём», «притом/при том», «оттого/от того») are analyzed morphologically
+  // in src/core/syntax/homophoneRules.ts via runRussianSyntaxCheck.
 
   // 5. "по этому" -> "поэтому" (structural dative-case check: masculine/neuter dative ends in -у/-ю/-ому/-ему)
   PO_ETOMU_RE.lastIndex = 0;
@@ -551,31 +452,8 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 7. "пол + vowel / л / Capital" -> "пол-..." (strictly genitive nouns & place names, never literal floor/gender!)
-  POL_HYPHEN_RE.lastIndex = 0;
-  while ((m = POL_HYPHEN_RE.exec(text)) !== null) {
-    const word2 = m[1];
-    const word2Lower = word2.toLowerCase();
-    const before = text.slice(Math.max(0, m.index - 20), m.index);
-    if (LITERAL_POL_PREV_RE.test(before)) continue;
-    const isCapitalProperGenitive =
-      word2[0] !== word2[0].toLowerCase() &&
-      /(?:ы|и|а|я)$/.test(word2Lower) &&
-      word2Lower.length >= 4;
-    if (!POL_HYPHEN_GENITIVE_NOUNS.has(word2Lower) && !isCapitalProperGenitive) {
-      continue;
-    }
-    const fixed = matchInitialCase(m[0], `пол-${word2}`);
-    pushIssue(
-      `msc-local-morph-pol-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [fixed],
-      `Слова с «пол-» перед гласной, буквой «л» или заглавной пишутся через дефис: «${fixed}».`
-    );
-  }
+  // 7. Numeral prefix «пол-» and particle «-таки» are analyzed morphologically
+  // in src/core/syntax/productiveMorphRules.ts via runRussianSyntaxCheck.
 
   // 8. A single inflected pronoun inventory for all three indefinite postfixes.
   INDEFINITE_RE.lastIndex = 0;
@@ -651,23 +529,6 @@ export function runRussianMorphologyCheck(
       m[1],
       [fixed],
       'Перед существительным среднего рода в значении «то самое» пишется раздельно: «то же».'
-    );
-  }
-
-  // 8d. Interrogative "Чтобы ты выбрал...?" / "Чтобы мне приготовить...?" -> "Что бы ..."
-  CHTOBY_QUESTION_RE.lastIndex = 0;
-  while ((m = CHTOBY_QUESTION_RE.exec(text)) !== null) {
-    // Only when there is no comma splitting a subordinate "Чтобы ..., нужно..."
-    if (m[2].includes(',')) continue;
-    const fixed = matchInitialCase(m[1], 'что бы');
-    pushIssue(
-      `msc-local-morph-chtoby-q-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[1].length,
-      m[1],
-      [fixed],
-      'В вопросе местоимение «что» с частицей «бы» пишется раздельно: «что бы».'
     );
   }
 
