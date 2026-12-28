@@ -366,25 +366,20 @@ function invertedAgreement(ts: SynToken[], index: number) {
   if (forms.size === 1 && form && form !== predicate.lower) return { form, noun };
 }
 
-// Preserve full participle tense/voice and ordinal readings (Az normalizes
-// «первый» to «один» if asked for an unqualified adjective).
+// Preserve superlative agreement («самый + ADJF + NOUN»); full participle agreement
+// (both post-nominal and pre-nominal across all cases) is handled in participleAgreementRules.ts.
 function modifierAgreement(ts: SynToken[], i: number) {
   const t = ts[i];
   if (SUBSTANTIVIZED_ADJ_STOP.has(t.lower)) return;
-  const participle = isPureParticiple(t.parses);
   const superlative = /^(?:самый|самая|самое|самые)$/.test(t.lower);
-  if (!participle && !superlative) return;
-  const post = participle && ts[i - 1]?.lower === ',';
-  const noun = ts[post ? i - 2 : superlative ? i + 2 : i + 1];
-  if (!noun || !isPureNoun(noun.parses) || isMidSentenceCapitalized(ts, post ? i - 2 : superlative ? i + 2 : i + 1)) return;
+  if (!superlative) return;
+  const noun = ts[i + 2];
+  if (!noun || !isPureNoun(noun.parses) || isMidSentenceCapitalized(ts, i + 2)) return;
   const nom = noun.parses.filter(p => p.tag.CAse === 'nomn');
   if (!nom.length || nom.some(p => p.tag.GNdr !== nom[0].tag.GNdr || p.tag.NMbr !== nom[0].tag.NMbr)) return;
-  if (post) {
-    if (i !== 2 && !/^[.?!\n]$/.test(ts[i - 3]?.lower)) return;
-    if (!ts.slice(i + 1, i + 9).some(q => q.lower === ',')) return;
-  } else if (PREP_ALLOWED_CASES[ts[i - 1]?.lower] || NUMERAL_SKIP_RE.test(ts[i - 1]?.lower)) return;
-  if (superlative && !anyPairAgrees(ts[i + 1].parses.filter(p => p.tag.POS === 'ADJF'), nom)) return;
-  const modifiers = t.parses.filter(p => p.tag.POS === (participle ? 'PRTF' : 'ADJF'));
+  if (PREP_ALLOWED_CASES[ts[i - 1]?.lower] || NUMERAL_SKIP_RE.test(ts[i - 1]?.lower)) return;
+  if (!anyPairAgrees(ts[i + 1].parses.filter(p => p.tag.POS === 'ADJF'), nom)) return;
+  const modifiers = t.parses.filter(p => p.tag.POS === 'ADJF');
   if (!modifiers.length || anyPairAgrees(modifiers, noun.parses) || !modifiers.some(p => p.tag.CAse === 'nomn')) return;
   const { NMbr: num, GNdr: gender } = nom[0].tag;
   if (!num || (num === 'sing' && !gender)) return;

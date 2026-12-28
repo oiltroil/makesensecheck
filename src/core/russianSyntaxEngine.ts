@@ -21,6 +21,8 @@ import { resolveTsyaClauseIssue } from './syntax/tsyaClauseRules';
 import { checkVocativePunctuation } from './syntax/vocativeRules';
 import { checkHomophoneConjunctions } from './syntax/homophoneRules';
 import { checkProductiveMorphology } from './syntax/productiveMorphRules';
+import { checkParticipleAgreement } from './syntax/participleAgreementRules';
+import { checkLeftAndPrepositionGovernment } from './syntax/governmentRules';
 
 export { allowsObjectCase, governedCase, type RussianSyntaxOptions };
 
@@ -78,6 +80,8 @@ export function runRussianSyntaxCheck(
 
     if (options.enableSpelling) {
       checkHomophoneConjunctions(tokens, i, text, pushIssue);
+      checkParticipleAgreement(tokens, i, pushIssue);
+      checkLeftAndPrepositionGovernment(tokens, i, text, pushIssue);
       checkEarlyTokenAgreement(tokens, i, text, morph, pushIssue);
     }
 
