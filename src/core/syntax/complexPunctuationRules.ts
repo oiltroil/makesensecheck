@@ -1,0 +1,825 @@
+import type { MorphParse } from '../russianMorphAnalyzer';
+import {
+  anyPairAgrees,
+  isPureGerund,
+  isPureNoun,
+  normalizeCase,
+  PREP_ALLOWED_CASES,
+  type PushSyntaxIssue,
+  type SynToken,
+} from './syntaxHelpers';
+
+// =============================================================================
+// 1. Paired phraseological expressions that NEVER take an internal comma (Розенталь § 13.4)
+// =============================================================================
+const PHRASEOLOGICAL_NO_COMMA_RE =
+  /(?<![А-Яа-яЁё])(ни\s+(?:свет|рыба|жив(?:а|о|ы)?|пуха|слуху|конца|то|туда|взад|дать|с\s+того|шатко|себе|кола|ответа|два|много|за\s+что|богу|кожи|к\s+селу|холодно)|и\s+(?:так|туда|стар|смех|день|холод|нашим|в\s+хвост|в\s+огонь|в\s+пир))\s*,\s*((?:ни\s+(?:заря|мясо|м[ёе]ртв(?:а|о|ы)?|пера|духу|края|с[ёе]|сюда|впер[ёе]д|взять|с\s+сего|валко|людям|двора|привета|полтора|мало|про\s+что|ч[ёе]рту|рожи|к\s+городу|жарко)|и\s+(?:сяк|эдак|сюда|млад|грех|ночь|голод|вашим|в\s+гриву|в\s+воду|в\s+мир)))(?![А-Яа-яЁё])/gi;
+
+const OTHER_PHRASE_NO_COMMA_RE =
+  /(?<![А-Яа-яЁё])(как\s+ни\s+в\s+ч[ёе]м|во\s+что|от\s+мала|из\s+огня)\s*,\s*(не\s+бывало|бы\s+то\s+ни\s+стало|до\s+велика|да\s+в\s+полымя)(?![А-Яа-яЁё])/gi;
+
+// Phraseological pairs that repeating-conjunction comma insertion MUST NEVER split
+const PHRASE_PAIRS = new Set([
+  'ни:свет|заря', 'ни:рыба|мясо', 'ни:жив|мёртв', 'ни:жив|мертв', 'ни:жива|мертва', 'ни:живы|мертвы',
+  'ни:пуха|пера', 'ни:слуху|духу', 'ни:конца|края', 'ни:то|сё', 'ни:то|се',
+  'ни:туда|сюда', 'ни:взад|вперёд', 'ни:взад|вперед', 'ни:дать|взять', 'ни:шатко|валко',
+  'ни:себе|людям', 'ни:кола|двора', 'ни:ответа|привета', 'ни:два|полтора', 'ни:много|мало',
+  'ни:холодно|жарко', 'ни:богу|чёрту', 'ни:богу|черту', 'ни:кожи|рожи',
+  'и:так|сяк', 'и:так|эдак', 'и:туда|сюда', 'и:стар|млад', 'и:смех|грех',
+  'и:день|ночь', 'и:днём|ночью', 'и:днем|ночью', 'и:холод|голод', 'и:нашим|вашим',
+  'и:там|тут', 'и:тут|там', 'и:утром|вечером', 'и:зимой|летом',
+]);
+
+// Fixed «как» idioms that NEVER take a comma before «как»
+const KAK_FIXED_IDIOM_RE =
+  /(?<![А-Яа-яЁё])([А-Яа-яЁё]{2,})\s*,\s*(как\s+(?:две\s+капли|свои\s+пять\s+пальцев|белка\s+в\s+колесе|снег\s+на\s+голову|из\s+ведра|рукой\s+сняло|сквозь\s+землю|рыба\s+в\s+воде|кот\s+наплакал|на\s+иголках|по\s+маслу|в\s+воду\s+глядел|гром\s+среди\s+ясного\s+неба))(?![А-Яа-яЁё])/gi;
+
+// Parenthetical commas around «, как раз,» (never parenthetical!)
+const KAK_RAZ_EXTRA_COMMAS_RE =
+  /(?<![А-Яа-яЁё])([А-Яа-яЁё]{2,})\s*,\s*(как\s+раз)\s*,\s*([а-яё]{2,})/gi;
+
+// Idiomatic / adverbialized gerunds that are NOT set off by commas
+const GERUND_IDIOM_STOP = new Set([
+  'молча', 'стоя', 'сидя', 'лёжа', 'лежа', 'шутя', 'нехотя', 'глядя', 'спеша',
+  'сломя', 'спустя', 'покладая', 'смыкая', 'затаив', 'положа', 'скрепя',
+  'несмотря', 'благодаря', 'включая', 'исключая', 'начиная', 'кончая',
+  'играючи', 'припеваючи', 'крадучись', 'очертя', 'разинув',
+  'говоря', 'выражаясь', 'судя', 'исходя', 'погодя',
+]);
+
+// Verbs whose «X как Y» argument means «в качестве» (NO comma before «как», Розенталь § 42.4)
+const AS_VALENCY_VERBS = new Set([
+  'рассматривать', 'рассмотреть', 'рассматриваться',
+  'расценивать', 'расценить', 'расцениваться',
+  'воспринимать', 'воспринять', 'восприниматься',
+  'квалифицировать', 'позиционировать', 'трактовать',
+  'использовать', 'использоваться', 'применять', 'применить', 'применяться',
+]);
+
+// Conjunctions before a gerund phrase (NEVER «а» — Розенталь § 20.6!)
+const GERUND_CONJ_LEAD = new Set(['и', 'но', 'что', 'чтобы', 'если', 'когда', 'хотя', 'поскольку', 'пока']);
+const INNER_JUNC_CONJ = new Set(['если', 'когда', 'хотя', 'пока']);
+const NOM_PERSONAL_PRONOUNS = new Set(['я', 'ты', 'он', 'она', 'оно', 'мы', 'вы', 'они']);
+
+function cleanParses(parses: MorphParse[]): MorphParse[] {
+  const nonAbbr = parses.filter((p) => !p.tag.stat.includes('Abbr'));
+  return nonAbbr.length > 0 ? nonAbbr : parses;
+}
+
+function isPurePreposition(t: SynToken | undefined): boolean {
+  if (!t || t.kind !== 'word') return false;
+  if (PREP_ALLOWED_CASES[t.lower]) {
+    if (t.lower.length === 1) return true;
+    const ps = cleanParses(t.parses);
+    return ps.some((p) => p.tag.POS === 'PREP') && !ps.some((p) => p.tag.POS === 'VERB');
+  }
+  return false;
+}
+
+function isIndicativeVerb(t: SynToken | undefined): boolean {
+  if (!t || t.kind !== 'word') return false;
+  const ps = cleanParses(t.parses);
+  return ps.length > 0 && ps.some((p) => p.tag.POS === 'VERB' && p.tag.MOod === 'indc' && p.score >= 0.1);
+}
+
+function isClausePredicate(t: SynToken | undefined): boolean {
+  if (!t || t.kind !== 'word') return false;
+  const ps = cleanParses(t.parses);
+  return ps.some(
+    (p) =>
+      p.score >= 0.1 &&
+      ((p.tag.POS === 'VERB' && p.tag.MOod === 'indc') ||
+        p.tag.POS === 'PRTS' ||
+        p.tag.POS === 'ADJS' ||
+        p.tag.POS === 'PRED')
+  );
+}
+
+function isContentNoun(t: SynToken | undefined): boolean {
+  if (!t || t.kind !== 'word' || t.lower.length < 2) return false;
+  if (isPurePreposition(t)) return false;
+  return cleanParses(t.parses).some((p) => p.tag.POS === 'NOUN');
+}
+
+function sharesPosAndCase(a: SynToken, b: SynToken): boolean {
+  const pa = cleanParses(a.parses);
+  const pb = cleanParses(b.parses);
+  if (pa.length === 0 || pb.length === 0) return false;
+  for (const x of pa) {
+    for (const y of pb) {
+      if (x.tag.POS !== y.tag.POS) continue;
+      if (x.tag.POS === 'NOUN' || x.tag.POS === 'ADJF' || x.tag.POS === 'PRTF' || x.tag.POS === 'NPRO') {
+        if (normalizeCase(x.tag.CAse) && normalizeCase(x.tag.CAse) === normalizeCase(y.tag.CAse)) return true;
+      } else if (['VERB', 'INFN', 'ADVB', 'ADJS', 'PRTS', 'PREP'].includes(x.tag.POS ?? '')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function pronounMatchesParticiple(pron: string, prtfParses: MorphParse[]): boolean {
+  const nomPrtf = prtfParses.filter((p) => p.tag.POS === 'PRTF' && normalizeCase(p.tag.CAse) === 'nomn');
+  if (nomPrtf.length === 0) return false;
+  if (pron === 'мы' || pron === 'вы' || pron === 'они') return nomPrtf.some((p) => p.tag.NMbr === 'plur');
+  if (pron === 'он') return nomPrtf.some((p) => p.tag.NMbr === 'sing' && p.tag.GNdr === 'masc');
+  if (pron === 'она') return nomPrtf.some((p) => p.tag.NMbr === 'sing' && p.tag.GNdr === 'femn');
+  if (pron === 'оно') return nomPrtf.some((p) => p.tag.NMbr === 'sing' && p.tag.GNdr === 'neut');
+  if (pron === 'я' || pron === 'ты') {
+    return nomPrtf.some((p) => p.tag.NMbr === 'sing' && (p.tag.GNdr === 'masc' || p.tag.GNdr === 'femn'));
+  }
+  return false;
+}
+
+/**
+ * Whole-text regex pass for paired phraseological expressions without internal commas
+ * and fixed «как» idioms (all comma removals stay manual-review in `isBatchFixable`).
+ */
+export function checkPhraseologicalAndIdiomCommas(text: string, pushIssue: PushSyntaxIssue): void {
+  let m: RegExpExecArray | null;
+
+  PHRASEOLOGICAL_NO_COMMA_RE.lastIndex = 0;
+  while ((m = PHRASEOLOGICAL_NO_COMMA_RE.exec(text)) !== null) {
+    const fixed = `${m[1]} ${m[2]}`;
+    pushIssue(
+      `msc-local-syn-phrase-nocomma-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      'Внутри цельного фразеологического выражения запятая не ставится.'
+    );
+  }
+
+  OTHER_PHRASE_NO_COMMA_RE.lastIndex = 0;
+  while ((m = OTHER_PHRASE_NO_COMMA_RE.exec(text)) !== null) {
+    const fixed = `${m[1]} ${m[2]}`;
+    pushIssue(
+      `msc-local-syn-phrase-nocomma-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      'Внутри устойчивого фразеологического оборота запятая не ставится.'
+    );
+  }
+
+  KAK_FIXED_IDIOM_RE.lastIndex = 0;
+  while ((m = KAK_FIXED_IDIOM_RE.exec(text)) !== null) {
+    const fixed = `${m[1]} ${m[2]}`;
+    pushIssue(
+      `msc-local-syn-kak-idiom-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      'Перед устойчивым фразеологическим сравнением с «как» запятая не ставится.'
+    );
+  }
+
+  KAK_RAZ_EXTRA_COMMAS_RE.lastIndex = 0;
+  while ((m = KAK_RAZ_EXTRA_COMMAS_RE.exec(text)) !== null) {
+    const fixed = `${m[1]} ${m[2]} ${m[3]}`;
+    pushIssue(
+      `msc-local-syn-kak-raz-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      'Выражение «как раз» не является вводным и не выделяется запятыми.'
+    );
+  }
+}
+
+/**
+ * Per-token systemic complex punctuation rules:
+ *  - P2: Repeating conjunctions («ни ... ни», «то ... то», «либо ... либо», «или ... или», «не то ... не то», guarded «и ... и»)
+ *  - P3: Gerund phrases after conjunctions («что, проверив документы, ...», «и, взяв сумку, ...», never after «а»)
+ *  - P4: Missing comma at conjunction junction when NO «то / так / но» follows («что, если ..., ...»)
+ *  - P5: Detached participial modifier of a personal pronoun («Уставший после дороги, он...», «Он, уставший после дороги, уснул»)
+ *  - P6: Unambiguous «как» = «в качестве» after valency verbs («рассматривать X как Y»)
+ */
+export function checkComplexPunctuation(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const t0 = tokens[i];
+  if (t0.kind !== 'word') return;
+
+  checkRepeatingConjunctions(tokens, i, text, pushIssue);
+  checkGerundAfterConjunction(tokens, i, text, pushIssue);
+  checkConjunctionJunctionAddComma(tokens, i, text, pushIssue);
+  checkPronounParticiplePunctuation(tokens, i, text, pushIssue);
+  checkKakAsValency(tokens, i, text, pushIssue);
+}
+
+// =============================================================================
+// P2: Repeating coordinating conjunctions (Розенталь § 13.1)
+// =============================================================================
+function checkRepeatingConjunctions(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const t0 = tokens[i];
+  const w0 = t0.lower;
+
+  // Determine repeating conjunction type & length (1 or 2 tokens)
+  let conjKind: 'ни' | 'то' | 'то ли' | 'либо' | 'или' | 'не то' | 'и' | null = null;
+  let c1End = i;
+
+  if (w0 === 'ни' || w0 === 'либо' || w0 === 'или' || w0 === 'и') {
+    conjKind = w0;
+  } else if (w0 === 'то') {
+    if (tokens[i + 1]?.kind === 'word' && tokens[i + 1].lower === 'ли') {
+      conjKind = 'то ли';
+      c1End = i + 1;
+    } else {
+      conjKind = 'то';
+    }
+  } else if (w0 === 'не' && tokens[i + 1]?.kind === 'word' && tokens[i + 1].lower === 'то') {
+    conjKind = 'не то';
+    c1End = i + 1;
+  }
+  if (!conjKind) return;
+
+  const prev = tokens[i - 1];
+  const afterC1 = tokens[c1End + 1];
+  if (!afterC1 || afterC1.kind !== 'word') return;
+
+  // Strict guards for «то» (never demonstrative «то письмо», «за то», «то же», «то есть», «если ..., то»)
+  if (conjKind === 'то') {
+    if (prev?.kind === 'word' && (isPurePreposition(prev) || prev.lower === 'не' || prev.lower === 'а')) return;
+    if (prev?.kind === 'punct' && prev.text === ',') return; // likely «..., то» correlative
+    if (['же', 'есть', 'и', 'самое', 'ли', 'что', 'как'].includes(afterC1.lower)) return;
+    if (
+      !isIndicativeVerb(afterC1) &&
+      cleanParses(afterC1.parses).some(
+        (p) => (p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF') && p.tag.GNdr === 'neut' && p.tag.NMbr === 'sing'
+      )
+    ) {
+      return;
+    }
+  }
+
+  // Strict guard for «ни»: skip «во что бы то ни стало», «как ни крути», «ни с того ни с сего»
+  if (conjKind === 'ни') {
+    if (prev?.kind === 'word' && (prev.lower === 'то' || prev.lower === 'как' || prev.lower === 'что' || prev.lower === 'кто' || prev.lower === 'где' || prev.lower === 'куда')) {
+      return;
+    }
+  }
+
+  // Strict guard for «и» / «или»: do NOT treat binary «A и B» followed by «и C» as «и B, и C»
+  // (e.g. «взял хлеб и сыр и пошёл домой» — first «и» connects «хлеб» and «сыр»!)
+  // Ignore verbs with rare noun homographs like «были» (быть / быль) before a noun conjunct.
+  if (conjKind === 'и' || conjKind === 'или') {
+    const prevIsVerbBeforeNoun = isIndicativeVerb(prev) && !isIndicativeVerb(afterC1);
+    if (prev?.kind === 'word' && !prevIsVerbBeforeNoun && sharesPosAndCase(prev, afterC1)) return;
+  }
+
+  // Scan 1..4 words forward to locate the matching second conjunction (WITHOUT an intervening comma!)
+  const maxSpan = conjKind === 'и' ? 3 : 5;
+  let c2Start = -1;
+  for (let k = c1End + 2; k <= Math.min(tokens.length - 2, c1End + 1 + maxSpan); k++) {
+    const tk = tokens[k];
+    if (tk.kind !== 'word') break; // punctuation already present or sentence end!
+    if (conjKind === 'то ли') {
+      if (tk.lower === 'то' && tokens[k + 1]?.kind === 'word' && tokens[k + 1].lower === 'ли') {
+        c2Start = k;
+        break;
+      }
+    } else if (conjKind === 'не то') {
+      if (tk.lower === 'не' && tokens[k + 1]?.kind === 'word' && tokens[k + 1].lower === 'то') {
+        c2Start = k;
+        break;
+      }
+    } else if (tk.lower === conjKind) {
+      c2Start = k;
+      break;
+    }
+    // Stop on unrelated clause splitters
+    if (['что', 'чтобы', 'если', 'когда', 'хотя', 'но', 'а', 'зато', 'потому'].includes(tk.lower)) break;
+  }
+  if (c2Start < 0) return;
+
+  const c2End = conjKind === 'то ли' || conjKind === 'не то' ? c2Start + 1 : c2Start;
+  const afterC2 = tokens[c2End + 1];
+  if (!afterC2 || afterC2.kind !== 'word') return;
+
+  // Guard second «то» against demonstrative «то»
+  if (conjKind === 'то') {
+    if (['же', 'есть', 'ли', 'что', 'как', 'самое'].includes(afterC2.lower)) return;
+    if (
+      !isIndicativeVerb(afterC2) &&
+      cleanParses(afterC2.parses).some(
+        (p) => (p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF') && p.tag.GNdr === 'neut' && p.tag.NMbr === 'sing'
+      )
+    ) {
+      return;
+    }
+  }
+
+  // Never insert comma into phraseological pairs («ни свет ни заря», «и так и сяк», etc.)
+  const span1Len = c2Start - (c1End + 1);
+  if (span1Len === 1 && (conjKind === 'ни' || conjKind === 'и')) {
+    if (PHRASE_PAIRS.has(`${conjKind}:${afterC1.lower}|${afterC2.lower}`)) return;
+  }
+  if (
+    conjKind === 'ни' &&
+    afterC1.lower === 'с' &&
+    tokens[c1End + 2]?.lower === 'того' &&
+    afterC2.lower === 'с' &&
+    tokens[c2End + 2]?.lower === 'сего'
+  ) {
+    return;
+  }
+  if (
+    conjKind === 'ни' &&
+    afterC1.lower === 'за' &&
+    tokens[c1End + 2]?.lower === 'что' &&
+    afterC2.lower === 'про' &&
+    tokens[c2End + 2]?.lower === 'что'
+  ) {
+    return;
+  }
+  if (
+    conjKind === 'ни' &&
+    afterC1.lower === 'к' &&
+    tokens[c1End + 2]?.lower === 'селу' &&
+    afterC2.lower === 'к' &&
+    tokens[c2End + 2]?.lower === 'городу'
+  ) {
+    return;
+  }
+  if (
+    conjKind === 'и' &&
+    afterC1.lower === 'в' &&
+    afterC2.lower === 'в' &&
+    ((tokens[c1End + 2]?.lower === 'хвост' && tokens[c2End + 2]?.lower === 'гриву') ||
+      (tokens[c1End + 2]?.lower === 'огонь' && tokens[c2End + 2]?.lower === 'воду') ||
+      (tokens[c1End + 2]?.lower === 'пир' && tokens[c2End + 2]?.lower === 'мир'))
+  ) {
+    return;
+  }
+
+  // Require morphological parallelism between the first and second conjunct heads!
+  const parallel =
+    sharesPosAndCase(afterC1, afterC2) ||
+    // «ни нового плана ни старого отчёта» or «ни в городе ни на даче» (PP || PP)
+    (isPurePreposition(afterC1) && isPurePreposition(afterC2)) ||
+    // «ни один человек ни одна компания» / «то шёл дождь то светило солнце»
+    (isIndicativeVerb(afterC1) && isIndicativeVerb(afterC2)) ||
+    // «не то дым не то густой туман» (NOUN || ADJF+NOUN)
+    (isContentNoun(afterC1) &&
+      cleanParses(afterC2.parses).some((p) => p.tag.POS === 'ADJF') &&
+      tokens[c2End + 2]?.kind === 'word' &&
+      sharesPosAndCase(afterC1, tokens[c2End + 2])) ||
+    (cleanParses(afterC1.parses).some((p) => p.tag.POS === 'ADJF') &&
+      tokens[c1End + 2]?.kind === 'word' &&
+      isContentNoun(afterC2) &&
+      sharesPosAndCase(tokens[c1End + 2], afterC2));
+
+  if (!parallel) return;
+
+  // Extra strictness for «и ... и»:
+  // 1) Disallow finite verbs inside either conjunct (avoid clause coordination ambiguity).
+  // 2) Two bare single words («и X и Y» with no modifiers and no 3rd «и») often form
+  //    close semantic unity (Розенталь § 13.4: «и отец и мать», «и день и ночь») —
+  //    require either an expanded conjunct (modifier/PP) or a 3rd repeating «и»!
+  if (conjKind === 'и') {
+    const hasVerbInSpan = tokens.slice(c1End + 1, c2Start).some((tk) => isIndicativeVerb(tk));
+    if (hasVerbInSpan || isIndicativeVerb(afterC2)) return;
+    const isExpanded1 = span1Len >= 2;
+    const hasThirdI = tokens
+      .slice(c2End + 2, Math.min(tokens.length, c2End + 6))
+      .some((tk) => tk.kind === 'word' && tk.lower === 'и');
+    const isExpanded2 =
+      tokens[c2End + 2]?.kind === 'word' &&
+      !isIndicativeVerb(tokens[c2End + 2]) &&
+      (cleanParses(afterC2.parses).some((p) => p.tag.POS === 'ADJF') || isPurePreposition(afterC2));
+    if (!isExpanded1 && !isExpanded2 && !hasThirdI) return;
+  }
+
+  const leftTok = tokens[c2Start - 1];
+  const conjStartTok = tokens[c2Start];
+  const conjEndTok = tokens[c2End];
+  if (leftTok.kind !== 'word') return;
+
+  pushIssue(
+    `msc-local-syn-repeat-conj-${leftTok.start}`,
+    'punctuation',
+    leftTok.start,
+    conjEndTok.end,
+    text.slice(leftTok.start, conjEndTok.end),
+    [`${leftTok.text}, ${text.slice(conjStartTok.start, conjEndTok.end)}`],
+    `При повторяющемся союзе «${conjKind} … ${conjKind}» между однородными членами ставится запятая.`
+  );
+}
+
+// =============================================================================
+// P3: Gerund phrase immediately after a conjunction (Розенталь § 20.6)
+// =============================================================================
+function checkGerundAfterConjunction(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const t0 = tokens[i];
+  if (!GERUND_CONJ_LEAD.has(t0.lower)) return;
+
+  const t1 = tokens[i + 1];
+  const t2 = tokens[i + 2];
+  if (!t1 || t1.kind !== 'word') return;
+
+  const hasNeg = t1.lower === 'не' && t2?.kind === 'word';
+  const grndIdx = hasNeg ? i + 2 : i + 1;
+  const grndTok = tokens[grndIdx];
+  const depTok = tokens[grndIdx + 1];
+
+  if (!grndTok || grndTok.kind !== 'word' || !depTok || depTok.kind !== 'word') return;
+  if (GERUND_IDIOM_STOP.has(grndTok.lower) || !isPureGerund(grndTok.parses)) return;
+
+  // Critical guard for «и»: if «и» coordinates two homogeneous gerunds
+  // («Прочитав письмо и проверив цифры, он подписал акт»), NEVER put a comma after «и»!
+  if (t0.lower === 'и') {
+    for (let k = i - 1; k >= Math.max(0, i - 8); k--) {
+      const tk = tokens[k];
+      if (tk.kind === 'punct' && /^[.!?;:\n]$/.test(tk.text)) break;
+      if (tk.kind === 'word') {
+        if (isIndicativeVerb(tk)) break;
+        if (isPureGerund(tk.parses) && !GERUND_IDIOM_STOP.has(tk.lower)) return;
+      }
+    }
+  }
+
+  // Verify `depTok` is a valid dependent start (not a finite verb or conjunction)
+  const depPs = cleanParses(depTok.parses);
+  if (isIndicativeVerb(depTok)) return;
+  if (!depPs.some((p) => ['NOUN', 'NPRO', 'PREP', 'ADJF', 'ADVB', 'NUMR', 'PRCL'].includes(p.tag.POS ?? ''))) {
+    return;
+  }
+
+  // Walk right up to 6 tokens after `grndIdx` to find either:
+  //  Case A: existing closing comma followed by main clause continuation
+  //  Case B: missing closing comma right before finite indicative verb (or nominative pronoun + verb)
+  for (let k = grndIdx + 2; k <= Math.min(tokens.length - 1, grndIdx + 7); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',' && tokens[k + 1]?.kind === 'word') {
+        // Case A: Closing comma ALREADY present! Only opening comma after conjunction is missing.
+        pushIssue(
+          `msc-local-syn-grnd-conj-${t0.start}`,
+          'punctuation',
+          t0.start,
+          grndTok.end,
+          text.slice(t0.start, grndTok.end),
+          [`${t0.text}, ${text.slice(t1.start, grndTok.end)}`],
+          `Деепричастный оборот после союза «${t0.lower}» выделяется запятыми с обеих сторон.`
+        );
+      }
+      return;
+    }
+
+    // Never split right after a preposition or conjunction
+    const prevW = tokens[k - 1];
+    if (prevW.kind !== 'word' || isPurePreposition(prevW) || ['и', 'а', 'но', 'или', 'что', 'чтобы', 'если', 'когда'].includes(prevW.lower)) {
+      continue;
+    }
+
+    // Case B: Finite indicative verb (or «не» / adverb + finite verb, or nomn pronoun + finite verb)
+    const isMainVerbBoundary =
+      isIndicativeVerb(tk) ||
+      (tk.lower === 'не' && isIndicativeVerb(tokens[k + 1])) ||
+      (cleanParses(tk.parses).some((p) => p.tag.POS === 'ADVB') &&
+        !isContentNoun(tk) &&
+        isIndicativeVerb(tokens[k + 1])) ||
+      (NOM_PERSONAL_PRONOUNS.has(tk.lower) &&
+        (isIndicativeVerb(tokens[k + 1]) || (tokens[k + 1]?.lower === 'не' && isIndicativeVerb(tokens[k + 2]))));
+
+    if (isMainVerbBoundary) {
+      const phraseEnd = prevW;
+      pushIssue(
+        `msc-local-syn-grnd-conj-${t0.start}`,
+        'punctuation',
+        t0.start,
+        phraseEnd.end,
+        text.slice(t0.start, phraseEnd.end),
+        [`${t0.text}, ${text.slice(t1.start, phraseEnd.end)},`],
+        `Деепричастный оборот после союза «${t0.lower}» выделяется запятыми с обеих сторон.`
+      );
+      return;
+    }
+  }
+}
+
+// =============================================================================
+// P4: Missing comma at conjunction junction when NO «то / так / но» follows (Розенталь § 36.3)
+// =============================================================================
+function checkConjunctionJunctionAddComma(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const c1 = tokens[i];
+  const c2 = tokens[i + 1];
+  if (!c2 || c2.kind !== 'word') return;
+
+  // Match outer conjunction `c1`
+  const prev = tokens[i - 1];
+  const isSubordC1 =
+    (c1.lower === 'что' && prev && ((prev.kind === 'punct' && prev.text === ',') || prev.lower === 'потому')) ||
+    (c1.lower === 'как' && prev?.kind === 'word' && prev.lower === 'так' && tokens[i - 2]?.text === ',');
+  const isCoordAndC1 =
+    c1.lower === 'и' &&
+    prev?.kind === 'punct' &&
+    prev.text === ',' &&
+    tokens.slice(Math.max(0, i - 10), i - 1).some((tk) => isIndicativeVerb(tk));
+
+  if (!isSubordC1 && !isCoordAndC1) return;
+
+  // Match inner conjunction `c2` (single word or «как только»)
+  let innerStart = i + 2;
+  if (INNER_JUNC_CONJ.has(c2.lower)) {
+    innerStart = i + 2;
+  } else if (c2.lower === 'как' && tokens[i + 2]?.kind === 'word' && tokens[i + 2].lower === 'только') {
+    innerStart = i + 3;
+  } else {
+    return;
+  }
+
+  // Scan inner subordinate clause: must contain a predicate (verbal or nominal «NOUN.nomn + ADJF.nomn»)
+  // and close with «,» within 2..12 words
+  let seenInnerPred = false;
+  let seenNomNoun = false;
+  let closeCommaIdx = -1;
+  for (let k = innerStart; k < Math.min(tokens.length - 1, innerStart + 13); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',') {
+        closeCommaIdx = k;
+      }
+      break;
+    }
+    if (isClausePredicate(tk)) {
+      seenInnerPred = true;
+    } else if (
+      seenNomNoun &&
+      cleanParses(tk.parses).some((p) => p.tag.POS === 'ADJF' && normalizeCase(p.tag.CAse) === 'nomn')
+    ) {
+      seenInnerPred = true;
+    }
+    if (isContentNoun(tk) && cleanParses(tk.parses).some((p) => normalizeCase(p.tag.CAse) === 'nomn')) {
+      seenNomNoun = true;
+    }
+  }
+  if (!seenInnerPred || closeCommaIdx < 0) return;
+
+  const afterClose = tokens[closeCommaIdx + 1];
+  if (!afterClose || afterClose.kind !== 'word') return;
+
+  // If «то / так / но / тем / тогда» follows, NO comma is placed at the junction!
+  if (['то', 'так', 'но', 'тем', 'тогда', 'а'].includes(afterClose.lower)) return;
+
+  // Confirm outer clause continues with its own predicate after the closing comma
+  let seenOuterPred = false;
+  for (let k = closeCommaIdx + 1; k < Math.min(tokens.length, closeCommaIdx + 12); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct' && /^[.!?;:\n]$/.test(tk.text)) break;
+    if (isClausePredicate(tk) || (tk.kind === 'word' && cleanParses(tk.parses).some((p) => p.tag.POS === 'INFN'))) {
+      seenOuterPred = true;
+      break;
+    }
+  }
+  if (!seenOuterPred) return;
+
+  pushIssue(
+    `msc-local-syn-junc-add-${c1.start}`,
+    'punctuation',
+    c1.start,
+    c2.end,
+    text.slice(c1.start, c2.end),
+    [`${c1.text}, ${c2.text}`],
+    `На стыке союзов «${c1.lower} ${c2.lower}» ставится запятая, так как дальше нет второй части «то / так / но».`
+  );
+}
+
+// =============================================================================
+// P5: Detached participial modifier referring to a personal pronoun (Розенталь § 18.2)
+// =============================================================================
+function checkPronounParticiplePunctuation(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const t0 = tokens[i];
+
+  // Pattern 5A: Sentence-initial «<PRTF> [0..4 deps] <Pronoun:nomn> <Verb:indc>»
+  // («Уставший после дороги он сразу уснул» -> «Уставший после дороги, он сразу уснул»)
+  const atSentenceStart =
+    i === 0 || (tokens[i - 1]?.kind === 'punct' && /^[.!?\n]$/.test(tokens[i - 1].text));
+  const t0Prtf = cleanParses(t0.parses).filter((p) => p.tag.POS === 'PRTF');
+  if (atSentenceStart && t0Prtf.length > 0 && cleanParses(t0.parses).every((p) => p.tag.POS === 'PRTF' || p.tag.POS === 'ADJF')) {
+    for (let k = i + 1; k <= Math.min(tokens.length - 2, i + 5); k++) {
+      const tk = tokens[k];
+      if (tk.kind !== 'word') break;
+      if (isIndicativeVerb(tk)) break;
+      // If a noun agrees with `t0` before the pronoun («Высушенные листья он собрал»), `t0` modifies that noun, NOT the pronoun!
+      if (isContentNoun(tk) && anyPairAgrees(t0Prtf, cleanParses(tk.parses))) break;
+
+      if (NOM_PERSONAL_PRONOUNS.has(tk.lower) && pronounMatchesParticiple(tk.lower, t0Prtf)) {
+        const prevW = tokens[k - 1];
+        if (prevW.kind !== 'word' || isPurePreposition(prevW)) break;
+        // Require a finite indicative verb (or adverb/particle + verb) right after the pronoun
+        const next1 = tokens[k + 1];
+        const next2 = tokens[k + 2];
+        const hasFollowingVerb =
+          isIndicativeVerb(next1) ||
+          (next1?.kind === 'word' &&
+            cleanParses(next1.parses).some((p) => p.tag.POS === 'ADVB' || p.tag.POS === 'PRCL') &&
+            isIndicativeVerb(next2));
+        if (hasFollowingVerb) {
+          pushIssue(
+            `msc-local-syn-pron-prtf-${prevW.start}`,
+            'punctuation',
+            prevW.start,
+            tk.end,
+            text.slice(prevW.start, tk.end),
+            [`${prevW.text}, ${tk.text}`],
+            'Определение, относящееся к личному местоимению, всегда обособляется запятой.'
+          );
+        }
+        break;
+      }
+    }
+    return;
+  }
+
+  // Pattern 5B: Post-pronoun «<Pronoun:nomn>[,] <PRTF> [1..4 deps][,] <Verb:indc>»
+  // («Он уставший после дороги сразу уснул» -> «Он, уставший после дороги, сразу уснул»)
+  if (!NOM_PERSONAL_PRONOUNS.has(t0.lower)) return;
+  const hasOpenComma = tokens[i + 1]?.kind === 'punct' && tokens[i + 1].text === ',';
+  const prtfIdx = hasOpenComma ? i + 2 : i + 1;
+  const prtfTok = tokens[prtfIdx];
+  if (!prtfTok || prtfTok.kind !== 'word') return;
+
+  const prtfPs = cleanParses(prtfTok.parses);
+  if (!prtfPs.some((p) => p.tag.POS === 'PRTF') || !prtfPs.every((p) => p.tag.POS === 'PRTF' || p.tag.POS === 'ADJF')) {
+    return;
+  }
+  if (!pronounMatchesParticiple(t0.lower, prtfPs)) return;
+
+  // Require at least 1 dependent word after `prtfTok` and an explicit finite indicative verb after the phrase
+  const depStart = tokens[prtfIdx + 1];
+  if (!depStart || depStart.kind !== 'word' || isIndicativeVerb(depStart)) return;
+
+  for (let k = prtfIdx + 2; k <= Math.min(tokens.length - 1, prtfIdx + 6); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',' && !hasOpenComma) {
+        // Closing comma exists, only opening comma after pronoun is missing!
+        const afterComma = tokens[k + 1];
+        const hasVerb =
+          isIndicativeVerb(afterComma) ||
+          (afterComma?.kind === 'word' && isIndicativeVerb(tokens[k + 2]));
+        if (hasVerb) {
+          pushIssue(
+            `msc-local-syn-pron-prtf-${t0.start}`,
+            'punctuation',
+            t0.start,
+            prtfTok.end,
+            text.slice(t0.start, prtfTok.end),
+            [`${t0.text}, ${prtfTok.text}`],
+            'Причастный оборот, относящийся к личному местоимению, выделяется запятыми с обеих сторон.'
+          );
+        }
+      }
+      return;
+    }
+
+    const prevW = tokens[k - 1];
+    if (prevW.kind !== 'word' || isPurePreposition(prevW)) continue;
+
+    // Look for main clause finite verb (or adverb/«не» + finite verb)
+    const isMainVerb =
+      isIndicativeVerb(tk) ||
+      (tk.lower === 'не' && isIndicativeVerb(tokens[k + 1])) ||
+      (cleanParses(tk.parses).some((p) => p.tag.POS === 'ADVB') &&
+        !cleanParses(tk.parses).some((p) => p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF') &&
+        isIndicativeVerb(tokens[k + 1]) &&
+        k >= prtfIdx + 2);
+
+    if (isMainVerb) {
+      if (hasOpenComma) {
+        // Opening comma already exists, closing comma before verb is missing
+        pushIssue(
+          `msc-local-syn-pron-prtf-${prevW.start}`,
+          'punctuation',
+          prevW.start,
+          tk.end,
+          text.slice(prevW.start, tk.end),
+          [`${prevW.text}, ${tk.text}`],
+          'Закройте запятой причастный оборот, относящийся к личному местоимению.'
+        );
+      } else {
+        // Neither comma exists
+        pushIssue(
+          `msc-local-syn-pron-prtf-${t0.start}`,
+          'punctuation',
+          t0.start,
+          prevW.end,
+          text.slice(t0.start, prevW.end),
+          [`${t0.text}, ${text.slice(prtfTok.start, prevW.end)},`],
+          'Причастный оборот, относящийся к личному местоимению, выделяется запятыми с обеих сторон.'
+        );
+      }
+      return;
+    }
+  }
+}
+
+// =============================================================================
+// P6: Unambiguous «как» = «в качестве» after valency verbs (Розенталь § 42.4)
+// =============================================================================
+function checkKakAsValency(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const t0 = tokens[i];
+  const comma = tokens[i + 1];
+  const kak = tokens[i + 2];
+  const afterKak = tokens[i + 3];
+  if (
+    !comma ||
+    comma.kind !== 'punct' ||
+    comma.text !== ',' ||
+    !kak ||
+    kak.kind !== 'word' ||
+    kak.lower !== 'как' ||
+    !afterKak ||
+    afterKak.kind !== 'word'
+  ) {
+    return;
+  }
+
+  // Guard: «как» must introduce a nominal phrase, NOT a verb clause («как вы и просили»)
+  // and NOT a paired comparison («так же ..., как», «такой же ..., как»)
+  if (['и', 'бы', 'будто', 'словно', 'только', 'правило', 'минимум', 'максимум', 'раз', 'обычно', 'всегда'].includes(afterKak.lower)) {
+    return;
+  }
+  const afterPs = cleanParses(afterKak.parses);
+  const startsNominal =
+    isPureNoun(afterPs) ||
+    afterPs.some((p) => p.tag.POS === 'ADJF' || p.tag.POS === 'PRTF' || p.tag.POS === 'NOUN');
+  if (!startsNominal) return;
+
+  // Ensure NO finite verb/predicate appears inside the «как» phrase
+  for (let k = i + 3; k < Math.min(tokens.length, i + 10); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') break;
+    if (['и', 'но', 'а', 'что', 'чтобы', 'если', 'когда', 'хотя', 'который', 'которая', 'которое', 'которые'].includes(tk.lower)) {
+      break;
+    }
+    if (isClausePredicate(tk)) return;
+  }
+
+  // Look back 1..5 words in the same clause for a valency verb («рассматривать», «расценивать», «воспринимать», «использовать», ...)
+  let foundValencyVerb = false;
+  for (let k = i; k >= Math.max(0, i - 5); k--) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') break;
+    if (['так', 'такой', 'такая', 'такое', 'такие', 'столь', 'настолько'].includes(tk.lower)) return;
+    if (
+      cleanParses(tk.parses).some(
+        (p) =>
+          ['VERB', 'INFN', 'PRTF', 'PRTS', 'GRND'].includes(p.tag.POS ?? '') &&
+          AS_VALENCY_VERBS.has(p.normalize().word)
+      )
+    ) {
+      foundValencyVerb = true;
+      break;
+    }
+  }
+  if (!foundValencyVerb) return;
+
+  pushIssue(
+    `msc-local-syn-kak-valency-${comma.start}`,
+    'punctuation',
+    t0.start,
+    kak.end,
+    text.slice(t0.start, kak.end),
+    [`${t0.text} ${kak.text}`],
+    'Оборот с «как» в значении «в качестве» при этом глаголе запятой не выделяется.'
+  );
+}

@@ -698,7 +698,10 @@ export function checkGovernmentAndAgreement(
     // A following finite predicate supports the nominal reading.
     const weekend = t1.lower === 'выходные' && t2?.parses.some(p =>
       p.tag.POS === 'VERB' && p.tag.MOod === 'indc' && p.tag.NMbr === 'plur');
-    if (isPureAdj(pAdj) && (isPureNoun(pNoun) || weekend)) {
+    // Active participles («прошедший проверку», «читающий книгу») govern accusative objects,
+    // not agree with them; participle agreement is handled in participleAgreementRules.ts.
+    const isActiveParticiple = pAdj.some((p) => p.tag.POS === 'PRTF' && Boolean(p.tag.actv));
+    if (!isActiveParticiple && isPureAdj(pAdj) && (isPureNoun(pNoun) || weekend)) {
       const adjParses = pAdj.filter((p) => p.tag.POS === 'ADJF');
       const nounParses = pNoun.filter((p) => p.tag.POS === 'NOUN');
       // Skip if ADJF agrees with the previous noun (postpositive modifier)

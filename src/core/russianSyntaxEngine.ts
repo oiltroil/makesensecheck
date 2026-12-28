@@ -23,6 +23,11 @@ import { checkHomophoneConjunctions } from './syntax/homophoneRules';
 import { checkProductiveMorphology } from './syntax/productiveMorphRules';
 import { checkParticipleAgreement } from './syntax/participleAgreementRules';
 import { checkLeftAndPrepositionGovernment } from './syntax/governmentRules';
+import { checkNegationRules } from './syntax/negationRules';
+import {
+  checkComplexPunctuation,
+  checkPhraseologicalAndIdiomCommas,
+} from './syntax/complexPunctuationRules';
 
 export { allowsObjectCase, governedCase, type RussianSyntaxOptions };
 
@@ -80,6 +85,7 @@ export function runRussianSyntaxCheck(
 
     if (options.enableSpelling) {
       checkHomophoneConjunctions(tokens, i, text, pushIssue);
+      checkNegationRules(tokens, i, text, morph, options, pushIssue);
       checkParticipleAgreement(tokens, i, pushIssue);
       checkLeftAndPrepositionGovernment(tokens, i, text, pushIssue);
       checkEarlyTokenAgreement(tokens, i, text, morph, pushIssue);
@@ -87,6 +93,7 @@ export function runRussianSyntaxCheck(
 
     if (options.enablePunctuation) {
       checkClauseIntroPunctuation(tokens, i, text, pushIssue);
+      checkComplexPunctuation(tokens, i, text, pushIssue);
     }
 
     if (options.enableSpelling) {
@@ -116,6 +123,7 @@ export function runRussianSyntaxCheck(
   }
 
   if (options.enablePunctuation) {
+    checkPhraseologicalAndIdiomCommas(text, pushIssue);
     checkVocativePunctuation(tokens, text, pushIssue);
     issues.push(...clauseCommas(text, tokens));
   }

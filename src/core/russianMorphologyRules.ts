@@ -1,6 +1,7 @@
 import type { IssueCategory, TextIssue } from '../types';
 import type { MaskMatcher } from './textMasking';
 import { dictionaryReadings, isDemonstrativeTo, nextWordReadings } from './russianMorphAnalyzer';
+import { isInseparableNeWord } from './syntax/negationRules';
 
 function matchInitialCase(source: string, target: string): string {
   if (!source || !target) return target;
@@ -18,18 +19,6 @@ function ctx(text: string, start: number, end: number): string {
   return text.slice(Math.max(0, start - 20), Math.min(text.length, end + 20)).trim();
 }
 
-// Words that are ALWAYS written together with "не-" even next to intensifiers or "а"
-const INSEPARABLE_NE_STEMS = [
-  'необход', 'независ', 'нелеп', 'небреж', 'ненаст', 'неизбеж', 'невозм', 'недост',
-  'недоум', 'негодов', 'ненавид', 'невзлюб', 'нездоров', 'недооцен', 'недосып',
-  'непремен', 'непосред', 'немедлен', 'непрерыв', 'невероят', 'необыч', 'неотъемл',
-  'неповтор', 'несомнен', 'неустан', 'нещад', 'неуклюж', 'неряш', 'невежд', 'недосказ',
-];
-
-function isInseparableNeWord(wordLower: string): boolean {
-  return INSEPARABLE_NE_STEMS.some((stem) => wordLower.startsWith(stem));
-}
-
 // Clear clause-starter words after "по этому" that prove it is the conjunction "поэтому"
 const POETOMU_CLAUSE_NEXT_RE =
   /^\s+(?:я|мы|ты|вы|он|она|оно|они|все|всё|никто|ничего|здесь|тут|там|сейчас|сегодня|завтра|вчера|уже|ещ[ёе]|теперь|потом|тогда|сразу|лучше|хуже|проще|сложнее|важно|нужно|надо|стоит|можно|нельзя|пришлось|прид[ёе]тся|удалось|получилось|вышло|было|будет|будем|есть|нет|не|и|у|в|на|с|для|если|когда|чтобы|хотя|решили|сделали|перенесли|отменили|просим|советуем|рекомендуем|предлагаем|попробуйте|проверьте|напишите|сообщите|ждать|придётся|стоит|хочется|кажется|приходится)(?![А-Яа-яЁё])/i;
@@ -41,14 +30,6 @@ const INDECLINABLE_NEUTER_RE =
 // Clear verb/adverb continuations after "по новому / по старому" (even if ending in -у/-ю like "смотрю")
 const PO_NOVOMU_VERB_NEXT_RE =
   /^\s+(?:смотрю|живу|пишу|вижу|работаю|делаю|думаю|считаю|понимаю|знаю|чувствую|выгляжу|звучу|выглядит|работает|звучит|читается|смотрится|воспринимается|решили|сделали|будет|стало|пошло|ид[ёе]т|жив[ёе]т|думает|видит|строят|считают|делают|работать|жить|смотреть|делать|думать|выглядеть)(?![А-Яа-яЁё])/i;
-
-// Subject/clause starters after ", а" that mean a new clause, NOT an antonym contrast for "не"
-const NE_CONTRAST_CLAUSE_START = new Set([
-  'я', 'мы', 'ты', 'вы', 'он', 'она', 'оно', 'они', 'это', 'там', 'тут', 'здесь', 'потом',
-  'сейчас', 'вдруг', 'рядом', 'уже', 'ещё', 'еще', 'даже', 'ведь', 'потому', 'поэтому',
-  'зато', 'просто', 'только', 'всё', 'все', 'так', 'вот', 'потом', 'затем', 'после',
-  'внутри', 'снаружи', 'вокруг', 'сверху', 'снизу', 'вкус', 'цена', 'вид', 'цвет', 'срок',
-]);
 
 interface SimpleMorphRule {
   pattern: string;
@@ -164,12 +145,6 @@ const SEPARATE_NEG_ADV_RE =
 const LOZHI_IMPR_RE =
   /(?:^|(?<=[.!?,;\n]\s*))(Ложи|Ложите)(?=[^\S\r\n]+[а-яё]{2,})/gi;
 
-// "далеко не(сложный)", "вовсе не(нужно)", "никому ненужный", "ничем неоправданный" -> separate "не"
-const NE_INTENSIFIER_RE =
-  /(?<![А-Яа-яЁё])(далеко|вовсе|отнюдь|ничуть|нисколько|никому|ничему|ничем|нигде|никогда|никуда|никоим\s+образом)\s+не([а-яё]{4,})(?![А-Яа-яЁё])/gi;
-// "не(дорогой), а дешёвый" -> separate "не"
-const NE_CONTRAST_A_RE =
-  /(?<![А-Яа-яЁё])не([а-яё]{4,})(?=,\s+а\s+([а-яё]{2,}))/gi;
 // Separate "не <stem>" where <stem> is not a valid Russian word, while "не<stem>" is (e.g. "не обходимо", "не избежно", "не брежно", "не навидит")
 const NE_SPLIT_INSEPARABLE_RE =
   /(?<![\p{L}\d_-])(не)[^\S\r\n]+([а-яё]{4,28})(?![\p{L}\d_-])/giu;
@@ -616,25 +591,8 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 9. "далеко несложный" -> "далеко не сложный"
-  NE_INTENSIFIER_RE.lastIndex = 0;
-  while ((m = NE_INTENSIFIER_RE.exec(text)) !== null) {
-    const fullNeWord = `не${m[2].toLowerCase()}`;
-    if (isInseparableNeWord(fullNeWord)) continue;
-    const positive = dictionaryReadings(m[2]);
-    if (positive.length && !positive.some(p => ['ADJF', 'ADJS', 'ADVB', 'PRTF'].includes(p.tag.POS ?? ''))) continue;
-    if (!positive.length && options.isValidWord && !options.isValidWord(m[2].toLowerCase())) continue;
-    const fixed = `${m[1]} не ${m[2]}`;
-    pushIssue(
-      `msc-local-morph-ne-int-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [fixed],
-      `Со словами-усилителями («${m[1].toLowerCase()}») частица «не» пишется раздельно: «${fixed}».`
-    );
-  }
+  // 9. Intensifier + "не" and contrast ", а" + "не" are handled morphologically
+  // in src/core/syntax/negationRules.ts.
 
   // 9b. Separate "не <stem>" when <stem> does not exist without "не" ("не избежно" -> "неизбежно", "не навидит" -> "ненавидит")
   NE_SPLIT_INSEPARABLE_RE.lastIndex = 0;
@@ -663,30 +621,6 @@ export function runRussianMorphologyCheck(
       m[0],
       [fixed],
       `Слово «${fixed}» не употребляется без «не» и пишется слитно.`
-    );
-  }
-
-  // 10. "недорогой, а дешёвый" -> "не дорогой, а дешёвый" (guarded against new clauses after ", а"!)
-  NE_CONTRAST_A_RE.lastIndex = 0;
-  while ((m = NE_CONTRAST_A_RE.exec(text)) !== null) {
-    const fullNeWord = m[0].toLowerCase();
-    const contrastWord = (m[2] ?? '').toLowerCase();
-    if (isInseparableNeWord(fullNeWord)) continue;
-    if (NE_CONTRAST_CLAUSE_START.has(contrastWord)) continue;
-    // Both sides must look like adjectives/adverbs/participles (avoids "Отель небольшой, а рядом море")
-    const adjAdvSuffix = /(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|но|ко|го|ло|ро|то|во|ен|на|ны|ан|ян)$/;
-    if (!adjAdvSuffix.test(fullNeWord) || !adjAdvSuffix.test(contrastWord)) {
-      continue;
-    }
-    const fixed = matchInitialCase(m[0], `не ${m[1]}`);
-    pushIssue(
-      `msc-local-morph-ne-a-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [fixed],
-      `При противопоставлении с союзом «а» частица «не» пишется раздельно: «${fixed}».`
     );
   }
 
