@@ -38,6 +38,27 @@ const KAK_FIXED_IDIOM_RE =
 const KAK_RAZ_EXTRA_COMMAS_RE =
   /(?<![А-Яа-яЁё])([А-Яа-яЁё]{2,})\s*,\s*(как\s+раз)\s*,\s*([а-яё]{2,})/gi;
 
+// Indecomposable (цельные) expressions with relative words that NEVER take a preceding comma (Розенталь § 41.2)
+const INDECOMPOSABLE_NO_COMMA_RE =
+  /(?<![А-Яа-яЁё])([А-Яа-яЁё]{2,})\s*,\s*(где\s+(?:нужно|надо)\s+и\s+не\s+(?:нужно|надо)|кто\s+во\s+что\s+горазд|что\s+(?:есть|было)\s+(?:силы|сил|мочи|духу)|куда\s+ни\s+(?:шло|кинь)|куда\s+глаза\s+глядят|(?:как|где|куда|кому|чем|что|кто|с\s+кем)\s+попало|(?:кто|что|где|куда|когда|как|сколько|кому|чем|как(?:ой|ая|ое|ие))\s+угодно)(?![А-Яа-яЁё])/gi;
+
+const VO_CHTO_BY_TO_NI_STALO_RE =
+  /(?<![А-Яа-яЁё])([А-Яа-яЁё]{2,})\s*,\s*(во\s+что\s+бы\s+то\s+ни\s+стало)(?:\s*,)?(?![А-Яа-яЁё])/gi;
+
+const EXISTENTIAL_INDEC_HEADS = new Set([
+  'есть', 'нет', 'было', 'будет', 'найти', 'нашёл', 'нашел', 'нашла', 'нашли',
+  'найдётся', 'найдется', 'осталось', 'остаётся', 'остается',
+]);
+
+const EXISTENTIAL_INTERROGATIVES = new Set([
+  'что', 'чего', 'чему', 'чем', 'чём', 'кто', 'кого', 'кому', 'кем', 'ком',
+  'где', 'куда', 'откуда', 'когда', 'как', 'зачем',
+]);
+
+const DETACHED_LINKING_VERBS = new Set([
+  'быть', 'стать', 'оказаться', 'казаться', 'выглядеть', 'оставаться', 'являться', 'считаться',
+]);
+
 // Idiomatic / adverbialized gerunds that are NOT set off by commas
 const GERUND_IDIOM_STOP = new Set([
   'молча', 'стоя', 'сидя', 'лёжа', 'лежа', 'шутя', 'нехотя', 'глядя', 'спеша',
@@ -225,6 +246,34 @@ export function checkPhraseologicalAndIdiomCommas(text: string, pushIssue: PushS
       'Выражение «как раз» не является вводным и не выделяется запятыми.'
     );
   }
+
+  INDECOMPOSABLE_NO_COMMA_RE.lastIndex = 0;
+  while ((m = INDECOMPOSABLE_NO_COMMA_RE.exec(text)) !== null) {
+    const fixed = `${m[1]} ${m[2]}`;
+    pushIssue(
+      `msc-local-syn-indec-nocomma-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      'Цельное по смыслу сочетание запятой не отделяется.'
+    );
+  }
+
+  VO_CHTO_BY_TO_NI_STALO_RE.lastIndex = 0;
+  while ((m = VO_CHTO_BY_TO_NI_STALO_RE.exec(text)) !== null) {
+    const fixed = `${m[1]} ${m[2]}`;
+    pushIssue(
+      `msc-local-syn-indec-nocomma-${m.index}`,
+      'punctuation',
+      m.index,
+      m.index + m[0].length,
+      m[0],
+      [fixed],
+      'Устойчивое выражение «во что бы то ни стало» запятыми не выделяется.'
+    );
+  }
 }
 
 /**
@@ -251,6 +300,8 @@ export function checkComplexPunctuation(
   checkKakAsValency(tokens, i, text, pushIssue);
   checkHomogeneousSubordinates(tokens, i, text, pushIssue);
   checkSharedAdverbialSSP(tokens, i, text, pushIssue);
+  checkExistentialIndecomposable(tokens, i, text, pushIssue);
+  checkDetachedParticipleToNoun(tokens, i, text, pushIssue);
 }
 
 // =============================================================================
@@ -1025,5 +1076,169 @@ function checkSharedAdverbialSSP(
     text.slice(prevTok.start, conj.end),
     [`${prevTok.text} ${conj.text}`],
     'В сложносочинённом предложении с общим второстепенным членом запятая перед союзом «и» не ставится.'
+  );
+}
+
+// =============================================================================
+// P9: Existential indecomposable «есть / нет / найти, [prep] <interrogative> <INFN>» (Розенталь § 41.2)
+// =============================================================================
+function checkExistentialIndecomposable(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const head = tokens[i];
+  const comma = tokens[i + 1];
+  if (!EXISTENTIAL_INDEC_HEADS.has(head.lower) || !comma || comma.kind !== 'punct' || comma.text !== ',') {
+    return;
+  }
+
+  let cur = i + 2;
+  const first = tokens[cur];
+  if (!first || first.kind !== 'word') return;
+  if (isPurePreposition(first)) {
+    cur++;
+  }
+  const inter = tokens[cur];
+  const inf = tokens[cur + 1];
+  if (!inter || inter.kind !== 'word' || !EXISTENTIAL_INTERROGATIVES.has(inter.lower)) return;
+  if (!inf || inf.kind !== 'word') return;
+  if (!cleanParses(inf.parses).some((p) => p.tag.POS === 'INFN')) return;
+
+  pushIssue(
+    `msc-local-syn-indec-inf-${comma.start}`,
+    'punctuation',
+    head.start,
+    first.end,
+    text.slice(head.start, first.end),
+    [`${head.text} ${first.text}`],
+    'В цельном сочетании с инфинитивом («есть чем заняться», «найти где переночевать») запятая не ставится.'
+  );
+}
+
+// =============================================================================
+// P10: Detached participial phrase separated from its head noun by the predicate (Розенталь § 18.3)
+// =============================================================================
+function checkDetachedParticipleToNoun(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const t0 = tokens[i];
+  const t0Clean = cleanParses(t0.parses);
+  const t0Prtf = t0Clean.filter((p) => p.tag.POS === 'PRTF' && normalizeCase(p.tag.CAse) === 'nomn');
+  if (t0Prtf.length === 0) return;
+  if (!t0Clean.every((p) => p.tag.POS === 'PRTF' || p.tag.POS === 'ADJF')) return;
+
+  // Pattern 10A: Sentence-initial «<PRTF:nomn> <1..4 deps> <VERB:indc> [0..1 ADJF] <NOUN:nomn agreeing with PRTF & VERB>»
+  // («Покрытая снегом стояла изба.» -> «Покрытая снегом, стояла изба.»)
+  const atSentenceStart =
+    i === 0 || (tokens[i - 1]?.kind === 'punct' && /^[.!?\n]$/.test(tokens[i - 1].text));
+  if (atSentenceStart) {
+    for (let k = i + 2; k <= Math.min(tokens.length - 2, i + 5); k++) {
+      const tk = tokens[k];
+      if (tk.kind !== 'word') break;
+      const prevW = tokens[k - 1];
+      if (prevW.kind !== 'word') break;
+      // If an earlier noun already agrees with `t0` («Покрытая снегом изба стояла»), it is NOT detached!
+      if (isContentNoun(prevW) && anyPairAgrees(t0Prtf, cleanParses(prevW.parses))) break;
+
+      if (isIndicativeVerb(tk) && !isPurePreposition(prevW)) {
+        // Skip linking verbs where initial participle/adj may be inverted predicate
+        if (cleanParses(tk.parses).some((p) => DETACHED_LINKING_VERBS.has(p.normalize().word))) break;
+        // Locate nominative head noun right after verb (allow 0..1 agreeing ADJF)
+        let nounIdx = k + 1;
+        if (
+          tokens[nounIdx]?.kind === 'word' &&
+          !isContentNoun(tokens[nounIdx]) &&
+          cleanParses(tokens[nounIdx].parses).some((p) => p.tag.POS === 'ADJF' && normalizeCase(p.tag.CAse) === 'nomn')
+        ) {
+          nounIdx++;
+        }
+        const subj = tokens[nounIdx];
+        if (!isContentNoun(subj)) break;
+        const subjNom = cleanParses(subj!.parses).filter((p) => p.tag.POS === 'NOUN' && normalizeCase(p.tag.CAse) === 'nomn');
+        if (subjNom.length === 0) break;
+        if (!anyPairAgrees(t0Prtf, subjNom)) break;
+
+        // Also confirm the verb agrees with the subject noun in number (and gender if past singular)
+        const verbAgrees = cleanParses(tk.parses).some(
+          (vp) =>
+            vp.tag.POS === 'VERB' &&
+            vp.tag.MOod === 'indc' &&
+            subjNom.some(
+              (np) =>
+                np.tag.NMbr === vp.tag.NMbr &&
+                (vp.tag.NMbr === 'plur' || vp.tag.TEns !== 'past' || !np.tag.GNdr || !vp.tag.GNdr || np.tag.GNdr === vp.tag.GNdr)
+            )
+        );
+        if (!verbAgrees) break;
+
+        pushIssue(
+          `msc-local-syn-detached-prtf-${prevW.start}`,
+          'punctuation',
+          prevW.start,
+          tk.end,
+          text.slice(prevW.start, tk.end),
+          [`${prevW.text}, ${tk.text}`],
+          'Причастный оборот, оторванный от определяемого существительного, обособляется запятой.'
+        );
+        return;
+      }
+    }
+    return;
+  }
+
+  // Pattern 10B: Post-verb detached «<Subj:NOUN.nomn> ... <VERB:indc> [PP/obj] <PRTF:nomn> <1..4 deps>»
+  // («Солдат шёл по дороге покрытый пылью.» -> «дороге, покрытый пылью.»)
+  const prev = tokens[i - 1];
+  if (!prev || prev.kind !== 'word' || isPurePreposition(prev)) return;
+  if (NOM_PERSONAL_PRONOUNS.has(prev.lower)) return; // handled by P5
+  // Require pure PRTF (not ADJF homonym) and at least 1 dependent word to the right
+  if (!t0Clean.every((p) => p.tag.POS === 'PRTF')) return;
+  const dep = tokens[i + 1];
+  if (!dep || dep.kind !== 'word' || isIndicativeVerb(dep)) return;
+  if (['и', 'или', 'но', 'а', 'что', 'чтобы', 'если', 'когда'].includes(dep.lower)) return;
+
+  // Must NOT agree with immediately preceding noun (otherwise handled by post-nominal participle rule)
+  if (isContentNoun(prev) && anyPairAgrees(t0Prtf, cleanParses(prev.parses))) return;
+  // Must NOT agree with any following noun within 3 tokens (pre-nominal modifier!)
+  for (let m = i + 1; m <= Math.min(tokens.length - 1, i + 4); m++) {
+    const tk = tokens[m];
+    if (tk.kind !== 'word') break;
+    if (isContentNoun(tk) && anyPairAgrees(t0Prtf, cleanParses(tk.parses))) return;
+  }
+
+  // Scan left within the same clause for a non-linking finite verb and an earlier agreeing nominative subject
+  let seenVerb = false;
+  let foundAgreeingSubj = false;
+  for (let k = i - 1; k >= Math.max(0, i - 10); k--) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') break;
+    if (isIndicativeVerb(tk)) {
+      if (cleanParses(tk.parses).some((p) => DETACHED_LINKING_VERBS.has(p.normalize().word))) return;
+      seenVerb = true;
+      continue;
+    }
+    if (seenVerb && isContentNoun(tk)) {
+      const nom = cleanParses(tk.parses).filter((p) => p.tag.POS === 'NOUN' && normalizeCase(p.tag.CAse) === 'nomn');
+      if (nom.length > 0 && anyPairAgrees(t0Prtf, nom)) {
+        foundAgreeingSubj = true;
+        break;
+      }
+    }
+  }
+  if (!seenVerb || !foundAgreeingSubj) return;
+
+  pushIssue(
+    `msc-local-syn-detached-prtf-${prev.start}`,
+    'punctuation',
+    prev.start,
+    t0.end,
+    text.slice(prev.start, t0.end),
+    [`${prev.text}, ${t0.text}`],
+    'Причастный оборот, оторванный от определяемого существительного, обособляется запятой.'
   );
 }

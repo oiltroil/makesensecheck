@@ -97,6 +97,11 @@ export function isValidProductiveRussianWord(
         if (left === right && left.length >= 3 && hasExact(left)) {
           return true;
         }
+        // Reject erroneously hyphenated words whose fused form is an exact dictionary word
+        // (e.g. "высоко-качественный" -> "высококачественный", "обще-доступный" -> "общедоступный")
+        if (left.length >= 3 && right.length >= 4 && hasExact(left + right)) {
+          return false;
+        }
         // Productive hyphen prefix + valid dictionary word ("онлайн-встреча", "веб-версия")
         if (HYPHEN_PRODUCTIVE_LEFT.has(left) && hasExact(right)) {
           return true;
@@ -105,8 +110,23 @@ export function isValidProductiveRussianWord(
         if (left.length >= 4 && right.length >= 4 && hasExact(left) && hasExact(right)) {
           return true;
         }
-        // Russian "по-" adverb with "-ски/-цки/-ому/-ему" if right part is in dictionary
-        if (left === 'по' && /(?:ски|цки|ому|ему|ьи)$/.test(right) && hasExact(right)) {
+        // Russian "по-" adverb with "-ски/-цки/-ому/-ему/-ьи" (including "по-турецки", "по-волчьи")
+        if (
+          left === 'по' &&
+          /(?:ски|цки|ому|ему|ьи)$/.test(right) &&
+          (hasExact(right) || hasExact(`${right}й`) || hasExact(`${right.slice(0, -1)}ой`))
+        ) {
+          return true;
+        }
+        // Russian "в-/во-" ordinal intro adverb ("в-четвёртых", "в-пятых", ...)
+        if ((left === 'в' || left === 'во') && /(?:ых|их)$/.test(right) && hasExact(right)) {
+          return true;
+        }
+        // Compass/color/compound hyphenated adjectives ("юго-восточный", "тёмно-синий", "научно-технический")
+        if (
+          /^(?:темно|тёмно|светло|ярко|бледно|нежно|густо|тускло|северо|юго|научно|социально|общественно|военно|торгово|учебно|физико|химико|историко|культурно|финансово|жилищно|российско|англо|русско|немецко|французско)$/.test(left) &&
+          hasExact(right)
+        ) {
           return true;
         }
       }

@@ -78,6 +78,10 @@ export function runRussianSyntaxCheck(
     });
   };
 
+  if (options.enablePunctuation) {
+    checkPhraseologicalAndIdiomCommas(text, pushIssue);
+  }
+
   for (let i = 0; i < tokens.length; i++) {
     const t0 = tokens[i];
     if (t0.kind !== 'word') continue;
@@ -125,7 +129,6 @@ export function runRussianSyntaxCheck(
   }
 
   if (options.enablePunctuation) {
-    checkPhraseologicalAndIdiomCommas(text, pushIssue);
     checkVocativePunctuation(tokens, text, pushIssue);
     issues.push(...clauseCommas(text, tokens));
   }

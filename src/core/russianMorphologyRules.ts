@@ -23,13 +23,9 @@ function ctx(text: string, start: number, end: number): string {
 const POETOMU_CLAUSE_NEXT_RE =
   /^\s+(?:я|мы|ты|вы|он|она|оно|они|все|всё|никто|ничего|здесь|тут|там|сейчас|сегодня|завтра|вчера|уже|ещ[ёе]|теперь|потом|тогда|сразу|лучше|хуже|проще|сложнее|важно|нужно|надо|стоит|можно|нельзя|пришлось|прид[ёе]тся|удалось|получилось|вышло|было|будет|будем|есть|нет|не|и|у|в|на|с|для|если|когда|чтобы|хотя|решили|сделали|перенесли|отменили|просим|советуем|рекомендуем|предлагаем|попробуйте|проверьте|напишите|сообщите|ждать|придётся|стоит|хочется|кажется|приходится)(?![А-Яа-яЁё])/i;
 
-// Indeclinable neuter nouns that can follow "по этому / по новому" without -у/-ю ending
+// Indeclinable neuter nouns that can follow "по этому" without -у/-ю ending
 const INDECLINABLE_NEUTER_RE =
   /^\s+(?:фото|видео|метро|кино|кафе|меню|такси|бюро|шоссе|резюме|интервью|портфолио|радио|пианино|пальто|депо|табло)(?![А-Яа-яЁё])/i;
-
-// Clear verb/adverb continuations after "по новому / по старому" (even if ending in -у/-ю like "смотрю")
-const PO_NOVOMU_VERB_NEXT_RE =
-  /^\s+(?:смотрю|живу|пишу|вижу|работаю|делаю|думаю|считаю|понимаю|знаю|чувствую|выгляжу|звучу|выглядит|работает|звучит|читается|смотрится|воспринимается|решили|сделали|будет|стало|пошло|ид[ёе]т|жив[ёе]т|думает|видит|строят|считают|делают|работать|жить|смотреть|делать|думать|выглядеть)(?![А-Яа-яЁё])/i;
 
 interface SimpleMorphRule {
   pattern: string;
@@ -45,29 +41,15 @@ const SIMPLE_MORPH_RULES: SimpleMorphRule[] = [
   { pattern: 'в последствии', replacements: ['впоследствии'], category: 'spelling', explanation: 'Наречие времени «впоследствии» пишется слитно и с «и» на конце.' },
 
   // Дефисные наречия, частицы и устойчивые сочетания
-  { pattern: 'по русски', replacements: ['по-русски'], category: 'spelling', explanation: 'Наречие с приставкой «по-» и суффиксом «-ски» пишется через дефис: «по-русски».' },
-  { pattern: 'по английски', replacements: ['по-английски'], category: 'spelling', explanation: 'Наречие с «по-» и «-ски» пишется через дефис: «по-английски».' },
-  { pattern: 'по дружески', replacements: ['по-дружески'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-дружески».' },
-  { pattern: 'по человечески', replacements: ['по-человечески'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-человечески».' },
-  { pattern: 'по детски', replacements: ['по-детски'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-детски».' },
-  { pattern: 'по мужски', replacements: ['по-мужски'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-мужски».' },
-  { pattern: 'по женски', replacements: ['по-женски'], category: 'spelling', explanation: 'Наречие пишется через дефис: «по-женски».' },
+  // («по-русски/по-турецки/...», «во-первых/в-четвёртых/...», «кое-кто/кое-какой/...»
+  //  и «по-новому/по-хорошему/...» обрабатываются продуктивно в syntax/productiveMorphRules.ts)
   { pattern: 'по немногу', replacements: ['понемногу'], category: 'spelling', explanation: 'Наречие «понемногу» пишется слитно.' },
-  { pattern: 'во первых', replacements: ['во-первых'], category: 'spelling', explanation: 'Вводное слово «во-первых» пишется через дефис.' },
-  { pattern: 'во вторых', replacements: ['во-вторых'], category: 'spelling', explanation: 'Вводное слово «во-вторых» пишется через дефис.' },
-  { pattern: 'в третьих', replacements: ['в-третьих'], category: 'spelling', explanation: 'Вводное слово «в-третьих» пишется через дефис.' },
   { pattern: 'тоже самое', replacements: ['то же самое'], category: 'spelling', explanation: 'Местоимение «то» с частицей «же» перед «самое» пишется раздельно: «то же самое».' },
   { pattern: 'из за', replacements: ['из-за'], category: 'spelling', explanation: 'Сложный предлог «из-за» пишется через дефис.' },
   { pattern: 'из под', replacements: ['из-под'], category: 'spelling', explanation: 'Сложный предлог «из-под» пишется через дефис.' },
   { pattern: 'чуть чуть', replacements: ['чуть-чуть'], category: 'spelling', explanation: 'Наречие «чуть-чуть» пишется через дефис.' },
   { pattern: 'еле еле', replacements: ['еле-еле'], category: 'spelling', explanation: 'Наречие «еле-еле» пишется через дефис.' },
   { pattern: 'давным давно', replacements: ['давным-давно'], category: 'spelling', explanation: 'Наречие «давным-давно» пишется через дефис.' },
-  { pattern: 'кое кто', replacements: ['кое-кто'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-кто».' },
-  { pattern: 'кое что', replacements: ['кое-что'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-что».' },
-  { pattern: 'кое где', replacements: ['кое-где'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-где».' },
-  { pattern: 'кое как', replacements: ['кое-как'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-как».' },
-  { pattern: 'кое куда', replacements: ['кое-куда'], category: 'spelling', explanation: 'Приставка «кое-» пишется через дефис: «кое-куда».' },
-  { pattern: 'куда нибудь', replacements: ['куда-нибудь'], category: 'spelling', explanation: 'Суффикс «-нибудь» пишется через дефис: «куда-нибудь».' },
 
   // Частые ошибки в корнях с чередованием
   { pattern: 'загарать', replacements: ['загорать'], category: 'spelling', explanation: 'Корень -гар-/-гор- без ударения пишется с «о»: «загорать».' },
@@ -113,7 +95,6 @@ const COMPILED_SIMPLE_MORPH = SIMPLE_MORPH_RULES.map((rule, idx) => ({
 const PO_ETOMU_RE = /(?<![А-Яа-яЁё])по\s+этому(?![А-Яа-яЁё])/gi;
 const PO_ETOMU_NEUTER_DATIVE_RE =
   /^\s+(?:времени|имени|племени|знамени|пламени|семени|стремени|темени)(?![А-Яа-яЁё])/i;
-const PO_NOVOMU_RE = /(?<![А-Яа-яЁё])по\s+(новому|старому|моему|твоему|нашему|вашему|своему|прежнему|настоящему|видимому)(?![А-Яа-яЁё])/gi;
 const INDEFINITE_RE =
   /(?<![\p{L}\d_-])(кто|кого|кому|кем|ком|что|чего|чему|чем|чём|где|куда|откуда|когда|почему|зачем|как|как(?:ой|ая|ое|ие|ого|ому|ую|им|ом|их|ими|ою)|чей|чь(?:я|[ёе]|и|его|ему|ей|ю|им|[её]м|их|ими)|скольк(?:о|их|им|ими))[^\S\r\n]+(то|нибудь|либо)(?![\p{L}\d_-])/giu;
 
@@ -388,46 +369,8 @@ export function runRussianMorphologyCheck(
     );
   }
 
-  // 6. "по новому / по моему" -> "по-новому / по-моему" (guarded against ANY dative noun!)
-  PO_NOVOMU_RE.lastIndex = 0;
-  while ((m = PO_NOVOMU_RE.exec(text)) !== null) {
-    const after = text.slice(m.index + m[0].length);
-    if (INDECLINABLE_NEUTER_RE.test(after)) continue;
-    const secondLower = m[1].toLowerCase();
-    const next = nextWordReadings(after);
-    if (next.some(p => p.tag.CAse === 'datv')) continue;
-    const isEndOrPunct = /^\s*(?:[,.;:!?]|$|\n)/.test(after);
-    if (
-      (secondLower === 'моему' || secondLower === 'твоему' || secondLower === 'нашему' || secondLower === 'вашему') &&
-      !isEndOrPunct
-    ) {
-      continue;
-    }
-    if (!isEndOrPunct) {
-      const nextWord = after.match(/^\s+([а-яё]+)/i)?.[1]?.toLowerCase() ?? '';
-      // Skip dative nouns like "по новому мосту / парку / стилю / закону / адресу"
-      if (!nextWord || (/(?:у|ю|ому|ему)$/.test(nextWord) && !PO_NOVOMU_VERB_NEXT_RE.test(after))) {
-        continue;
-      }
-      // Require a clear verb/adverb/conjunction continuation rather than an unknown noun
-      const adverbial = next.some(p => ['VERB', 'INFN', 'ADVB', 'ADJS', 'PRTS'].includes(p.tag.POS ?? '')) ||
-        (secondLower === 'настоящему' && next.some(p => p.tag.POS === 'ADJF'));
-      if (!adverbial && !PO_NOVOMU_VERB_NEXT_RE.test(after) && !/^(?:и|а|но|или|в|на|с|к|по|для|что|как|уже|ещё|еще|теперь|сейчас|здесь|тут)$/.test(nextWord)) {
-        continue;
-      }
-    }
-    pushIssue(
-      `msc-local-morph-po-${m.index}`,
-      'spelling',
-      m.index,
-      m.index + m[0].length,
-      m[0],
-      [matchInitialCase(m[0], `по-${secondLower}`)],
-      `Наречие «по-${secondLower}» пишется через дефис.`
-    );
-  }
-
-  // 7. Numeral prefix «пол-» and particle «-таки» are analyzed morphologically
+  // 6–7. Productive adverbs («по-новому/по-турецки/...», «в-четвёртых/...», «кое-...»),
+  // numeral prefix «пол-», and particle «-таки» are analyzed morphologically
   // in src/core/syntax/productiveMorphRules.ts via runRussianSyntaxCheck.
 
   // 8. A single inflected pronoun inventory for all three indefinite postfixes.

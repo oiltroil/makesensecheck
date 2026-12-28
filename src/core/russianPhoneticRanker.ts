@@ -325,13 +325,21 @@ export function russianPhoneticDistance(a: string, b: string): number {
         subCost = 0.02;
       } else if (PHONETIC_LOW_COST_PAIRS.has(`${ca}:${cb}`)) {
         subCost = 'аоиеяёы'.includes(ca) && 'аоиеяёы'.includes(cb) ? 0.22 : 0.35;
+      } else if (
+        // Participle conjugation suffix vowel confusion before «щ» («борящийся» -> «борющийся», «клеющий» -> «клеящий»)
+        s[i] === 'щ' &&
+        t[j] === 'щ' &&
+        ((ca === 'я' && cb === 'ю') || (ca === 'ю' && cb === 'я') || (ca === 'у' && cb === 'а') || (ca === 'а' && cb === 'у'))
+      ) {
+        subCost = 0.22;
       } else if (YCUKEN_ADJACENT.has(`${ca}:${cb}`)) {
         subCost = 0.65;
       }
 
       // Doubled-letter insertion/deletion discount ("суботу" -> "субботу", "бизнесс" -> "бизнес")
+      // plus erroneous hard/soft sign deletion discount ("подъитожить" -> "подытожить")
       // plus silent Russian consonant omission discount ("позно" -> "поздно", "слакого" -> "сладкого", "чесно" -> "честно")
-      const delCost = i > 1 && s[i - 1] === s[i - 2] ? 0.20 : 1.15;
+      const delCost = i > 1 && s[i - 1] === s[i - 2] ? 0.20 : ca === 'ъ' ? 0.35 : 1.15;
       const isSilentConsonantInsert =
         (cb === 'д' && j > 1 && j < n && ((t[j - 2] === 'з' && t[j] === 'н') || (t[j - 2] === 'а' && t[j] === 'к') || (t[j - 2] === 'р' && t[j] === 'ц'))) ||
         (cb === 'т' && j > 1 && j < n && t[j - 2] === 'с' && t[j] === 'н') ||
@@ -494,7 +502,8 @@ export function suggestRussianWord(
     }
   }
 
-  // 4. Classic Russian orthography patterns: жи/ши, ча/ща, чу/щу, silent т/д/в/л
+  // 4. Classic Russian orthography patterns: жи/ши, ча/ща, чу/щу, silent т/д/в/л,
+  //    prefixes + и/ы, о/ё/е after sibilants/ц, and participle conjugation suffixes
   if (lower.includes('жы')) tryAdd(lower.replace(/жы/g, 'жи'));
   if (lower.includes('шы')) tryAdd(lower.replace(/шы/g, 'ши'));
   if (lower.includes('чя')) tryAdd(lower.replace(/чя/g, 'ча'));
@@ -503,6 +512,41 @@ export function suggestRussianWord(
   if (lower.includes('щю')) tryAdd(lower.replace(/щю/g, 'щу'));
   if (lower.includes('сн')) tryAdd(lower.replace('сн', 'стн'));
   if (lower.includes('зн')) tryAdd(lower.replace('зн', 'здн'));
+
+  // 4a1. Russian consonant prefixes + и -> ы («предистория» -> «предыстория», «подъитожить» -> «подытожить»)
+  //      and reverse after меж-/сверх-/foreign prefixes («межынститутский» -> «межинститутский»)
+  const prefIMatch = /^(пред|без|бес|раз|рас|роз|рос|под|от|об|вз|из|воз|вос|с)ъ?и([а-яё]{3,})$/.exec(lower);
+  if (prefIMatch) {
+    tryAdd(`${prefIMatch[1]}ы${prefIMatch[2]}`);
+  }
+  const foreignPrefYMatch = /^(меж|сверх|дез|супер|пост|контр|транс|пан|суб)ы([а-яё]{3,})$/.exec(lower);
+  if (foreignPrefYMatch) {
+    tryAdd(`${foreignPrefYMatch[1]}и${foreignPrefYMatch[2]}`);
+  }
+
+  // 4a2. Vowels о / ё / е after sibilants ж/ш/ч/щ and ц («девченка» -> «девчонка», «шопот» -> «шёпот», «отцем» -> «отцом»)
+  for (let i = 0; i < lower.length - 1; i++) {
+    if ('жшщчц'.includes(lower[i])) {
+      const v = lower[i + 1];
+      if (v === 'е' || v === 'о' || v === 'ё') {
+        for (const alt of ['ё', 'о', 'е']) {
+          if (alt !== v) {
+            tryAdd(lower.slice(0, i + 1) + alt + lower.slice(i + 2));
+          }
+        }
+      }
+    }
+  }
+
+  // 4a3. Participle conjugation suffix vowels: -ущ/-ащ, -ющ/-ящ («клеющий» -> «клеящий», «дышущий» -> «дышащий», «борящийся» -> «борющийся»)
+  const prtfShch = /^([а-яё]{2,})([уаюя])(щ[а-яё]{2,})$/.exec(lower);
+  if (prtfShch) {
+    const swapMap: Record<string, string[]> = { у: ['а', 'я'], а: ['у', 'ю'], ю: ['я', 'а'], я: ['ю', 'у'] };
+    for (const alt of swapMap[prtfShch[2]] ?? []) {
+      tryAdd(`${prtfShch[1]}${alt}${prtfShch[3]}`);
+    }
+  }
+
   // Genitive plural hypercorrection: "полотенцев" -> "полотенец", "яблоков" -> "яблок"
   if (lower.length >= 6 && lower.endsWith('цев')) {
     tryAdd(`${lower.slice(0, -3)}ец`);
@@ -511,11 +555,36 @@ export function suggestRussianWord(
     tryAdd(lower.slice(0, -2));
   }
 
-  // 4b. Missing hyphen in standard Russian hyphenated forms ("порусски" -> "по-русски", "ктото" -> "кто-то")
-  if (!lower.includes('-') && lower.length >= 5) {
+  // 4b. Missing or erroneous hyphen in standard Russian hyphenated/fused forms
+  // ("порусски" -> "по-русски", "ктото" -> "кто-то", "темносиний" -> "тёмно-синий", "высоко-качественный" -> "высококачественный")
+  if (lower.includes('-')) {
+    const parts = lower.split('-');
+    if (parts.length === 2 && parts[0].length >= 3 && parts[1].length >= 3) {
+      const fused = parts[0] + parts[1];
+      if (isValidWord(fused)) {
+        return [fused, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== fused)].slice(0, 3);
+      }
+    }
+  } else if (lower.length >= 5) {
     for (const prefix of ['по', 'из', 'кое']) {
       if (lower.startsWith(prefix) && lower.length > prefix.length + 2) {
         const hyp = `${prefix}-${lower.slice(prefix.length)}`;
+        if (isValidWord(hyp)) {
+          return [hyp, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== hyp)].slice(0, 3);
+        }
+      }
+    }
+    const compoundPrefixes: Array<[string, string]> = [
+      ['темно', 'тёмно'], ['тёмно', 'тёмно'], ['светло', 'светло'], ['ярко', 'ярко'],
+      ['бледно', 'бледно'], ['нежно', 'нежно'], ['северо', 'северо'], ['юго', 'юго'],
+      ['научно', 'научно'], ['социально', 'социально'], ['общественно', 'общественно'],
+      ['военно', 'военно'], ['торгово', 'торгово'], ['учебно', 'учебно'],
+      ['физико', 'физико'], ['химико', 'химико'],
+    ];
+    for (const [rawPref, normPref] of compoundPrefixes) {
+      if (lower.startsWith(rawPref) && lower.length >= rawPref.length + 4) {
+        const rest = lower.slice(rawPref.length);
+        const hyp = `${normPref}-${rest}`;
         if (isValidWord(hyp)) {
           return [hyp, ...rawHunspellSuggestions.filter((s) => s.toLowerCase() !== hyp)].slice(0, 3);
         }

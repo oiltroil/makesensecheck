@@ -764,12 +764,355 @@ function checkNumericHyphenCompound(
   return true;
 }
 
+// ============================================================================
+// 5. Productive hyphenated adverbs («по-...», «в-/во-...-ых/-их», «кое-...»)
+//    and productive compound adjectives (hyphenated vs fused)
+// ============================================================================
+
+const PO_OMU_BLOCK_STEMS = new Set([
+  'одному', 'самому', 'такому', 'какому', 'этому', 'тому', 'всему', 'любому',
+  'каждому', 'другому', // checked separately below only when no noun follows? Wait: «по-другому» IS valid!
+]);
+PO_OMU_BLOCK_STEMS.delete('другому');
+
+const INDECLINABLE_NEUTER_NOUNS = new Set([
+  'фото', 'видео', 'метро', 'кино', 'кафе', 'меню', 'такси', 'бюро', 'шоссе',
+  'резюме', 'интервью', 'портфолио', 'радио', 'пианино', 'пальто', 'депо', 'табло',
+]);
+
+const KOE_PRONOUNS_ADVS = new Set([
+  'кто', 'кого', 'кому', 'кем', 'ком',
+  'что', 'чего', 'чему', 'чем', 'чём',
+  'где', 'куда', 'откуда', 'когда', 'как',
+  'какой', 'какая', 'какое', 'какие', 'какого', 'какому', 'каким', 'каком', 'какую', 'каких', 'какими',
+  'чей', 'чья', 'чьё', 'чье', 'чьи', 'чьего', 'чьей', 'чьему', 'чьим', 'чьём', 'чьем', 'чью', 'чьих', 'чьими',
+]);
+
+const HYPHEN_COMPOUND_ADJ_PREFIXES: Record<string, string> = {
+  темно: 'тёмно',
+  тёмно: 'тёмно',
+  светло: 'светло',
+  ярко: 'ярко',
+  бледно: 'бледно',
+  нежно: 'нежно',
+  густо: 'густо',
+  тускло: 'тускло',
+  северо: 'северо',
+  юго: 'юго',
+  научно: 'научно',
+  социально: 'социально',
+  общественно: 'общественно',
+  политико: 'политико',
+  историко: 'историко',
+  культурно: 'культурно',
+  торгово: 'торгово',
+  финансово: 'финансово',
+  промышленно: 'промышленно',
+  жилищно: 'жилищно',
+  учебно: 'учебно',
+  военно: 'военно',
+  инженерно: 'инженерно',
+  литературно: 'литературно',
+  музыкально: 'музыкально',
+  спортивно: 'спортивно',
+  санитарно: 'санитарно',
+  административно: 'административно',
+  организационно: 'организационно',
+  информационно: 'информационно',
+  материально: 'материально',
+  морально: 'морально',
+  физико: 'физико',
+  химико: 'химико',
+  медико: 'медико',
+  массово: 'массово',
+  кисло: 'кисло',
+  сладко: 'сладко',
+  горько: 'горько',
+  русско: 'русско',
+  англо: 'англо',
+  немецко: 'немецко',
+  французско: 'французско',
+  российско: 'российско',
+};
+
+const ORDINAL_YO_MAP: Record<string, string> = {
+  четвертых: 'четвёртых',
+};
+
+function checkProductiveAdverbs(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  morph: RussianMorphAnalyzer,
+  pushIssue: PushSyntaxIssue
+): boolean {
+  const t0 = tokens[i];
+  const t1 = tokens[i + 1];
+  if (!t1 || t1.kind !== 'word') return false;
+  if (t1.text[0] !== t1.lower[0]) return false; // skip proper names
+
+  const w0 = t0.lower;
+  const w1 = t1.lower;
+
+  // 5a. «по + <stem на -ски/-цки/-ьи>» («по русски», «по турецки», «по волчьи», «по братски»)
+  if (w0 === 'по' && w1.length >= 4 && !w1.includes('-') && /(?:ски|цки|ьи)$/.test(w1)) {
+    const hyp = `по-${w1}`;
+    const dictHyp = morph.parse(hyp).filter((p) => p.parser === 'Dictionary');
+    const isAdvbHyp = dictHyp.some((p) => p.tag.POS === 'ADVB');
+    const isValidSkiStem =
+      /(?:ски|цки)$/.test(w1) &&
+      (morph.parse(`${w1}й`).some((p) => p.parser === 'Dictionary' && p.tag.POS === 'ADJF') ||
+        morph.parse(`${w1.slice(0, -1)}ой`).some((p) => p.parser === 'Dictionary' && p.tag.POS === 'ADJF'));
+    if (isAdvbHyp || isValidSkiStem) {
+      const orig = text.slice(t0.start, t1.end);
+      const fixed = matchInitialCase(orig, hyp);
+      pushIssue(
+        `msc-local-syn-prod-adv-${t0.start}`,
+        'spelling',
+        t0.start,
+        t1.end,
+        orig,
+        [fixed],
+        `Наречие с приставкой «по-» и суффиксом на -ски/-цки/-ьи пишется через дефис: «${fixed}».`
+      );
+      return true;
+    }
+  }
+
+  // 5b. «по + <ADJF на -ому/-ему>» («по новому», «по хорошему», «по другому», «по моему», «по летнему»)
+  if (w0 === 'по' && w1.length >= 5 && !w1.includes('-') && /(?:ому|ему)$/.test(w1) && !PO_OMU_BLOCK_STEMS.has(w1)) {
+    const hyp = `по-${w1}`;
+    const dictHyp = morph.parse(hyp).filter((p) => p.parser === 'Dictionary');
+    if (dictHyp.some((p) => p.tag.POS === 'ADVB')) {
+      const t2 = tokens[i + 2];
+      // Protect «по новому мосту», «по летнему расписанию», «по моему мнению», «по хорошему фото»
+      if (t2?.kind === 'word') {
+        if (INDECLINABLE_NEUTER_NOUNS.has(t2.lower)) return false;
+        const t2Ps = standardParses(t2.parses);
+        // Any dative reading on the following word (noun or adjective modifying a dative noun) keeps it separate!
+        if (t2Ps.some((p) => normalizeCase(p.tag.CAse) === 'datv')) return false;
+        // Possessive «по моему/твоему/нашему/вашему» before a word that is NOT punctuation/clause boundary is risky
+        if (['моему', 'твоему', 'нашему', 'вашему'].includes(w1)) {
+          // Only hyphenate before punctuation or clear predicate/pronoun/adverb («По моему это верно», «По моему, ...»)
+          const clearIntroNext =
+            ['это', 'он', 'она', 'они', 'мы', 'вы', 'ты', 'я', 'всё', 'все', 'тут', 'здесь', 'там', 'уже', 'не'].includes(t2.lower) ||
+            t2Ps.some((p) => ['VERB', 'INFN', 'ADVB', 'PRED', 'ADJS', 'PRTS'].includes(p.tag.POS ?? ''));
+          if (!clearIntroNext) return false;
+        } else {
+          // Skip unknown noun ending in dative -у/-ю/-ому/-ему (unless clearly a verb)
+          if (/(?:у|ю|ому|ему)$/.test(t2.lower) && !t2Ps.some((p) => p.tag.POS === 'VERB')) {
+            return false;
+          }
+          const validNext =
+            t2Ps.some((p) => ['VERB', 'INFN', 'ADVB', 'ADJS', 'PRTS', 'PRED', 'CONJ', 'PREP', 'PRCL', 'NPRO'].includes(p.tag.POS ?? '')) ||
+            (w1 === 'настоящему' && t2Ps.some((p) => p.tag.POS === 'ADJF')) ||
+            (t2Ps.some((p) => p.tag.POS === 'ADJF') && !t2Ps.some((p) => normalizeCase(p.tag.CAse) === 'datv'));
+          if (!validNext) return false;
+        }
+      }
+      const orig = text.slice(t0.start, t1.end);
+      const fixed = matchInitialCase(orig, hyp);
+      pushIssue(
+        `msc-local-syn-prod-adv-${t0.start}`,
+        'spelling',
+        t0.start,
+        t1.end,
+        orig,
+        [fixed],
+        `Наречие «${fixed}» пишется через дефис.`
+      );
+      return true;
+    }
+  }
+
+  // 5c. «в / во + <ordinal на -ых/-их>» («во первых», «во вторых», «в третьих», «в четвёртых», «в пятых»...)
+  if ((w0 === 'в' || w0 === 'во') && /(?:ых|их)$/.test(w1) && !w1.includes('-')) {
+    const t1Ps = standardParses(t1.parses);
+    if (t1Ps.some((p) => p.tag.stat.includes('Anum'))) {
+      const normW1 = ORDINAL_YO_MAP[w1] ?? w1;
+      const hyp = `${w0}-${normW1}`;
+      const dictHyp = morph.parse(hyp.replace(/ё/g, 'е')).filter((p) => p.parser === 'Dictionary');
+      const isValidOrdIntro =
+        dictHyp.length > 0 ||
+        ['четвертых', 'четвёртых', 'пятых', 'шестых', 'седьмых', 'восьмых', 'девятых', 'десятых'].includes(w1);
+      if (isValidOrdIntro) {
+        // Protect «в первых рядах», «в четвёртых классах», «в третьих странах»!
+        const t2 = tokens[i + 2];
+        if (
+          t2?.kind === 'word' &&
+          standardParses(t2.parses).some(
+            (p) =>
+              (p.tag.POS === 'NOUN' || p.tag.POS === 'ADJF') &&
+              p.tag.NMbr === 'plur' &&
+              (normalizeCase(p.tag.CAse) === 'loct' || normalizeCase(p.tag.CAse) === 'gent')
+          )
+        ) {
+          return false;
+        }
+        const orig = text.slice(t0.start, t1.end);
+        const fixed = matchInitialCase(orig, hyp);
+        pushIssue(
+          `msc-local-syn-prod-adv-${t0.start}`,
+          'spelling',
+          t0.start,
+          t1.end,
+          orig,
+          [fixed],
+          `Вводное наречие «${fixed}» пишется через дефис.`
+        );
+        return true;
+      }
+    }
+  }
+
+  // 5d. «кое + <pronoun/adverb>» without intervening preposition («кое кто», «кое какой», «кое откуда»)
+  if (w0 === 'кое' && KOE_PRONOUNS_ADVS.has(w1)) {
+    const orig = text.slice(t0.start, t1.end);
+    const fixed = matchInitialCase(orig, `кое-${w1}`);
+    pushIssue(
+      `msc-local-syn-prod-adv-${t0.start}`,
+      'spelling',
+      t0.start,
+      t1.end,
+      orig,
+      [fixed],
+      `Приставка «кое-» без предлога пишется через дефис: «${fixed}».`
+    );
+    return true;
+  }
+
+  return false;
+}
+
+function checkProductiveCompoundAdjectives(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  morph: RussianMorphAnalyzer,
+  options: RussianSyntaxOptions,
+  pushIssue: PushSyntaxIssue
+): boolean {
+  const t0 = tokens[i];
+
+  // 6a. Erroneously hyphenated compound adjective that exists FUSED in dictionary
+  // («высоко-качественный» -> «высококачественный», «обще-доступный» -> «общедоступный», «древне-русский» -> «древнерусский»)
+  if (t0.lower.includes('-')) {
+    const parts = t0.lower.split('-');
+    if (parts.length === 2) {
+      const [left, right] = parts;
+      if (
+        left.length >= 3 &&
+        right.length >= 4 &&
+        left !== right &&
+        !['по', 'в', 'во', 'кое', 'пол', 'из', 'экс', 'вице', 'веб', 'топ'].includes(left) &&
+        !['то', 'либо', 'нибудь', 'таки', 'ка'].includes(right)
+      ) {
+        const dictHyp = morph.parse(t0.lower).filter((p) => p.parser === 'Dictionary');
+        if (dictHyp.length === 0) {
+          const fused = left + right;
+          const dictFused = morph.parse(fused).filter((p) => p.parser === 'Dictionary');
+          const isFusedAdj = dictFused.some((p) => p.tag.POS === 'ADJF');
+          if (isFusedAdj && (!options.isValidWord || options.isValidWord(fused))) {
+            const fixed = matchInitialCase(t0.text, fused);
+            pushIssue(
+              `msc-local-syn-prod-compadj-${t0.start}`,
+              'spelling',
+              t0.start,
+              t0.end,
+              t0.text,
+              [fixed],
+              `Сложное прилагательное «${fixed}» пишется слитно.`
+            );
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // 6a2. Fused compound adjective missing its hyphen («темносиним» -> «тёмно-синим», «юговосточный» -> «юго-восточный»)
+  if (t0.parses.length === 0 && t0.lower.length >= 8) {
+    for (const [rawPref, normPref] of Object.entries(HYPHEN_COMPOUND_ADJ_PREFIXES)) {
+      if (t0.lower.startsWith(rawPref) && t0.lower.length >= rawPref.length + 4) {
+        const rest = t0.lower.slice(rawPref.length);
+        const hyp = `${normPref}-${rest}`;
+        const dictHyp = morph.parse(hyp).filter((p) => p.parser === 'Dictionary');
+        if (dictHyp.some((p) => p.tag.POS === 'ADJF')) {
+          const fixed = matchInitialCase(t0.text, hyp);
+          pushIssue(
+            `msc-local-syn-prod-compadj-${t0.start}`,
+            'spelling',
+            t0.start,
+            t0.end,
+            t0.text,
+            [fixed],
+            `Сложное прилагательное «${fixed}» пишется через дефис.`
+          );
+          return true;
+        }
+      }
+    }
+    // Foreign/меж-/сверх- prefix + erroneous «ы» -> «и» («межынститутский» -> «межинститутский»)
+    const foreignY = /^(меж|сверх|дез|супер|пост|контр|транс|пан|суб)ы([а-яё]{3,})$/.exec(t0.lower);
+    if (foreignY) {
+      const cand = `${foreignY[1]}и${foreignY[2]}`;
+      if (morph.parse(cand).some((p) => p.parser === 'Dictionary')) {
+        const fixed = matchInitialCase(t0.text, cand);
+        pushIssue(
+          `msc-local-syn-prod-prefy-${t0.start}`,
+          'spelling',
+          t0.start,
+          t0.end,
+          t0.text,
+          [fixed],
+          `После приставки «${foreignY[1]}-» буква «и» не переходит в «ы»: «${fixed}».`
+        );
+        return true;
+      }
+    }
+  }
+
+  // 6b. Two-word compound adjective missing its hyphen
+  // («темно синий» -> «тёмно-синий», «юго восточный» -> «юго-восточный», «научно технический» -> «научно-технический»)
+  const normLeft = HYPHEN_COMPOUND_ADJ_PREFIXES[t0.lower];
+  const t1 = tokens[i + 1];
+  if (!normLeft || !t1 || t1.kind !== 'word' || t1.lower.includes('-') || t1.text[0] !== t1.lower[0]) {
+    return false;
+  }
+
+  const t1Ps = standardParses(t1.parses);
+  // Strictly ADJF only — NEVER PRTF («ярко выраженный», «ярко освещённый», «светло окрашенный» stay separate!)
+  if (!t1Ps.some((p) => p.tag.POS === 'ADJF') || t1Ps.some((p) => p.tag.POS === 'PRTF' || p.tag.POS === 'VERB')) {
+    return false;
+  }
+
+  const hyp = `${normLeft}-${t1.lower}`;
+  const dictHyp = morph.parse(hyp).filter((p) => p.parser === 'Dictionary');
+  if (!dictHyp.some((p) => p.tag.POS === 'ADJF')) return false;
+
+  const orig = text.slice(t0.start, t1.end);
+  const fixed = matchInitialCase(orig, hyp);
+  pushIssue(
+    `msc-local-syn-prod-compadj-${t0.start}`,
+    'spelling',
+    t0.start,
+    t1.end,
+    orig,
+    [fixed],
+    `Сложное прилагательное «${fixed}» пишется через дефис.`
+  );
+  return true;
+}
+
 /**
  * Runs productive morphological rules backed by OpenCorpora:
  * - Double comparatives («более + COMP») and comparative comma before «чем»
  * - Particle «-таки» by POS of preceding word (hyphen vs separate)
  * - Numeral prefix «пол-» by genitive morphology and initial sound (with animacy/floor guards)
  * - Hyphen in numeric compound equivalents («5-миллионный», «3-этажный», «25-летие»)
+ * - Productive hyphenated adverbs («по-...», «в-/во-...-ых/-их», «кое-...»)
+ * - Productive compound adjectives (hyphenated vs fused)
  */
 export function checkProductiveMorphology(
   tokens: SynToken[],
@@ -784,5 +1127,7 @@ export function checkProductiveMorphology(
   if (checkTakiParticle(tokens, i, text, morph, options, pushIssue)) return true;
   if (checkPolNumeral(tokens, i, text, morph, options, pushIssue)) return true;
   if (checkNumericHyphenCompound(tokens, i, text, pushIssue)) return true;
+  if (checkProductiveAdverbs(tokens, i, text, morph, pushIssue)) return true;
+  if (checkProductiveCompoundAdjectives(tokens, i, text, morph, options, pushIssue)) return true;
   return false;
 }
