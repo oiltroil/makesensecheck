@@ -24,6 +24,7 @@ import { checkProductiveMorphology } from './syntax/productiveMorphRules';
 import { checkParticipleAgreement } from './syntax/participleAgreementRules';
 import { checkLeftAndPrepositionGovernment } from './syntax/governmentRules';
 import { checkNegationRules } from './syntax/negationRules';
+import { checkNumeralRules } from './syntax/numeralRules';
 import {
   checkComplexPunctuation,
   checkPhraseologicalAndIdiomCommas,
@@ -86,6 +87,7 @@ export function runRussianSyntaxCheck(
     if (options.enableSpelling) {
       checkHomophoneConjunctions(tokens, i, text, pushIssue);
       checkNegationRules(tokens, i, text, morph, options, pushIssue);
+      checkNumeralRules(tokens, i, text, pushIssue);
       checkParticipleAgreement(tokens, i, pushIssue);
       checkLeftAndPrepositionGovernment(tokens, i, text, pushIssue);
       checkEarlyTokenAgreement(tokens, i, text, morph, pushIssue);

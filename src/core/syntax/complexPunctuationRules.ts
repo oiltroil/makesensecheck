@@ -61,6 +61,38 @@ const GERUND_CONJ_LEAD = new Set(['и', 'но', 'что', 'чтобы', 'есл�
 const INNER_JUNC_CONJ = new Set(['если', 'когда', 'хотя', 'пока']);
 const NOM_PERSONAL_PRONOUNS = new Set(['я', 'ты', 'он', 'она', 'оно', 'мы', 'вы', 'они']);
 
+// Subordinating conjunctions eligible for homogeneous subordinate clause rule (Розенталь § 35.3)
+const HOMOG_SUBORD_CONJS = new Set([
+  'что', 'чтобы', 'если', 'когда', 'как', 'где', 'куда', 'откуда', 'почему', 'поскольку', 'хотя',
+]);
+
+// Unambiguous sentence-initial time/place adverbs that can be shared across ССП clauses (Розенталь § 30.2)
+const SHARED_TIME_PLACE_ADVS = new Set([
+  'утром', 'вечером', 'ночью', 'днём', 'днем', 'зимой', 'летом', 'весной', 'осенью',
+  'вчера', 'сегодня', 'завтра', 'вскоре', 'здесь', 'там', 'вдали', 'вокруг', 'снаружи', 'внутри',
+]);
+
+// Words at the start of the 2nd ССП clause that BREAK sharing of the sentence-initial adverbial
+const BREAKS_SHARED_ADV = new Set([
+  'потом', 'затем', 'поэтому', 'тогда', 'вдруг', 'уже', 'вскоре', 'наконец', 'снова', 'опять',
+  'только', 'ещё', 'еще', 'также', 'тоже', 'сразу', 'теперь', 'сейчас', 'позже', 'позднее',
+  'вечером', 'утром', 'ночью', 'днём', 'днем', 'завтра', 'сегодня', 'вчера', 'там', 'здесь', 'тут',
+]);
+
+// Clean 2-word / 3-word sentence-initial time/place PPs («В лесу», «За окном», «После дождя», «В этом году»)
+const SHARED_PP_TWO = new Set([
+  'в лесу', 'в саду', 'в доме', 'в комнате', 'в городе', 'в парке', 'в офисе', 'в зале', 'в небе',
+  'на улице', 'на небе', 'на дворе', 'на берегу', 'на площади', 'на горизонте', 'на востоке', 'на западе',
+  'за окном', 'за рекой', 'за домом', 'за горами',
+  'после дождя', 'после работы', 'после ужина', 'после обеда', 'после грозы', 'после встречи', 'после заката',
+  'к вечеру', 'к утру', 'к ночи', 'к обеду', 'к полудню', 'к осени', 'к зиме', 'к весне',
+  'через час', 'через день', 'через неделю', 'через месяц', 'через минуту',
+]);
+const SHARED_PP_THREE = new Set([
+  'в этом году', 'в прошлом году', 'в следующем году', 'в начале года', 'в конце дня', 'в конце недели',
+  'на следующий день', 'в ту ночь', 'в тот день', 'в тот вечер',
+]);
+
 function cleanParses(parses: MorphParse[]): MorphParse[] {
   const nonAbbr = parses.filter((p) => !p.tag.stat.includes('Abbr'));
   return nonAbbr.length > 0 ? nonAbbr : parses;
@@ -217,6 +249,8 @@ export function checkComplexPunctuation(
   checkConjunctionJunctionAddComma(tokens, i, text, pushIssue);
   checkPronounParticiplePunctuation(tokens, i, text, pushIssue);
   checkKakAsValency(tokens, i, text, pushIssue);
+  checkHomogeneousSubordinates(tokens, i, text, pushIssue);
+  checkSharedAdverbialSSP(tokens, i, text, pushIssue);
 }
 
 // =============================================================================
@@ -821,5 +855,175 @@ function checkKakAsValency(
     text.slice(t0.start, kak.end),
     [`${t0.text} ${kak.text}`],
     'Оборот с «как» в значении «в качестве» при этом глаголе запятой не выделяется.'
+  );
+}
+
+// =============================================================================
+// P7: Homogeneous subordinate clauses joined by single «и / или» (Розенталь § 35.3)
+// =============================================================================
+function checkHomogeneousSubordinates(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const sub1 = tokens[i];
+  if (!HOMOG_SUBORD_CONJS.has(sub1.lower)) return;
+
+  // Must start a subordinate clause (at sentence start or right after «,»)
+  const beforeSub1 = tokens[i - 1];
+  const startsSub =
+    i === 0 ||
+    (beforeSub1?.kind === 'punct' && /^[,.\n!?]$/.test(beforeSub1.text));
+  if (!startsSub) return;
+
+  // Protect repeating conjunctions («и что ..., и что ...» DOES need a comma!)
+  if (beforeSub1?.kind === 'punct' && beforeSub1.text === ',' && tokens[i - 2]?.lower === 'и') return;
+  if (tokens[i - 1]?.lower === 'и' || tokens[i - 1]?.lower === 'или') return;
+
+  // Scan clause 1 (no inner commas allowed, must contain a predicate, must end with «, и/или <SAME SUB>»)
+  let seenPred1 = false;
+  let commaIdx = -1;
+  for (let k = i + 1; k < Math.min(tokens.length - 3, i + 14); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',') commaIdx = k;
+      break;
+    }
+    if (isClausePredicate(tk) || cleanParses(tk.parses).some((p) => p.tag.POS === 'INFN')) {
+      seenPred1 = true;
+    }
+  }
+  if (!seenPred1 || commaIdx < 0) return;
+
+  const coord = tokens[commaIdx + 1];
+  const sub2 = tokens[commaIdx + 2];
+  if (!coord || coord.kind !== 'word' || (coord.lower !== 'и' && coord.lower !== 'или')) return;
+  if (!sub2 || sub2.kind !== 'word' || sub2.lower !== sub1.lower) return;
+
+  // Confirm clause 2 has a predicate and is NOT followed by a 3rd repeated «, и»
+  let seenPred2 = false;
+  for (let k = commaIdx + 3; k < Math.min(tokens.length, commaIdx + 15); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',' && tokens[k + 1]?.lower === coord.lower) return;
+      break;
+    }
+    if (isClausePredicate(tk) || cleanParses(tk.parses).some((p) => p.tag.POS === 'INFN')) {
+      seenPred2 = true;
+    }
+  }
+  if (!seenPred2) return;
+
+  const prevTok = tokens[commaIdx - 1];
+  if (!prevTok || prevTok.kind !== 'word') return;
+
+  pushIssue(
+    `msc-local-syn-homog-sub-${commaIdx}`,
+    'punctuation',
+    prevTok.start,
+    sub2.end,
+    text.slice(prevTok.start, sub2.end),
+    [`${prevTok.text} ${coord.text} ${sub2.text}`],
+    `Между однородными придаточными с одиночным союзом «${coord.lower}» запятая не ставится.`
+  );
+}
+
+// =============================================================================
+// P8: Compound sentence (ССП) with a shared sentence-initial time/place adverbial (Розенталь § 30.2)
+// =============================================================================
+function checkSharedAdverbialSSP(
+  tokens: SynToken[],
+  i: number,
+  text: string,
+  pushIssue: PushSyntaxIssue
+): void {
+  const atSentenceStart =
+    i === 0 || (tokens[i - 1]?.kind === 'punct' && /^[.!?\n]$/.test(tokens[i - 1].text));
+  if (!atSentenceStart) return;
+
+  // Match unambiguous sentence-initial time/place adverbial (1, 2, or 3 words) WITHOUT a comma after it
+  let advEnd = -1;
+  const w0 = tokens[i].lower;
+  const w1 = tokens[i + 1]?.kind === 'word' ? tokens[i + 1].lower : '';
+  const w2 = tokens[i + 2]?.kind === 'word' ? tokens[i + 2].lower : '';
+
+  if (w1 && w2 && SHARED_PP_THREE.has(`${w0} ${w1} ${w2}`)) {
+    advEnd = i + 2;
+  } else if (w1 && SHARED_PP_TWO.has(`${w0} ${w1}`)) {
+    advEnd = i + 1;
+  } else if (SHARED_TIME_PLACE_ADVS.has(w0)) {
+    advEnd = i;
+  }
+  if (advEnd < 0) return;
+
+  // Must NOT be followed by a comma (detached/parenthetical) or subordinating conjunction
+  const afterAdv = tokens[advEnd + 1];
+  if (!afterAdv || afterAdv.kind !== 'word') return;
+  if (HOMOG_SUBORD_CONJS.has(afterAdv.lower) || afterAdv.lower === 'и' || afterAdv.lower === 'а' || afterAdv.lower === 'но') {
+    return;
+  }
+
+  // Scan Clause 1 up to «, и»: must contain a finite indicative verb, NO inner commas, NO subordinators
+  let seenVerb1 = false;
+  let commaIdx = -1;
+  for (let k = advEnd + 1; k < Math.min(tokens.length - 3, advEnd + 10); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',') commaIdx = k;
+      break;
+    }
+    if (HOMOG_SUBORD_CONJS.has(tk.lower) || tk.lower === 'но' || tk.lower === 'а' || tk.lower === 'и') return;
+    if (isIndicativeVerb(tk)) seenVerb1 = true;
+  }
+  if (!seenVerb1 || commaIdx < 0) return;
+
+  const conj = tokens[commaIdx + 1];
+  const c2Start = tokens[commaIdx + 2];
+  if (!conj || conj.kind !== 'word' || conj.lower !== 'и') return;
+  if (!c2Start || c2Start.kind !== 'word') return;
+  if (BREAKS_SHARED_ADV.has(c2Start.lower) || HOMOG_SUBORD_CONJS.has(c2Start.lower)) return;
+
+  // Guard (Розенталь § 30.2): if Clause 2 has a personal pronoun agent («я/мы/ты/вы/он/она/они»)
+  // after a perfective verb in Clause 1 («К вечеру усталость прошла, и мы доделали работу»),
+  // the relation is sequential / cause-effect rather than simultaneous sharing -> comma IS needed!
+  const c1HasPerf = tokens
+    .slice(advEnd + 1, commaIdx)
+    .some((tk) => tk.kind === 'word' && cleanParses(tk.parses).some((p) => p.tag.POS === 'VERB' && p.tag.stat.includes('perf')));
+
+  // Scan Clause 2: must have a nominative subject + finite indicative verb (or pred),
+  // NO own time/place adverbial breaking sharing, and NO repeating «и»
+  let seenSubj2 = false;
+  let seenVerb2 = false;
+  let c2HasPersonalPronoun = false;
+  for (let k = commaIdx + 2; k < Math.min(tokens.length, commaIdx + 12); k++) {
+    const tk = tokens[k];
+    if (tk.kind === 'punct') {
+      if (tk.text === ',' && tokens[k + 1]?.lower === 'и') return;
+      break;
+    }
+    if (BREAKS_SHARED_ADV.has(tk.lower) || HOMOG_SUBORD_CONJS.has(tk.lower)) return;
+    if (NOM_PERSONAL_PRONOUNS.has(tk.lower)) {
+      seenSubj2 = true;
+      c2HasPersonalPronoun = true;
+    } else if (isContentNoun(tk) && cleanParses(tk.parses).some((p) => normalizeCase(p.tag.CAse) === 'nomn')) {
+      seenSubj2 = true;
+    }
+    if (isIndicativeVerb(tk)) seenVerb2 = true;
+  }
+  if (!seenSubj2 || !seenVerb2) return;
+  if (c1HasPerf && c2HasPersonalPronoun) return;
+
+  const prevTok = tokens[commaIdx - 1];
+  if (!prevTok || prevTok.kind !== 'word') return;
+
+  pushIssue(
+    `msc-local-syn-shared-ssp-${commaIdx}`,
+    'punctuation',
+    prevTok.start,
+    conj.end,
+    text.slice(prevTok.start, conj.end),
+    [`${prevTok.text} ${conj.text}`],
+    'В сложносочинённом предложении с общим второстепенным членом запятая перед союзом «и» не ставится.'
   );
 }

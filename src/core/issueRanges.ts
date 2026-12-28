@@ -146,7 +146,7 @@ export function isBatchFixable(issue: TextIssue): boolean {
   if (/^msc-local-(?:layout-|mix-|dup-|gram-|morph-|word-break-|sp-known-)/.test(issue.id)) {
     return issue.replacements.length === 1;
   }
-  if (/^msc-local-syn-(?:gov|sv|prep-agr|coord-subj|abbr|form|homophone|prod|neg)-/.test(issue.id)) return issue.replacements.length === 1;
+  if (/^msc-local-syn-(?:gov|sv|prep-agr|coord-subj|abbr|form|homophone|prod|neg|num)-/.test(issue.id)) return issue.replacements.length === 1;
   if (issue.id.startsWith('msc-local-syn-tsya-')) {
     return issue.replacements.length === 1 && from.replace(/ть?ся$/i, '') === fix.replace(/ть?ся$/i, '');
   }
