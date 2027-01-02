@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MakeSenseCheck",
-  "version": "2.10.1",
+  "version": "2.10.2",
   "description": "Проверка орфографии, пунктуации, логики и стиля на русском языке",
   "icons": {
     "16": "icons/icon-16.png",
@@ -30,13 +30,17 @@
       "matches": ["<all_urls>"],
       "js": ["content-loader.js"],
       "run_at": "document_idle",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     },
     {
       "matches": ["<all_urls>"],
       "js": ["content-bridge.js"],
       "run_at": "document_idle",
       "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
       "world": "MAIN"
     }
   ],

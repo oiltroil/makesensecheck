@@ -1,6 +1,18 @@
-# Состояние MakeSenseCheck 2.10.1
+# Состояние MakeSenseCheck 2.10.2
 
-Срез от 2 января 2027 года (релиз `2.10.1`, собран поверх `2.10.0` `087382551eb81bd62e2d59abd446eaba237d2334`). История версий описана в [истории](../CHANGELOG.md). Перед продолжением проверь текущий HEAD и локальные изменения.
+Срез от 2 января 2027 года (релиз `2.10.2`, собран поверх `2.10.1` `87b5389`). История версий описана в [истории](../CHANGELOG.md). Перед продолжением проверь текущий HEAD и локальные изменения.
+
+## Релиз 2.10.2 (исправления по итогам полевого UX- и живого ИИ-аудита)
+
+- **Полевой UX и реальные редакторы (`manifest.json`, `loader.ts`, `useOverlayGeometry.ts`, `useSurfaceDark.ts`, `badgeAnchor.ts`, `IssuesDrawer.tsx`, `cssHighlights.ts`, `geometry.ts`, `fragmentMatcher.ts`):**
+  - В `manifest.json` добавлены `match_about_blank: true` и `match_origin_as_fallback: true` на `content-loader.js` и `content-bridge.js`, чтобы расширение работало в `srcdoc`/`about:blank` iframe-редакторах (CKEditor 4, TinyMCE classic, хелпдески), а `IssuesDrawer.tsx` безопасно сжимается внутри компактных iframe.
+  - В `useOverlayGeometry.ts` исправлена проверка перекрытия `isFieldOccludedByModal` для редакторов в открытом Shadow DOM (`getDeepElementFromPoint` + `isSameOrShadowAncestor`) и расширен `MutationObserver` на `aria-autocomplete`, `aria-haspopup`, `list`, `enterkeyhint`, `data-test-id`, `data-testid`.
+  - В `useSurfaceDark.ts` `parseColorLuminance` теперь поддерживает современные CSS-цвета (`oklch()`, `oklab()`, `lab()`, `lch()`, `color(srgb|display-p3)`, `hsl()` и space-синтаксис `rgb()`), устраняя светлый оверлей на тёмных сайтах Tailwind v4.
+  - В `badgeAnchor.ts` при положении поля у верхнего края экрана (`top < 36px`) и наличии места снизу бейдж переворачивается под поле (`fieldRect.bottom + 6`) вместо перекрытия первой строки.
+  - В `loader.ts` (3,81 КБ) добавлен ранний пропуск `<input type="search">`, комбобоксов, автодополнения и редакторов кода без подгрузки 395 КБ `content-ui.js`.
+  - В `cssHighlights.ts`, `geometry.ts` и `fragmentMatcher.ts` добавлена нормализация `&nbsp;` (`\u00A0`), чтобы подчёркивания ИИ не пропадали на фразах с неразрывными пробелами, а пустые замены `&nbsp; → ' '` отсеивались.
+- **Живой ИИ-слой (`prompts.ts`, `benchmark/llm-eval.mjs`):**
+  - В `prompts.ts` закреплены минимальный размер `originalFragment` (1–3 слова), проверка противоречий фактов/статусов между предложениями `[S1]/[S2]` с сохранением готовых замен для явных ошибок, защита живых разговорных/эмпатичных фраз в `style` и `logic` и отказ от правок вариативных дефисов в заимствованных названиях напитков/блюд; в `llm-eval.mjs` синхронизирован потолок `maxTokens` (`1024..3600`). Принудительный `reasoning_effort: 'low'` на `deepseek-flash` проверен вживую и намеренно отклонён, так как урезание рассуждений ухудшало русскую орфографию модели.
 
 ## Релиз 2.10.1 (словарь городов/кофейной лексики, защита служебных полей, ИИ-правки, хелпдески и компактный тост)
 
@@ -106,7 +118,7 @@
   - Нулевой прогон `v2.9.0` без подгонки ([exam-2026-v2.9.0.json](../benchmark/results/exam-2026-v2.9.0.json)): **MakeSenseCheck 2.9.0 (офлайн)** — Exact-Edit F1 **74,92%** (324/500 полностью, 11/500 чистых задето, FPR 2,20%, по орфографии F1 **79,88%** при FPR 1,40%, 1,0 с); **Яндекс.Спеллер (онлайн)** — общий F1 58,07% / орфография F1 71,49% (FPR 2,80%); **LanguageTool 6.6 (локальный)** — общий F1 47,16% / орфография F1 53,77% (FPR 10,40%, 133,5 с); **nspell 2.1.5** — общий F1 26,69% / орфография F1 31,30% (FPR 30,20%).
   - Релиз `2.9.1` (`3a65ea9`): `exam-2026` Exact-Edit F1 **83,99%** (389/500 полностью, **0/500 чистых задето, FPR 0,00%**, орфография F1 82,75%, пунктуация F1 86,39%, логика F1 83,58%, стиль F1 95,24%, batch 274/500, 0/500 чистых задето при Precision 97,37%, 0,96 с).
 - Тестовые редакторы и имитация ответов ИИ не подтверждают работу всех версий внешних сервисов. Повторный запуск `benchmark/replay.mjs` воспроизводит архивные ответы, включая LanguageTool 6.6.
-- В рабочей папке `docs/makesensecheck.zip` содержит `2.10.1`, как и `docs/release-meta.json` (41 файл, CRC32 OK, включает `licenses/nspell.txt`, без `prediction-suffixes-*.dawg`, без `window.`/`document.`/`import(` в `background.js`). Размер 6 044 252 байт (5,76 МБ), SHA-256 `d0cd67a36f5b49d7bef07c5ba0faaf17b87f129e520db73d99f47a22aaa781e4`.
-- Локальная проверка на Windows на релизной сборке `2.10.1`: `dict:validate` OK, `benchmark:quality` (`dev` F1 **94,85%**, `holdout` F1 **94,18%**, `blind` F1 **94,92%**, 0 испорченных чистых), 1 517/1 517 модульных (33 файла) и 69/69 браузерных тестов Playwright Chromium (включая 13 тестов `e2e/landing.spec.ts` на пересобранном `docs/index.html`, 8 тестов реальных npm-редакторов и новые проверки служебных полей, панели «Синонимы» и хелпдесков), `eval` (0 FP / 552 чистых, 201/201 ошибок), `verify.py`, `score.test.mjs`, `replay.mjs`, `git diff --check`. Статус GitHub Actions для `2.10.1` проверяется после отправки в `main`.
+- В рабочей папке `docs/makesensecheck.zip` содержит `2.10.2`, как и `docs/release-meta.json` (41 файл, CRC32 OK, включает `licenses/nspell.txt`, без `prediction-suffixes-*.dawg`, без `window.`/`document.`/`import(` в `background.js`). Размер 6 045 920 байт (5,77 МБ), SHA-256 `60ce44b84f78aea600cbac76fd99c6204427abee9b1e90e0d0dd5347fbabdb83`.
+- Локальная проверка на Windows на релизной сборке `2.10.2`: `npm run qa:agent` — 1 519/1 519 модульных (33 файла), `eval` (0 FP / 552 чистых, 201/201 ошибок) и 70/70 браузерных тестов Playwright Chromium (включая 13 тестов `e2e/landing.spec.ts` на пересобранном `docs/index.html`, 8 тестов реальных npm-редакторов и новые проверки Shadow DOM, `srcdoc` iframe, `oklch()`, верхнего бейджа и `<input type="search">`), `verify.py`, `score.test.mjs`, `replay.mjs`, `git diff --check`, плюс живая проверка на `deepseek-flash` (4/4 целевых сценария за 2,0–2,9 с). Статус GitHub Actions для `2.10.2` проверяется после отправки в `main`.
 
 [Карта кода](ARCHITECTURE.md) · [Приоритеты](ROADMAP.md) · [Правила работы](../AGENTS.md)

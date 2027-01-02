@@ -5,6 +5,7 @@ import {
   createContentEditableRanges,
   type EditableElement,
   isTextInputElement,
+  textsEquivalent,
 } from './fieldAdapter';
 
 export interface IssueRect {
@@ -401,8 +402,8 @@ export function computeIssueRects(
     const rangePlain = range.toString().replace(/[\u200B-\u200D\uFEFF]/g, '');
     if (
       iss.originalFragment &&
-      rangePlain !== iss.originalFragment &&
-      rangePlain.replace(/\r?\n/g, '\n') !== iss.originalFragment
+      !textsEquivalent(rangePlain, iss.originalFragment) &&
+      !textsEquivalent(rangePlain.replace(/\r?\n/g, '\n'), iss.originalFragment)
     ) {
       continue;
     }

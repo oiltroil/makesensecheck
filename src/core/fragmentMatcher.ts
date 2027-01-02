@@ -145,7 +145,10 @@ export function anchorIssuesToText(
     const letter = /[\p{L}\p{N}_]/u;
     if ((letter.test(actualFragment[0]) && letter.test(fullText[loc.startOffset - 1] ?? '')) ||
         (letter.test(actualFragment.at(-1)!) && letter.test(fullText[loc.endOffset] ?? ''))) continue;
-    const finalReplacements = cleanedReplacements.filter((r) => r !== actualFragment);
+    const actualNorm = actualFragment.replace(/\u00A0/g, ' ');
+    const finalReplacements = cleanedReplacements.filter(
+      (r) => r !== actualFragment && r.replace(/\u00A0/g, ' ') !== actualNorm
+    );
     // Compare with the real text too, since an anchor may normalize ё or quotes.
     if (!finalReplacements.length && (raw.category !== 'logic' || raw.replacements.length > 0)) continue;
 

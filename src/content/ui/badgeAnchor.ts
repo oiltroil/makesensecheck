@@ -18,7 +18,14 @@ export function computeBadgeAnchor(
 ): BadgeAnchor {
   const viewportW = document.documentElement.clientWidth || window.innerWidth;
   const rawTop = fieldRect.top - BADGE_HEIGHT - 6;
-  const top = Math.max(8, Math.min(window.innerHeight - BADGE_HEIGHT - 8, rawTop));
+  const belowTop = fieldRect.bottom + 6;
+  const maxTop = Math.max(8, window.innerHeight - BADGE_HEIGHT - 8);
+  // Prefer above the field; if the field sits near the top edge (rawTop < 8) and there is room
+  // below, flip under the field instead of overlapping line 1 of text.
+  const top =
+    rawTop < 8 && belowTop <= maxTop
+      ? Math.max(8, belowTop)
+      : Math.max(8, Math.min(maxTop, rawTop));
   let right = Math.max(
     12,
     Math.min(viewportW - estimatedBadgeWidth - 8, viewportW - fieldRect.right + 4)

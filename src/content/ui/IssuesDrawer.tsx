@@ -125,7 +125,8 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
   const anchor = computeBadgeAnchor(fieldRect);
   const { viewportW, top: badgeTop, height: badgeHeight, right: badgeRight } = anchor;
   const panelWidth = Math.min(380, Math.max(1, viewportW - 20));
-  const maxPanelHeight = Math.min(480, window.innerHeight - 40);
+  const maxPanelHeight = Math.max(72, Math.min(480, window.innerHeight - 16));
+  const minPanelHeight = Math.min(180, maxPanelHeight);
   const clampedRight = Math.min(badgeRight, Math.max(10, viewportW - panelWidth - 10));
 
   // Avoid covering the active editable text field whenever viewport geometry allows.
@@ -135,34 +136,35 @@ export const IssuesDrawer: React.FC<IssuesDrawerProps> = ({
 
   let positionStyle: React.CSSProperties;
   if (spaceRightOfField >= panelWidth) {
-    const sideTop = Math.max(10, Math.min(window.innerHeight - 240, fieldRect.top));
+    const sideTop = Math.max(8, Math.min(Math.max(8, window.innerHeight - minPanelHeight - 8), fieldRect.top));
     positionStyle = {
       top: `${sideTop}px`,
       left: `${Math.min(viewportW - panelWidth - 10, fieldRect.right + 10)}px`,
       width: `${panelWidth}px`,
-      maxHeight: `${Math.max(180, Math.min(maxPanelHeight, window.innerHeight - sideTop - 10))}px`,
+      maxHeight: `${Math.max(minPanelHeight, Math.min(maxPanelHeight, window.innerHeight - sideTop - 8))}px`,
     };
   } else if (spaceBelowField >= 220) {
     positionStyle = {
       top: `${fieldRect.bottom + 8}px`,
       right: `${clampedRight}px`,
       width: `${panelWidth}px`,
-      maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceBelowField))}px`,
+      maxHeight: `${Math.max(minPanelHeight, Math.min(maxPanelHeight, spaceBelowField))}px`,
     };
   } else if (spaceAboveField >= 220) {
     positionStyle = {
-      bottom: `${Math.max(10, window.innerHeight - badgeTop + 8)}px`,
+      bottom: `${Math.max(8, window.innerHeight - badgeTop + 8)}px`,
       right: `${clampedRight}px`,
       width: `${panelWidth}px`,
-      maxHeight: `${Math.max(180, Math.min(maxPanelHeight, spaceAboveField))}px`,
+      maxHeight: `${Math.max(minPanelHeight, Math.min(maxPanelHeight, spaceAboveField))}px`,
     };
   } else {
-    const fallbackBelow = Math.max(0, window.innerHeight - (badgeTop + badgeHeight + 8) - 10);
+    const fallbackTop = Math.max(8, Math.min(Math.max(8, window.innerHeight - minPanelHeight - 8), badgeTop + badgeHeight + 6));
+    const fallbackBelow = Math.max(minPanelHeight, window.innerHeight - fallbackTop - 8);
     positionStyle = {
-      top: `${Math.min(window.innerHeight - 160, badgeTop + badgeHeight + 8)}px`,
+      top: `${fallbackTop}px`,
       right: `${clampedRight}px`,
       width: `${panelWidth}px`,
-      maxHeight: `${Math.max(180, Math.min(maxPanelHeight, fallbackBelow))}px`,
+      maxHeight: `${Math.min(maxPanelHeight, fallbackBelow)}px`,
     };
   }
 

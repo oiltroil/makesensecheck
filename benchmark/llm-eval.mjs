@@ -285,7 +285,7 @@ async function evaluateRow(row) {
           geminiSchema: engine.GEMINI_CHECK_SCHEMA,
           jsonSchema: engine.OLLAMA_CHECK_SCHEMA,
           temperature: 0,
-          maxTokens: Math.min(1400, Math.max(350, row.text.length * 2 + 250)),
+          maxTokens: Math.min(3600, Math.max(1024, row.text.length * 3 + 600)),
           timeoutMs,
         },
         (raw) => {

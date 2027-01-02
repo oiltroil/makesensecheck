@@ -201,4 +201,42 @@ it('системный промпт защищает заглавную в на�
   );
   expect(prompt).toContain('в начале предложения первое слово всегда пишется с заглавной буквы');
   expect(prompt).toContain('не меняй время/вид грамматически верных глаголов');
+  expect(prompt).toContain('минимальная дословная подстрока');
+  expect(prompt).toContain('между соседними предложениями [S1]/[S2]');
+  expect(prompt).toContain('ни в style, ни в logic');
+  expect(prompt).toContain('вариативное дефисное или раздельное написание');
+});
+
+it('anchorIssuesToText отбрасывает пустую замену &nbsp; на обычный пробел, но сохраняет реальную правку рядом с &nbsp;', () => {
+  const nbspText = 'Мы проверили\u00A0ошыбка в заказе.';
+  const noopOnly = anchorIssuesToText(
+    [
+      {
+        id: 'ai-nbsp-noop',
+        category: 'punctuation',
+        originalFragment: 'проверили ошыбка',
+        contextSnippet: 'Мы проверили ошыбка',
+        replacements: ['проверили ошыбка'],
+        explanation: 'Пробел.',
+      },
+    ],
+    nbspText
+  );
+  expect(noopOnly).toEqual([]);
+
+  const realFix = anchorIssuesToText(
+    [
+      {
+        id: 'ai-nbsp-real',
+        category: 'spelling',
+        originalFragment: 'проверили ошыбка',
+        contextSnippet: 'Мы проверили ошыбка',
+        replacements: ['проверили ошибка'],
+        explanation: 'Опечатка.',
+      },
+    ],
+    nbspText
+  );
+  expect(realFix).toHaveLength(1);
+  expect(realFix[0].replacements).toEqual(['проверили ошибка']);
 });

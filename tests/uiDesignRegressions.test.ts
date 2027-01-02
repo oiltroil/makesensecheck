@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { BADGE_HEIGHT, computeBadgeAnchor } from '../src/content/ui/badgeAnchor';
+import { parseColorLuminance } from '../src/content/hooks/useSurfaceDark';
 
 const ROOT = resolve(__dirname, '..');
 
@@ -47,7 +48,7 @@ describe('UI design tokens and Phase 1-2 regressions', () => {
       expect(anchor.top).toBe(140 - BADGE_HEIGHT - 6);
       expect(anchor.right).toBe(1280 - 700 + 4);
 
-      // Edge case near top of viewport clamps at 8px instead of going off-screen
+      // Field near top edge with room below flips underneath instead of overlapping line 1
       const topField = {
         left: 100,
         top: 10,
@@ -56,12 +57,37 @@ describe('UI design tokens and Phase 1-2 regressions', () => {
         width: 600,
         height: 110,
       } as DOMRect;
-      const clamped = computeBadgeAnchor(topField, 56);
+      const flipped = computeBadgeAnchor(topField, 56);
+      expect(flipped.top).toBe(126);
+
+      // Full-viewport-height field with no room above or below clamps safely at 8px
+      const fullHeightField = {
+        left: 100,
+        top: 10,
+        right: 700,
+        bottom: 790,
+        width: 600,
+        height: 780,
+      } as DOMRect;
+      const clamped = computeBadgeAnchor(fullHeightField, 56);
       expect(clamped.top).toBe(8);
     } finally {
       vi.stubGlobal('window', prevWindow);
       vi.stubGlobal('document', prevDocument);
     }
+  });
+
+  it('parseColorLuminance корректно определяет тёмный и светлый фон в rgb, oklch, oklab, lab и color(srgb)', () => {
+    expect(parseColorLuminance('oklch(0.18 0.01 260)')).toBeLessThan(135);
+    expect(parseColorLuminance('oklch(0.95 0.01 260)')).toBeGreaterThanOrEqual(135);
+    expect(parseColorLuminance('oklch(0.18 0.01 260 / 0.05)')).toBeNull();
+    expect(parseColorLuminance('oklab(0.2 -0.01 -0.02)')).toBeLessThan(135);
+    expect(parseColorLuminance('lab(20 0 0)')).toBeLessThan(135);
+    expect(parseColorLuminance('color(srgb 0.1 0.1 0.12)')).toBeLessThan(135);
+    expect(parseColorLuminance('color(srgb 0.96 0.95 0.92)')).toBeGreaterThanOrEqual(135);
+    expect(parseColorLuminance('rgb(24 24 27 / 1)')).toBeLessThan(135);
+    expect(parseColorLuminance('rgba(255, 255, 255, 0)')).toBeNull();
+    expect(parseColorLuminance('transparent')).toBeNull();
   });
 
   it('ContextCheckModal exposes dialog semantics, Escape close, and fallback label for empty-string deletion', () => {

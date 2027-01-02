@@ -258,3 +258,75 @@ test('Хелпдеск-редактор с &nbsp; вокруг эмодзи и �
   await undo().click();
   await expect(rich).toContainText('Мы проверили ошыбка');
 });
+
+test('Работает в открытом Shadow DOM, srcdoc-iframe и на тёмном oklch-фоне, не грузит UI на type=search и не перекрывает верхнюю строку', async () => {
+  await context.route('http://127.0.0.1/field-audit-regressions', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><html lang="ru"><meta charset="utf-8">
+      <style>
+        body { margin: 0; font-family: sans-serif; background: #fff; }
+        #sticky { position: fixed; top: 8px; left: 20px; width: 320px; height: 48px; }
+        #search { display: block; margin: 90px 20px 16px; width: 300px; height: 36px; }
+        .oklch-dark { background: oklch(0.18 0.01 260); padding: 16px; margin: 16px 20px; }
+        .oklch-dark textarea { background: transparent; color: #f5f5f5; width: 360px; height: 60px; }
+        #shadow-wrap { margin: 16px 20px; }
+        iframe { display: block; margin: 16px 20px; width: 460px; height: 140px; border: 1px solid #999; }
+      </style>
+      <textarea id="sticky"></textarea>
+      <input id="search" type="search" placeholder="Поиск" />
+      <div class="oklch-dark"><textarea id="oklch-ta"></textarea></div>
+      <div id="shadow-wrap"></div>
+      <iframe id="srcdoc-ed" srcdoc="<!doctype html><html lang='ru'><body contenteditable='true' style='margin:8px;min-height:90px'>Мы проверили ошыбка в заявке.</body></html>"></iframe>
+      <script>
+        const sr = document.getElementById('shadow-wrap').attachShadow({ mode: 'open' });
+        sr.innerHTML = '<style>textarea{width:360px;height:60px;display:block}</style><textarea id="s-ta"></textarea>';
+      </script>
+    </html>`,
+  }));
+
+  // 1. <input type="search"> must NOT even mount #msc-shadow-host
+  await page.goto('http://127.0.0.1/field-audit-regressions');
+  await page.locator('#search').fill('Ошыбка');
+  await page.waitForTimeout(350);
+  await expect(page.locator('#msc-shadow-host')).toHaveCount(0);
+
+  // 2. Open Shadow DOM <textarea> mounts badge, fixes typo, and supports Undo
+  const sTa = page.locator('#shadow-wrap >> #s-ta');
+  await sTa.fill('Это ошыбка.');
+  await openIssues();
+  await fix().click();
+  await expect(sTa).toHaveValue('Это ошибка.');
+  await undo().click();
+  await expect(sTa).toHaveValue('Это ошыбка.');
+
+  // 3. oklch() dark surface switches overlay into dark theme
+  const oklchTa = page.locator('#oklch-ta');
+  await oklchTa.fill('Это ошыбка.');
+  await expect(badge()).toContainText('1', { timeout: 10_000 });
+  const isDark = await page.evaluate(() =>
+    document.getElementById('msc-shadow-host')?.shadowRoot?.querySelector('.msc-root')?.classList.contains('dark')
+  );
+  expect(isDark).toBe(true);
+
+  // 4. Sticky field near top edge (top: 8px) flips badge BELOW field instead of covering line 1
+  const sticky = page.locator('#sticky');
+  await sticky.fill('Это ошыбка.');
+  await expect(badge()).toContainText('1', { timeout: 10_000 });
+  const overlap = await page.evaluate(() => {
+    const f = document.getElementById('sticky')!.getBoundingClientRect();
+    const b = document.getElementById('msc-shadow-host')!.shadowRoot!.querySelector('[data-msc-badge]')!.getBoundingClientRect();
+    return { badgeTop: b.top, fieldBottom: f.bottom };
+  });
+  expect(overlap.badgeTop).toBeGreaterThanOrEqual(overlap.fieldBottom);
+
+  // 5. srcdoc <iframe> WYSIWYG editor mounts badge and applies replacement
+  const frame = page.frameLocator('#srcdoc-ed');
+  const frameBody = frame.locator('body');
+  await frameBody.click();
+  await frameBody.dispatchEvent('input');
+  const frameBadge = frame.locator('#msc-shadow-host [data-msc-badge="true"]');
+  await expect(frameBadge).toContainText('1', { timeout: 10_000 });
+  await frameBadge.click();
+  await frame.locator('#msc-shadow-host button', { hasText: 'Исправить всё' }).click();
+  await expect(frameBody).toContainText('Мы проверили ошибка в заявке.');
+});

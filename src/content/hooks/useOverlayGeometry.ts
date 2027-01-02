@@ -33,6 +33,40 @@ interface UseOverlayGeometryOptions {
   onOccluded: () => void;
 }
 
+function isSameOrShadowAncestor(container: Node, target: Node): boolean {
+  let cur: Node | null = target;
+  let depth = 0;
+  while (cur && depth < 32) {
+    if (cur === container) return true;
+    if (cur.parentNode) {
+      cur = cur.parentNode;
+    } else if (typeof ShadowRoot !== 'undefined' && cur instanceof ShadowRoot) {
+      cur = cur.host;
+    } else {
+      break;
+    }
+    depth++;
+  }
+  return false;
+}
+
+function getDeepElementFromPoint(doc: Document, x: number, y: number): Element | null {
+  let topEl = doc.elementFromPoint(x, y);
+  let depth = 0;
+  while (
+    topEl?.shadowRoot &&
+    topEl.id !== 'msc-shadow-host' &&
+    typeof topEl.shadowRoot.elementFromPoint === 'function' &&
+    depth < 12
+  ) {
+    const inner = topEl.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === topEl) break;
+    topEl = inner;
+    depth++;
+  }
+  return topEl;
+}
+
 export function useOverlayGeometry({
   activeField,
   activeFieldRef,
@@ -106,12 +140,18 @@ export function useOverlayGeometry({
       [(visLeft + visRight) / 2, (visTop + visBottom) / 2],
       [visLeft + Math.min(18, (visRight - visLeft) / 3), visTop + Math.min(12, (visBottom - visTop) / 3)],
     ];
+    const doc = el.ownerDocument || document;
     let occludedCount = 0;
     for (const [x, y] of points) {
-      const topEl = document.elementFromPoint(x, y);
+      const topEl = getDeepElementFromPoint(doc, x, y);
       if (!topEl) continue;
       if (topEl.id === 'msc-shadow-host') continue;
-      if (topEl !== el && !el.contains(topEl) && !topEl.contains(el)) {
+      if (
+        topEl !== el &&
+        !el.contains(topEl) &&
+        !topEl.contains(el) &&
+        !isSameOrShadowAncestor(topEl, el)
+      ) {
         occludedCount++;
       }
     }
@@ -224,6 +264,7 @@ export function useOverlayGeometry({
       attributeFilter: [
         'contenteditable', 'type', 'disabled', 'readonly', 'autocomplete',
         'inputmode', 'data-msc-ignore', 'name', 'id', 'aria-label', 'role', 'placeholder',
+        'aria-autocomplete', 'aria-haspopup', 'list', 'enterkeyhint', 'data-test-id', 'data-testid',
       ],
       childList: rich,
       subtree: rich,

@@ -1,6 +1,11 @@
 import { issueMark } from '../../core/issueRanges';
 import type { IssueCategory, TextIssue } from '../../types';
-import { createContentEditableRanges, type EditableElement, isTextInputElement } from './fieldAdapter';
+import {
+  createContentEditableRanges,
+  type EditableElement,
+  isTextInputElement,
+  textsEquivalent,
+} from './fieldAdapter';
 import type { IssueRect } from './geometry';
 
 const HIGHLIGHT_NAMES: Record<IssueCategory, string> = {
@@ -125,8 +130,8 @@ export function syncCssHighlights(
     const rangePlain = range.toString().replace(/[\u200B-\u200D\uFEFF]/g, '');
     if (
       item.originalFragment &&
-      rangePlain !== item.originalFragment &&
-      rangePlain.replace(/\r?\n/g, '\n') !== item.originalFragment
+      !textsEquivalent(rangePlain, item.originalFragment) &&
+      !textsEquivalent(rangePlain.replace(/\r?\n/g, '\n'), item.originalFragment)
     ) {
       continue;
     }

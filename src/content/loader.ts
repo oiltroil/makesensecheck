@@ -5,6 +5,9 @@
  */
 const IGNORED_INPUT_TYPES = new Set([
   'password',
+  'search',
+  'email',
+  'url',
   'hidden',
   'checkbox',
   'radio',
@@ -24,6 +27,15 @@ const IGNORED_INPUT_TYPES = new Set([
   'tel',
 ]);
 
+const IGNORED_ROLES = new Set(['searchbox', 'combobox', 'spinbutton', 'slider']);
+const IGNORED_INPUTMODES = new Set(['numeric', 'decimal', 'tel', 'email', 'url', 'none']);
+const IGNORED_ARIA_AUTO = new Set(['list', 'both', 'inline']);
+const IGNORED_ARIA_POPUP = new Set(['listbox', 'grid', 'tree', 'menu', 'dialog', 'true']);
+const IGNORED_ENTERKEYHINTS = new Set(['search', 'go']);
+const CODE_SELECTOR = '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor, .prism-editor, pre, code';
+const UTILITY_INPUT_RE =
+  /\b(search|query|filter|login|username|otp|pin|sms|promo|coupon|captcha|postcode|zip|phone|email|cvv|cvc|origin|destination|departure|arrival|airport|city|region|location|address|geosuggest|suggest|autocomplete|typeahead|datepicker|calendar|flight|hotel|passenger|route|station|metro|finder|lookup)\b|поиск|логин|парол|промокод|капч|откуда|куда|город|регион|адрес|метро|аэропорт|станци|вокзал|маршрут|найти|искать|когда|обратно|вылет|прил[ёе]т|заезд|выезд|пассажир|фильтр/i;
+
 function getDeepTarget(e: Event): EventTarget | null {
   if (typeof e.composedPath === 'function') {
     const path = e.composedPath();
@@ -38,6 +50,10 @@ function isLikelyEditable(target: EventTarget | null): boolean {
     node = node.parentElement;
   }
   if (!(node instanceof HTMLElement)) return false;
+  if (node.getAttribute('data-msc-ignore') === 'true') return false;
+  if (node.closest(CODE_SELECTOR)) return false;
+  if (IGNORED_ROLES.has((node.getAttribute('role') || '').toLowerCase())) return false;
+  if (IGNORED_INPUTMODES.has((node.getAttribute('inputmode') || '').toLowerCase())) return false;
 
   if (node instanceof HTMLTextAreaElement) {
     return !node.readOnly && !node.disabled;
@@ -45,7 +61,23 @@ function isLikelyEditable(target: EventTarget | null): boolean {
   if (node instanceof HTMLInputElement) {
     if (node.readOnly || node.disabled) return false;
     const type = (node.type || 'text').toLowerCase();
-    return !IGNORED_INPUT_TYPES.has(type);
+    if (IGNORED_INPUT_TYPES.has(type)) return false;
+    if (node.getAttribute('spellcheck') === 'false') return false;
+    if (node.hasAttribute('list')) return false;
+    if (node.closest('[role="search"], [role="combobox"]')) return false;
+    if (IGNORED_ARIA_AUTO.has((node.getAttribute('aria-autocomplete') || '').toLowerCase())) return false;
+    if (IGNORED_ARIA_POPUP.has((node.getAttribute('aria-haspopup') || '').toLowerCase())) return false;
+    if (IGNORED_ENTERKEYHINTS.has((node.getAttribute('enterkeyhint') || '').toLowerCase())) return false;
+    const hint = [
+      node.name,
+      node.id,
+      node.placeholder,
+      node.getAttribute('aria-label') || '',
+      node.getAttribute('data-test-id') || '',
+      node.getAttribute('data-testid') || '',
+    ].join(' ');
+    if (hint && UTILITY_INPUT_RE.test(hint)) return false;
+    return true;
   }
   if (node.isContentEditable) return true;
   if (node.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"]')) {
