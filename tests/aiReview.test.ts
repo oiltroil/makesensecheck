@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { mergeReviewedIssues } from '../src/core/issueRanges';
 import { anchorIssuesToText } from '../src/core/fragmentMatcher';
 import { respectFinalPeriod, reviewAiIssue, rewriteRisk } from '../src/core/aiReview';
+import { buildDeepCheckSystemPrompt } from '../src/core/prompts';
 import { parseCheckResponseJson } from '../src/providers/jsonParser';
 import type { IssueCategory } from '../src/types';
 
@@ -154,4 +155,50 @@ it('восстанавливает валидные замечания из об
 
   expect(() => parseCheckResponseJson('{"issues":[{"category":"spelling","originalFragment":"cut')).toThrow();
   expect(() => parseCheckResponseJson('{"issues":[{}]}')).toThrow();
+});
+
+it('сохраняет заглавную «Вы» в начале предложения при пользовательском правиле строчного «вы», но разрешает строчную в середине', () => {
+  // Reproduction: sentence-initial "Вы" after greeting/newline or at index 0 must NOT be lowercased
+  const afterGreeting = 'Добрый вечер, Мария!\nВы были правы. В этой пекарне используем миндальное молоко.';
+  expect(
+    check(
+      afterGreeting,
+      'Вы были правы.',
+      ['вы были правы.'],
+      'spelling',
+      false,
+      'По вашему правилу «вы» пишется со строчной буквы.'
+    )
+  ).toBeNull();
+
+  expect(
+    check('Вы были правы.', 'Вы были правы.', ['вы были правы.'], 'spelling')
+  ).toBeNull();
+
+  expect(
+    check('Спасибо! «Вы были правы»', '«Вы были правы»', ['«вы были правы»'], 'spelling')
+  ).toBeNull();
+
+  // If AI fixed a real typo AND mistakenly lowercased sentence-initial "Вы", keep the typo fix with capital "Вы"
+  expect(
+    check('Добрый день!\nВы ошыблись в дате.', 'Вы ошыблись', ['вы ошиблись'], 'spelling')?.replacements
+  ).toEqual(['Вы ошиблись']);
+
+  // Negative control: mid-sentence "Вы" -> "вы" stays allowed under custom lowercase rule
+  expect(
+    check('Спасибо, Вы были правы.', 'Вы были правы.', ['вы были правы.'], 'spelling')?.replacements
+  ).toEqual(['вы были правы.']);
+});
+
+it('системный промпт защищает заглавную в начале предложения и сдерживает лишние правки времени глаголов в style', () => {
+  const prompt = buildDeepCheckSystemPrompt(
+    'friendly',
+    { spelling: true, punctuation: true, logic: true, style: true },
+    false,
+    'soft',
+    true,
+    'Пишем «вы» со строчной буквы.'
+  );
+  expect(prompt).toContain('в начале предложения первое слово всегда пишется с заглавной буквы');
+  expect(prompt).toContain('не меняй время/вид грамматически верных глаголов');
 });

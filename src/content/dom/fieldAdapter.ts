@@ -63,13 +63,24 @@ const EXCLUDED_INPUT_TYPES = new Set([
 const EXCLUDED_ROLES = new Set(['searchbox', 'combobox', 'spinbutton', 'slider']);
 const EXCLUDED_INPUTMODES = new Set(['numeric', 'decimal', 'tel', 'email', 'url', 'none']);
 const EXCLUDED_AUTOCOMPLETE_RE =
-  /password|one-time-code|username|email|tel|cc-|postal-code|bday|sex/i;
+  /password|one-time-code|username|email|tel|cc-|postal-code|bday|sex|address-|street-address|country/i;
+const EXCLUDED_ARIA_AUTOCOMPLETE = new Set(['list', 'both', 'inline']);
+const EXCLUDED_ARIA_HASPOPUP = new Set(['listbox', 'grid', 'tree', 'menu', 'dialog', 'true']);
+const EXCLUDED_ENTERKEYHINTS = new Set(['search', 'go']);
 const UTILITY_INPUT_HINT_RE =
-  /\b(search|query|filter|login|username|otp|pin|sms|promo|coupon|captcha|postcode|zip|phone|email|cvv|cvc|iban|snils|passport|token|secret|apikey|api_key|api-key)\b|поиск|логин|парол|промокод|капч|код\s+подтвержд|номер\s+карты|секретн/i;
+  /\b(search|query|filter|login|username|otp|pin|sms|promo|coupon|captcha|postcode|zip|phone|email|cvv|cvc|iban|snils|passport|token|secret|apikey|api_key|api-key|origin|destination|departure|arrival|airport|city|region|location|address|geosuggest|suggest|autocomplete|typeahead|datepicker|calendar|flight|hotel|passenger|route|station|metro|finder|lookup)\b|поиск|логин|парол|промокод|капч|код\s+подтвержд|номер\s+карты|секретн|откуда|куда|город|регион|адрес|метро|аэропорт|станци|вокзал|маршрут|найти|искать|когда|обратно|вылет|прил[ёе]т|заезд|выезд|пассажир|фильтр/i;
 const SENSITIVE_TEXTAREA_HINT_RE =
   /\b(password|passwd|secret|private[_-]?key|ssh[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token|jwt|cvv|cvc)\b|парол|приватн\w*\s+ключ|секретн\w*\s+ключ/i;
 const CODE_EDITOR_SELECTOR =
   '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor, .prism-editor, pre, code';
+
+function getDeepActiveElement(doc: Document): Element | null {
+  let active: Element | null = doc.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active;
+}
 
 function isUtilityOrCodeField(el: Element): boolean {
   if (el.getAttribute('data-msc-ignore') === 'true') return true;
@@ -84,15 +95,29 @@ function isUtilityOrCodeField(el: Element): boolean {
   const autocomplete = el.getAttribute('autocomplete') || '';
   if (autocomplete && EXCLUDED_AUTOCOMPLETE_RE.test(autocomplete)) return true;
 
-  // For single-line <input>, skip search / login / OTP / promo / spellcheck="false" utility boxes
+  // For single-line <input>, skip search / combobox / travel / region / datepicker / login / OTP / promo / spellcheck="false" utility boxes
   // (ignoring spellcheck="false" that MakeSenseCheck itself applied while active).
   if (el instanceof HTMLInputElement) {
     if (el.getAttribute('spellcheck') === 'false' && !originalSpellcheckAttr.has(el)) return true;
+    if (el.hasAttribute('list')) return true;
+    if (el.closest('[role="search"], [role="combobox"]')) return true;
+
+    const ariaAuto = (el.getAttribute('aria-autocomplete') || '').toLowerCase();
+    if (EXCLUDED_ARIA_AUTOCOMPLETE.has(ariaAuto)) return true;
+
+    const ariaPopup = (el.getAttribute('aria-haspopup') || '').toLowerCase();
+    if (EXCLUDED_ARIA_HASPOPUP.has(ariaPopup)) return true;
+
+    const enterKeyHint = (el.getAttribute('enterkeyhint') || '').toLowerCase();
+    if (EXCLUDED_ENTERKEYHINTS.has(enterKeyHint)) return true;
+
     const hintText = [
       el.name,
       el.id,
       el.placeholder,
       el.getAttribute('aria-label') || '',
+      el.getAttribute('data-test-id') || '',
+      el.getAttribute('data-testid') || '',
     ].join(' ');
     if (hintText && UTILITY_INPUT_HINT_RE.test(hintText)) return true;
   }
@@ -172,6 +197,45 @@ const ZERO_WIDTH_STRIP_RE = /[\u200B-\u200D\uFEFF]/g;
 
 function stripZeroWidth(str: string): string {
   return str.replace(ZERO_WIDTH_STRIP_RE, '');
+}
+
+export function textsEquivalent(a: string, b: string): boolean {
+  return a === b || a.replace(/\u00A0/g, ' ') === b.replace(/\u00A0/g, ' ');
+}
+
+function isSameFormattingTextRange(r: Range): boolean {
+  if (r.startContainer === r.endContainer) return true;
+  if (
+    r.startContainer.nodeType === Node.TEXT_NODE &&
+    r.endContainer.nodeType === Node.TEXT_NODE &&
+    r.startContainer.parentNode &&
+    r.startContainer.parentNode === r.endContainer.parentNode
+  ) {
+    let cur: Node | null = r.startContainer.nextSibling;
+    while (cur && cur !== r.endContainer) {
+      if (cur.nodeType !== Node.TEXT_NODE) return false;
+      cur = cur.nextSibling;
+    }
+    return cur === r.endContainer;
+  }
+  return false;
+}
+
+function isSameDomRange(a: Range, b: Range): boolean {
+  if (a === b) return true;
+  try {
+    return (
+      a.compareBoundaryPoints(Range.START_TO_START, b) === 0 &&
+      a.compareBoundaryPoints(Range.END_TO_END, b) === 0
+    );
+  } catch {
+    return (
+      a.startContainer === b.startContainer &&
+      a.startOffset === b.startOffset &&
+      a.endContainer === b.endContainer &&
+      a.endOffset === b.endOffset
+    );
+  }
 }
 
 const BLOCK_TAGS = new Set([
@@ -435,6 +499,8 @@ export interface FieldSelectionInfo {
 
 export function getFieldSelection(el: EditableElement): FieldSelectionInfo | null {
   if (isTextInputElement(el)) {
+    const doc = el.ownerDocument || document;
+    if (getDeepActiveElement(doc) !== el) return null;
     const start = el.selectionStart ?? 0;
     const end = el.selectionEnd ?? 0;
     if (end <= start) return null;
@@ -664,7 +730,11 @@ export async function replaceTextRangeAsync(
   let replaced = outcome.status === 'applied';
   if (outcome.status === 'pending') {
     await waitForAsyncEditorCommit();
-    replaced = el.isConnected && getFieldText(el) === outcome.expectedText;
+    replaced = el.isConnected && textsEquivalent(getFieldText(el), outcome.expectedText);
+    if (!replaced && el.isConnected) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 40));
+      replaced = el.isConnected && textsEquivalent(getFieldText(el), outcome.expectedText);
+    }
   }
   if (el.isConnected) {
     restoreEditorSelection(el, saved && replaced
@@ -757,14 +827,17 @@ function performReplacement(
     return { status: 'rejected' };
   }
   let targetSlice = beforeText.slice(startOffset, endOffset);
-  // Never wipe out non-editable inline mention chips / attachments (\uFFFC)
-  if (targetSlice.includes('\uFFFC')) {
-    return { status: 'rejected' };
-  }
-  let range = createContentEditableRange(el, startOffset, endOffset);
-  if (!range) return { status: 'rejected' };
-  // Limit changes spanning markup to the actual difference. Never flatten mixed styles.
-  if (range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) {
+  let range = targetSlice.includes('\uFFFC')
+    ? null
+    : createContentEditableRange(el, startOffset, endOffset);
+  // Limit changes spanning markup, split nodes, or unchanged \uFFFC chips to the actual difference.
+  // Never flatten mixed styles or touch non-editable inline chips/attachments (\uFFFC).
+  if (
+    targetSlice.includes('\uFFFC') ||
+    !range ||
+    !isSameFormattingTextRange(range) ||
+    !textsEquivalent(stripZeroWidth(range.toString()), targetSlice)
+  ) {
     let prefix = 0;
     for (const cp of targetSlice) {
       if (!replacement.startsWith(cp, prefix)) break;
@@ -780,15 +853,24 @@ function performReplacement(
     startOffset += prefix;
     endOffset -= suffix;
     targetSlice = beforeText.slice(startOffset, endOffset);
+    if (targetSlice.includes('\uFFFC')) {
+      return { status: 'rejected' };
+    }
     range = createContentEditableRange(el, startOffset, endOffset);
-    if (!range || range.startContainer !== range.endContainer || stripZeroWidth(range.toString()) !== targetSlice) return { status: 'rejected' };
+    if (
+      !range ||
+      !isSameFormattingTextRange(range) ||
+      !textsEquivalent(stripZeroWidth(range.toString()), targetSlice)
+    ) {
+      return { status: 'rejected' };
+    }
   }
 
   const rangeMatchesTarget = (candidate: Range | null): boolean => {
     if (!candidate || !el.isConnected || !el.isContentEditable ||
-        getFieldText(el) !== beforeText || !el.contains(candidate.commonAncestorContainer)) return false;
+        !textsEquivalent(getFieldText(el), beforeText) || !el.contains(candidate.commonAncestorContainer)) return false;
     const plain = stripZeroWidth(candidate.toString());
-    return plain === targetSlice || plain.replace(/\r?\n/g, '\n') === targetSlice;
+    return textsEquivalent(plain, targetSlice) || textsEquivalent(plain.replace(/\r?\n/g, '\n'), targetSlice);
   };
 
   // Hard integrity guard: verify the DOM Range text matches the exact logical slice before mutating!
@@ -801,11 +883,11 @@ function performReplacement(
     beforeText.slice(0, startOffset) + replacement + beforeText.slice(endOffset);
   if (beforeText === expectedText) return { status: 'applied' };
 
-  const verifyApplied = () => el.isConnected && getFieldText(el) === expectedText;
+  const verifyApplied = () => el.isConnected && textsEquivalent(getFieldText(el), expectedText);
   const finishHandled = (): ReplacementStatus =>
     verifyApplied()
       ? { status: 'applied' }
-      : getFieldText(el) === beforeText
+      : textsEquivalent(getFieldText(el), beforeText)
         ? { status: 'pending', expectedText }
         : { status: 'rejected' };
 
@@ -820,7 +902,9 @@ function performReplacement(
     } catch {
       // Ignore
     }
-    return sel?.rangeCount === 1 && sel.getRangeAt(0) === r && rangeMatchesTarget(r);
+    if (!sel || sel.rangeCount !== 1) return false;
+    const activeRange = sel.getRangeAt(0);
+    return isSameDomRange(activeRange, r) && rangeMatchesTarget(activeRange);
   };
 
   const getDispatchTarget = (r: Range): Element =>
@@ -853,7 +937,7 @@ function performReplacement(
   // Uses the editor's official model/transaction API directly so strict WYSIWYG editors never revert DOM changes.
   let replaced = false;
   if (dispatchMainWorldBridge(el, 'api', replacement, targetSlice, startOffset, endOffset).handled ||
-      getFieldText(el) !== beforeText) return finishHandled();
+      !textsEquivalent(getFieldText(el), beforeText)) return finishHandled();
 
   // Stage 1: For strict Lexical, Slate, Notion, and custom editors that rely on beforeinput + getTargetRanges().
   // Try MAIN-world beforeinput first so Chrome does NOT strip StaticRange targetRanges / DataTransfer across worlds.
@@ -873,7 +957,7 @@ function performReplacement(
       endOffset
     );
     bridgeHandledBeforeInput = bridgeRes.responded;
-    if (bridgeRes.handled || getFieldText(el) !== beforeText) {
+    if (bridgeRes.handled || !textsEquivalent(getFieldText(el), beforeText)) {
       return finishHandled();
     }
   }
@@ -915,7 +999,11 @@ function performReplacement(
     const nativeRange = createContentEditableRange(el, startOffset, endOffset);
     if (!nativeRange || !selectRangeAndNotify(nativeRange)) return { status: 'rejected' };
     try {
-      doc.execCommand('insertText', false, replacement);
+      if (replacement === '' && targetSlice.length > 0) {
+        doc.execCommand('delete', false);
+      } else {
+        doc.execCommand('insertText', false, replacement);
+      }
       replaced = verifyApplied();
     } catch {
       replaced = false;

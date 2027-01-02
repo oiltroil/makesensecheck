@@ -20,6 +20,7 @@ import {
   getFieldSelection,
   getFieldText,
   resolveEditableTarget,
+  textsEquivalent,
 } from '../dom/fieldAdapter';
 import type { ToastItem } from '../ui/Toast';
 import { sendRuntimeMessage } from './runtimeClient';
@@ -234,14 +235,21 @@ export function useFieldEditing({
     const expected = replayEdits(text, applied);
     // A framework may revert an edit on the next frame. Never retry after a native undo.
     window.requestAnimationFrame(() => {
-      if (activeFieldRef.current !== el || !el.isConnected || getFieldText(el) !== expected) return;
+      if (
+        expected === null ||
+        activeFieldRef.current !== el ||
+        !el.isConnected ||
+        !textsEquivalent(getFieldText(el), expected)
+      ) {
+        return;
+      }
       recordAcceptedFixes(el, expected, computeFinalEditedRanges(edits), remaining,
         edits.map(edit => edit.replacement));
     });
     const message = singleReplacement === undefined
-      ? `Исправлено замечаний: ${applied.length}.`
-      : singleReplacement ? `Заменено на «${singleReplacement}».` : 'Фрагмент удалён.';
-    showToast('success', message, 5500, { label: 'Отменить', onClick: handleUndo });
+      ? `Исправлено: ${applied.length}`
+      : singleReplacement ? `Заменено на «${singleReplacement}»` : 'Фрагмент удалён';
+    showToast('success', message, 4500, { label: 'Отменить', onClick: handleUndo });
     return true;
   }, [activeFieldRef, applyEdits, checkedTextRef, editingRef, handleUndo, issuesRef, recordAcceptedFixes, scheduleChecksForField, setIssues, showToast]);
 
@@ -268,7 +276,7 @@ export function useFieldEditing({
     if (text !== observedTextRef.current ||
         !(await applyEdits(el, text, [{ start, originalFragment, replacement }]))) return false;
     setIssues([]);
-    showToast('success', 'Фрагмент заменён.', 4500, { label: 'Отменить', onClick: handleUndo });
+    showToast('success', 'Фрагмент заменён', 4500, { label: 'Отменить', onClick: handleUndo });
     return true;
   }, [applyEdits, handleUndo, observedTextRef, setIssues, showToast]);
 

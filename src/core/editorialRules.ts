@@ -401,8 +401,8 @@ export function runEditorialCheck(
       const idx = vm.index ?? 0;
       const w = vm[0];
       // Skip sentence-initial "Вы..." since start of sentence is always capitalized
-      const before = text.slice(Math.max(0, idx - 3), idx);
-      const isSentenceStart = idx === 0 || /[.!?\n]\s*$/.test(before);
+      const before = text.slice(Math.max(0, idx - 6), idx);
+      const isSentenceStart = idx === 0 || /[.!?…\n\r][\s«"„(\[—–-]*$/.test(before);
       if (isSentenceStart) continue;
       if (w[0] === 'В') {
         upperMid.push({ start: idx, end: idx + w.length, word: w });

@@ -3,6 +3,7 @@ import type { MscSettings, TextIssue } from '../../types';
 import type { MscMessage } from '../../types/messages';
 import {
   type EditableElement,
+  getFieldSelection,
   resolveEditableTarget,
 } from '../dom/fieldAdapter';
 import {
@@ -110,13 +111,50 @@ export function useDocumentBindings({
       return e.target;
     };
 
+    const isInsideShadowHost = (node: EventTarget | null, e?: Event): boolean => {
+      if (node instanceof Element && (node.id === 'msc-shadow-host' || Boolean(node.closest('#msc-shadow-host')))) {
+        return true;
+      }
+      if (node instanceof Node) {
+        const root = node.getRootNode?.();
+        if (root instanceof ShadowRoot && root.host instanceof Element && root.host.id === 'msc-shadow-host') {
+          return true;
+        }
+      }
+      if (e && typeof e.composedPath === 'function') {
+        return e.composedPath().some((n) => n instanceof Element && n.id === 'msc-shadow-host');
+      }
+      return false;
+    };
+
     const onFocusIn = (e: FocusEvent) => {
-      const target = resolveEditableTarget(getDeepEventTarget(e));
+      const deepTarget = getDeepEventTarget(e);
+      if (isInsideShadowHost(deepTarget, e)) return;
+      const target = resolveEditableTarget(deepTarget);
       if (target) {
         attachField(target);
-      } else if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        detachActiveField();
+      } else {
+        setSelectionState(null);
+        if (
+          deepTarget instanceof HTMLInputElement ||
+          deepTarget instanceof HTMLTextAreaElement ||
+          deepTarget instanceof HTMLSelectElement ||
+          (deepTarget instanceof HTMLElement && deepTarget.isContentEditable)
+        ) {
+          detachActiveField();
+        }
       }
+    };
+
+    const onFocusOut = (e: FocusEvent) => {
+      const el = activeFieldRef.current;
+      if (!el) return;
+      const deepTarget = getDeepEventTarget(e);
+      if (isInsideShadowHost(deepTarget, e)) return;
+      const next = e.relatedTarget;
+      if (isInsideShadowHost(next)) return;
+      if (next instanceof Node && el.contains(next)) return;
+      setSelectionState(null);
     };
 
     const onComposition = (e: CompositionEvent) => {
@@ -248,7 +286,12 @@ export function useDocumentBindings({
     const onPointerUpOrDblClick = (e: MouseEvent) => {
       const el = activeFieldRef.current;
       if (!el) return;
-      if (e.target instanceof Element && e.target.id === 'msc-shadow-host') {
+      if (isInsideShadowHost(e.target, e)) {
+        return;
+      }
+      const deepTarget = getDeepEventTarget(e);
+      if (!(deepTarget instanceof Node) || !el.contains(deepTarget)) {
+        setSelectionState(null);
         return;
       }
       window.setTimeout(() => {
@@ -351,12 +394,12 @@ export function useDocumentBindings({
     };
 
     const onClick = (e: MouseEvent) => {
-      if (
-        (e.target instanceof Element && e.target.id === 'msc-shadow-host') ||
-        (typeof e.composedPath === 'function' &&
-          e.composedPath().some((n) => n instanceof Element && n.id === 'msc-shadow-host'))
-      ) {
+      if (isInsideShadowHost(e.target, e)) {
         return;
+      }
+      const deepTarget = getDeepEventTarget(e);
+      if (!activeFieldRef.current || !(deepTarget instanceof Node) || !activeFieldRef.current.contains(deepTarget)) {
+        setSelectionState(null);
       }
       const hit = findIssueAtPoint(e.clientX, e.clientY);
       if (hit) {
@@ -376,12 +419,27 @@ export function useDocumentBindings({
       }
     };
 
-    const onScrollOrResize = () => {
+    const onSelectionChange = () => {
+      const el = activeFieldRef.current;
+      if (!el) return;
+      let focused: Element | null = document.activeElement;
+      while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+      if (isInsideShadowHost(focused)) return;
+      if (!getFieldSelection(el)) {
+        setSelectionState(null);
+      }
+    };
+
+    const onScrollOrResize = (e: Event) => {
       if (!activeFieldRef.current) return;
+      if (!isInsideShadowHost(e.target, e)) {
+        setSelectionState(null);
+      }
       scheduleGeometryRefresh();
     };
 
     document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('input', onInput, true);
     document.addEventListener('compositionstart', onComposition, true);
     document.addEventListener('compositionend', onComposition, true);
@@ -391,6 +449,7 @@ export function useDocumentBindings({
     document.addEventListener('dblclick', onPointerUpOrDblClick, true);
     document.addEventListener('mousemove', onMouseMove, { capture: true, passive: true });
     document.addEventListener('click', onClick, true);
+    document.addEventListener('selectionchange', onSelectionChange);
     window.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true });
     window.addEventListener('resize', onScrollOrResize, { passive: true });
 
@@ -403,6 +462,7 @@ export function useDocumentBindings({
 
     return () => {
       document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('input', onInput, true);
       document.removeEventListener('compositionstart', onComposition, true);
       document.removeEventListener('compositionend', onComposition, true);
@@ -412,6 +472,7 @@ export function useDocumentBindings({
       document.removeEventListener('dblclick', onPointerUpOrDblClick, true);
       document.removeEventListener('mousemove', onMouseMove, true);
       document.removeEventListener('click', onClick, true);
+      document.removeEventListener('selectionchange', onSelectionChange);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };

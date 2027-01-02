@@ -5,6 +5,7 @@ import {
   isTextInputElement,
   replaceTextRange,
   replaceTextRangeAsync,
+  textsEquivalent,
   type EditorSelection,
   captureEditorSelection,
   mapEditorSelection,
@@ -55,7 +56,7 @@ export async function applyFieldEdits(
   ops: UndoOp[]
 ): Promise<UndoSnapshot | null> {
   const expected = replayEdits(text, ops);
-  if (!ops.length || expected === null || expected === text || getFieldText(el) !== text) return null;
+  if (!ops.length || expected === null || expected === text || !textsEquivalent(getFieldText(el), text)) return null;
   const selection = captureEditorSelection(el);
   if (isTextInputElement(el)) {
     if (!replaceTextRange(el, 0, text.length, expected)) return null;
@@ -73,13 +74,15 @@ export async function applyFieldEdits(
       // Async-reconciling editors (Lexical, Slate/React) commit DOM + selection asynchronously.
       // Wait for commit before the next patch so getTargetRanges() maps to fresh DOM nodes.
       await waitForEditorCommit();
-      if (!el.isConnected || getFieldText(el) !== replayEdits(text, applied)) {
+      const midExpected = replayEdits(text, applied);
+      if (!el.isConnected || midExpected === null || !textsEquivalent(getFieldText(el), midExpected)) {
         break;
       }
     }
     const op = ops[idx];
     if (!(await replaceTextRangeAsync(el, op.start, op.start + op.originalFragment.length, op.replacement))) {
-      if (getFieldText(el) !== replayEdits(text, applied)) return null;
+      const midExpected = replayEdits(text, applied);
+      if (midExpected === null || !textsEquivalent(getFieldText(el), midExpected)) return null;
       continue;
     }
     applied.push(op);
@@ -122,7 +125,7 @@ export function useUndoStack() {
 
     // Never overwrite later typing or invoke the page's unrelated global undo history.
     const expected = replayEdits(snap.text, snap.ops);
-    if (!el.isConnected || expected === null || expected !== getFieldText(el)) {
+    if (!el.isConnected || expected === null || !textsEquivalent(getFieldText(el), expected)) {
       stackByFieldRef.current.delete(el);
       setCanUndo(false);
       return false;
@@ -141,7 +144,7 @@ export function useUndoStack() {
         }
       }
     }
-    if (getFieldText(el) !== snap.text) return false;
+    if (!textsEquivalent(getFieldText(el), snap.text)) return false;
     restoreEditorSelection(el, snap.selection);
     return true;
   }, []);

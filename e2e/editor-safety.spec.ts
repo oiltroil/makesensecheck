@@ -171,3 +171,90 @@ test('Боковая панель сбрасывает старые предло
   await expect(back).toHaveCount(0);
   await expect(input).toHaveValue('Новый черновик.');
 });
+
+test('Игнорирует служебные поля маршрута/поиска/автодополнения и закрывает панель «Синонимы» при уходе фокуса', async () => {
+  const worker = context.serviceWorkers()[0];
+  const opts = await context.newPage();
+  await opts.goto(new URL('/options.html', worker.url()).href);
+  await opts.evaluate(() => chrome.storage.local.set({
+    msc_settings: { enableSelectionToolbar: true, offlineOnly: true },
+  }));
+  await opts.close();
+
+  await context.route('http://127.0.0.1/travel-and-selection', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><html lang="ru"><meta charset="utf-8">
+      <style>input, textarea, button {display:block;width:360px;height:40px;margin:24px}</style>
+      <input id="origin" type="text" placeholder="Откуда" data-test-id="origin-input" />
+      <input id="region" type="text" aria-autocomplete="list" placeholder="Город, адрес, метро" />
+      <input id="subject" type="text" placeholder="Тема обращения" />
+      <button id="date-btn" type="button">Когда</button>
+    </html>`,
+  }));
+
+  await page.goto('http://127.0.0.1/travel-and-selection');
+
+  // Travel & region autocomplete inputs must NOT mount the MakeSenseCheck badge
+  await page.locator('#origin').fill('Ошыбка');
+  await page.waitForTimeout(350);
+  await expect(badge()).toHaveCount(0);
+
+  await page.locator('#region').fill('Ошыбка');
+  await page.waitForTimeout(350);
+  await expect(badge()).toHaveCount(0);
+
+  // Negative control: normal text input DOES attach and checks spelling
+  const subject = page.locator('#subject');
+  await subject.fill('Отличный ошыбка ответ');
+  await expect(badge()).toContainText('1', { timeout: 10_000 });
+
+  // Open SelectionToolbar ("Синонимы") on a selected word, then click another control -> pill MUST close
+  await page.evaluate(() => {
+    const el = document.getElementById('subject') as HTMLInputElement;
+    el.focus();
+    el.setSelectionRange(0, 8);
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  const synBtn = page.locator('#msc-shadow-host button', { hasText: 'Синонимы' });
+  await expect(synBtn).toBeVisible({ timeout: 5_000 });
+
+  await page.locator('#date-btn').click();
+  await expect(synBtn).toHaveCount(0);
+});
+
+test('Хелпдеск-редактор с &nbsp; вокруг эмодзи и разбитыми текстовыми узлами принимает правку и отмену без отказа', async () => {
+  const rich = page.locator('#rich');
+  await rich.click();
+  await expect(badge()).toBeVisible();
+
+  // Simulate helpdesk WYSIWYG DOM: split adjacent text nodes + &nbsp; before emoji + beforeinput normalizing spaces to &nbsp;
+  await rich.evaluate((el) => {
+    el.innerHTML = '';
+    const p1 = document.createElement('p');
+    p1.appendChild(document.createTextNode('Мы проверили '));
+    p1.appendChild(document.createTextNode('ошыбка'));
+    p1.appendChild(document.createTextNode('\u00A0💙'));
+    const p2 = document.createElement('p');
+    p2.textContent = 'Продолжим традицию в новом году.';
+    el.appendChild(p1);
+    el.appendChild(p2);
+
+    el.addEventListener('input', () => {
+      // Simulate Froala/CKEditor turning spaces next to emoji into &nbsp;
+      for (const node of Array.from(p1.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE && node.nodeValue) {
+          node.nodeValue = node.nodeValue.replace(/ 💙/g, '\u00A0💙');
+        }
+      }
+    });
+  });
+
+  await openIssues();
+  await fix().click();
+  await expect(page.locator('#msc-shadow-host')).not.toContainText('Редактор отклонил правку');
+  await expect(rich).toContainText('Мы проверили ошибка');
+  await expect(rich).toContainText('💙');
+
+  await undo().click();
+  await expect(rich).toContainText('Мы проверили ошыбка');
+});

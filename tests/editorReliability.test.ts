@@ -7,6 +7,7 @@ import {
   mapEditorSelection,
   resolveSafeRange,
   restoreSpellcheckAttribute,
+  textsEquivalent,
   walkContentEditableSegments,
 } from '../src/content/dom/fieldAdapter';
 import { replayEdits } from '../src/content/hooks/useUndoStack';
@@ -269,5 +270,11 @@ describe('Надёжность редактора: безопасные смещ
     expect(fakeEl.getAttribute('spellcheck')).toBe('false');
     restoreSpellcheckAttribute(fakeEl);
     expect(fakeEl.getAttribute('spellcheck')).toBe('true');
+  });
+
+  it('textsEquivalent допускает подмену обычного пробела на &nbsp; (\\u00A0), но отличает реальные расхождения', () => {
+    expect(textsEquivalent('провели с нами 💙', 'провели с\u00A0нами\u00A0💙')).toBe(true);
+    expect(textsEquivalent('провели с нами 💙', 'провели с вами 💙')).toBe(false);
+    expect(textsEquivalent('строка 1\nстрока 2', 'строка 1 строка 2')).toBe(false);
   });
 });

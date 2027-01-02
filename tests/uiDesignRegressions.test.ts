@@ -176,7 +176,9 @@ describe('UI design tokens and Phase 1-2 regressions', () => {
     expect(viteContentCfg).toContain('./src/core/constants.ts');
 
     const toast = readFileSync(resolve(ROOT, 'src/content/ui/Toast.tsx'), 'utf8');
-    expect(toast).toContain('BrandLogo');
-    expect(toast).toContain('framed');
+    expect(toast).toContain('role="status"');
+    expect(toast).toContain('aria-label="Закрыть уведомление"');
+    expect(toast).not.toContain('BrandLogo');
+    expect(toast).not.toContain('>MakeSenseCheck<');
   });
 });

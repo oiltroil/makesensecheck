@@ -119,55 +119,90 @@ function findProseMirrorView(el: HTMLElement): ProseMirrorView | null {
   return null;
 }
 
-function findTinyMce(el: HTMLElement): TinyMceEditor | null {
-  const win = window as unknown as {
-    tinymce?: { activeEditor?: TinyMceEditor; editors?: TinyMceEditor[] };
-  };
-  const tm = win.tinymce;
-  if (!tm) return null;
-  if (tm.activeEditor) {
-    const body = tm.activeEditor.getBody?.();
-    if (body && (body === el || body.contains(el) || el.contains(body))) {
-      return tm.activeEditor;
+function getAccessibleWindows(): Window[] {
+  const wins: Window[] = [window];
+  try {
+    if (window.parent && window.parent !== window && window.parent.document) {
+      wins.push(window.parent);
     }
+  } catch {
+    // Cross-origin parent frame
   }
-  if (Array.isArray(tm.editors)) {
-    for (const ed of tm.editors) {
-      const body = ed.getBody?.();
+  return wins;
+}
+
+function findTinyMce(el: HTMLElement): TinyMceEditor | null {
+  for (const w of getAccessibleWindows()) {
+    const tm = (w as unknown as {
+      tinymce?: { activeEditor?: TinyMceEditor; editors?: TinyMceEditor[] };
+    }).tinymce;
+    if (!tm) continue;
+    if (tm.activeEditor) {
+      const body = tm.activeEditor.getBody?.();
       if (body && (body === el || body.contains(el) || el.contains(body))) {
-        return ed;
+        return tm.activeEditor;
+      }
+    }
+    if (Array.isArray(tm.editors)) {
+      for (const ed of tm.editors) {
+        const body = ed.getBody?.();
+        if (body && (body === el || body.contains(el) || el.contains(body))) {
+          return ed;
+        }
       }
     }
   }
   return null;
 }
 
-function findCkEditor4(el: HTMLElement): { insertText?: (t: string) => void; focus?: () => void } | null {
-  const win = window as unknown as {
-    CKEDITOR?: {
-      instances?: Record<
-        string,
-        { editable?: () => { $?: HTMLElement } | null; insertText?: (t: string) => void; focus?: () => void }
-      >;
-    };
-  };
-  const instances = win.CKEDITOR?.instances;
-  if (!instances) return null;
-  for (const key of Object.keys(instances)) {
-    const inst = instances[key];
-    const editableEl = inst.editable?.()?.$;
-    if (editableEl && (editableEl === el || editableEl.contains(el) || el.contains(editableEl))) {
-      return inst;
+function findCkEditor4(el: HTMLElement): {
+  insertText?: (t: string) => void;
+  execCommand?: (cmd: string) => void;
+  focus?: () => void;
+} | null {
+  for (const w of getAccessibleWindows()) {
+    const instances = (w as unknown as {
+      CKEDITOR?: {
+        instances?: Record<
+          string,
+          {
+            editable?: () => { $?: HTMLElement } | null;
+            insertText?: (t: string) => void;
+            execCommand?: (cmd: string) => void;
+            focus?: () => void;
+          }
+        >;
+      };
+    }).CKEDITOR?.instances;
+    if (!instances) continue;
+    for (const key of Object.keys(instances)) {
+      const inst = instances[key];
+      const editableEl = inst.editable?.()?.$;
+      if (editableEl && (editableEl === el || editableEl.contains(el) || el.contains(editableEl))) {
+        return inst;
+      }
     }
   }
   return null;
 }
 
 function findFroala(el: HTMLElement): FroalaEditor | null {
+  const jq = (window as unknown as {
+    jQuery?: (node: HTMLElement) => { data?: (key: string) => unknown };
+    $?: (node: HTMLElement) => { data?: (key: string) => unknown };
+  }).jQuery ?? (window as unknown as {
+    $?: (node: HTMLElement) => { data?: (key: string) => unknown };
+  }).$;
   let cur: HTMLElement | null = el;
   for (let depth = 0; cur && depth < 6; depth++, cur = cur.parentElement) {
     const f = (cur as unknown as Record<string, unknown>)['data-froala.editor'] as FroalaEditor | undefined;
     if (f?.html?.insert) return f;
+    try {
+      const jf = jq?.(cur)?.data?.('froala.editor') as FroalaEditor | undefined;
+      if (jf?.html?.insert) return jf;
+    } catch {
+      // Ignore non-jQuery $ helpers
+    }
   }
   return null;
 }
@@ -178,9 +213,10 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
   const sel = window.getSelection();
   const domRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
 
+  const normText = (s: string) => s.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00A0/g, ' ');
   const matches = () => domRange && el.isConnected && el.isContentEditable &&
     el.contains(domRange.commonAncestorContainer) &&
-    domRange.toString().replace(/[\u200B-\u200D\uFEFF]/g, '') === originalText;
+    normText(domRange.toString()) === normText(originalText);
   if (!matches()) return { ok: false, method: 'stale-selection' };
 
   if (mode === 'api' || mode === 'all') {
@@ -284,6 +320,10 @@ function tryReplaceInMainWorld(el: HTMLElement, detail: BridgeRequestDetail): { 
       try {
         ck4.focus?.();
         if (!matches()) return { ok: false, method: 'stale-selection' };
+        if (replacement === '' && originalText.length > 0 && ck4.execCommand) {
+          ck4.execCommand('delete');
+          return { ok: true, method: 'ckeditor4-delete' };
+        }
         ck4.insertText(replacement);
         return { ok: true, method: 'ckeditor4-insertText' };
       } catch {

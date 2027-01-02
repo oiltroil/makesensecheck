@@ -38,6 +38,56 @@ function addsOptionalThat(before: string, after: string): boolean {
 }
 
 const APPROVAL = /(?:правк[аи] не требу[ею]тся|исправлени[яей] не требу[ею]тся|ошиб(?:ок нет|ки нет)|(?:написание|вариант|фраза|предложение|текст|слово|всё|все) (?:верн|правильн|корректн)(?:о|а|ы|ое|ый|ая|ые)?(?![а-яё])|можно оставить как есть)/iu;
+const ABBREV_END_RE = /(?:^|[\s(«"])(?:т\.\s*е|т\.\s*д|т\.\s*п|т\.\s*к|г|ул|д|кв|стр|корп|руб|коп|тыс|млн|млрд|мин|сек|час|шт|мл|кг|см|мм|м|др|пр|им|проф|акад)\.\s*$/iu;
+const LEADING_CAP_WORD_RE = /^([\s«"„(\[—–-]*)([А-ЯЁ](?:[а-яё]|(?![А-ЯЁа-яё])))/u;
+const LEADING_LOW_WORD_RE = /^([\s«"„(\[—–-]*)([а-яё])/u;
+
+function isAtSentenceStart(text: string, offset: number): boolean {
+  let i = offset;
+  while (i > 0) {
+    const ch = text[i - 1];
+    if (
+      ch === ' ' ||
+      ch === '\t' ||
+      ch === '«' ||
+      ch === '"' ||
+      ch === '„' ||
+      ch === '(' ||
+      ch === '[' ||
+      ch === '—' ||
+      ch === '–' ||
+      ch === '-' ||
+      ch === '•'
+    ) {
+      i--;
+      continue;
+    }
+    break;
+  }
+  if (i === 0) return true;
+  const prev = text[i - 1];
+  if (prev === '\n' || prev === '\r' || prev === '!' || prev === '?' || prev === '…') {
+    return true;
+  }
+  if (prev === '.') {
+    const before = text.slice(Math.max(0, i - 16), i);
+    return !ABBREV_END_RE.test(before);
+  }
+  return false;
+}
+
+function preserveSentenceInitialCapital(
+  text: string,
+  startOffset: number,
+  before: string,
+  after: string
+): string {
+  if (!isAtSentenceStart(text, startOffset)) return after;
+  if (!LEADING_CAP_WORD_RE.test(before)) return after;
+  const lowMatch = LEADING_LOW_WORD_RE.exec(after);
+  if (!lowMatch) return after;
+  return lowMatch[1] + lowMatch[2].toUpperCase() + after.slice(lowMatch[0].length);
+}
 
 export function reviewAiIssue(text: string, issue: TextIssue, allowMissingFinalPeriod: boolean): TextIssue | null {
   const before = issue.originalFragment;
@@ -48,7 +98,12 @@ export function reviewAiIssue(text: string, issue: TextIssue, allowMissingFinalP
   const original = left + before + right;
   const replacements = new Set<string>();
   for (const raw of issue.replacements) {
-    const after = respectFinalPeriod(before, raw, end);
+    const after = preserveSentenceInitialCapital(
+      text,
+      issue.startOffset,
+      before,
+      respectFinalPeriod(before, raw, end)
+    );
     if (!after || after === before) continue;
     const revised = left + after + right;
     if (addsOptionalThat(original, revised)) continue;

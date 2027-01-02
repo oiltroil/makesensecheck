@@ -69,6 +69,59 @@ describe('Productive Russian Compound Decomposer & Modern Lexicon', () => {
       expect(dict.correct(w), `Expected "${w}" to be recognized`).toBe(true);
     }
   });
+
+  it('распознаёт актуальные города, кофейную и современную лексику и предлагает заглавную вместо «томик» для «томск»', async () => {
+    const validModernAndCities = [
+      'Томск', 'Томске', 'Алматы', 'Анталья', 'Анталье', 'Аланья', 'Иннополисе',
+      'Шерегеше', 'Дананге', 'Нячанге', 'Фукуоке', 'Хургаде', 'Будве', 'Которе',
+      'Шымкенте', 'Санкт-Петербурге', 'Ростове-на-Дону', 'Шэньчжэне', 'Ессентуках',
+      'айс', 'матча-латте', 'айс-латте', 'флэт-уайт', 'бамбл', 'пуровере',
+      'кемекса', 'аэропрессом', 'декафа', 'спешелти', 'ростерии', 'синнабон',
+      'краффин', 'бриошь', 'безглютеновый', 'бескофеиновый', 'евродвушка',
+      'лоукостер', 'вайбкодинг',
+    ];
+    for (const w of validModernAndCities) {
+      expect(dict.correct(w), `Expected "${w}" to be recognized`).toBe(true);
+    }
+
+    const opts: LocalCheckOptions = {
+      customDictionary: [],
+      enableSpelling: true,
+      enablePunctuation: true,
+      enableLogic: true,
+      enableStyle: true,
+      enableYoification: false,
+      enableLocalPunctuation: true,
+      enableGlavredFilter: false,
+      enableHumanizerFilter: false,
+      enableLongSentenceHint: false,
+      enableLayoutFix: true,
+      tautologyMode: 'off',
+    };
+
+    // Reproduction: lowercase city name suggests capitalized city, NEVER "томик"
+    const lowerCity = await runLocalSpellcheck('томск', opts);
+    expect(lowerCity).toHaveLength(1);
+    expect(lowerCity[0].replacements[0]).toBe('Томск');
+    expect(lowerCity[0].replacements).not.toContain('томик');
+
+    const lowerHyphenCity = await runLocalSpellcheck('Летим в ростов-на-дону завтра.', opts);
+    expect(lowerHyphenCity.find((i) => i.originalFragment === 'ростов-на-дону')?.replacements[0]).toBe(
+      'Ростов-на-Дону'
+    );
+
+    // Negative control 1: properly capitalized cities + modern coffee sentence stay completely clean
+    const cleanCoffee = await runLocalSpellcheck(
+      'В Томске и Алматы подают отличный айс матча-латте на миндальном молоке, пуровер и свежий синнабон.',
+      opts
+    );
+    expect(cleanCoffee).toEqual([]);
+
+    // Negative control 2: genuine typos are still caught
+    const realTypo = await runLocalSpellcheck('Заказали круасан и безкофеиновый латте.', opts);
+    expect(realTypo.some((i) => i.originalFragment === 'круасан')).toBe(true);
+    expect(realTypo.some((i) => i.originalFragment === 'безкофеиновый')).toBe(true);
+  });
 });
 
 describe('Phonetic Ranker: Doubled-letter discount, ё-preference, and Confidence Gate', () => {

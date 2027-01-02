@@ -172,7 +172,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
       aria-label="Инструменты выделенного текста"
       style={positionStyle}
       onMouseDown={(e) => {
-        if (!isExpanded) {
+        if (!(e.target instanceof Element && e.target.closest('[data-msc-paraphrase-view]'))) {
           e.preventDefault();
         }
         e.stopPropagation();

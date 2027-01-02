@@ -639,6 +639,41 @@ export async function runLocalSpellcheck(
         ) {
           continue;
         }
+        // A lowercase spelling of a known dictionary proper noun (e.g. "томск" -> "Томск",
+        // "москве" -> "Москве", "ростов-на-дону" -> "Ростов-на-Дону") should suggest
+        // capitalization rather than a random common-word neighbor like "томик".
+        if (!isCapitalized && lower.length >= 3 && !isCommonRussianTypo(lower)) {
+          const titleCase = lower.includes('-')
+            ? lower
+                .split('-')
+                .map((part, idx) =>
+                  idx > 0 && /^(?:на|де|эль|ла|ле|дю|ан|о|и)$/.test(part)
+                    ? part
+                    : part
+                      ? part[0].toUpperCase() + part.slice(1)
+                      : part
+                )
+                .join('-')
+            : lower[0].toUpperCase() + lower.slice(1);
+          const isExactProper = checker.correctExact
+            ? checker.correctExact(titleCase)
+            : checker.correct(titleCase);
+          if (isExactProper) {
+            issues.push({
+              id: `msc-local-proper-case-${start}`,
+              category: 'spelling',
+              originalFragment: word,
+              contextSnippet: getContextSnippet(text, start, end),
+              replacements: [titleCase],
+              requiresReview: true,
+              explanation: `Имя собственное «${titleCase}» пишется с заглавной буквы.`,
+              startOffset: start,
+              endOffset: end,
+              source: 'local',
+            });
+            continue;
+          }
+        }
         const isExactDictWord = (cand: string) =>
           customSet.has(cand.toLowerCase()) ||
           (checker.correctExact ? checker.correctExact(cand) : checker.correct(cand));
