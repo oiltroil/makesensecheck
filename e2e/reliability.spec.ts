@@ -140,6 +140,25 @@ test('возвращает вариант перефразирования ИИ 
   const res = await rewrite(simplified);
   expect(res.error).toBeUndefined();
   expect(res.rewritten).toBe(simplified);
+
+  // LLM-introduced Russian spelling typo ("мераприятие") is auto-repaired offline before returning
+  const typoSource = 'К сожалению, к завтрашнему дню я не смогу приехать на данное мероприятие.';
+  answer = {
+    rewritten: 'К сожалению, завтра я не смогу приехать на это мераприятие.',
+    notes: 'Убрал канцелярит и сохранил смысл.',
+  };
+  const repairedRes = await options.evaluate(
+    (src) =>
+      chrome.runtime.sendMessage({
+        type: 'msc:paraphrase',
+        requestId: crypto.randomUUID(),
+        style: 'clearer',
+        text: src,
+      }) as Promise<ParaphraseResult>,
+    typoSource
+  );
+  expect(repairedRes.error).toBeUndefined();
+  expect(repairedRes.rewritten).toBe('К сожалению, завтра я не смогу приехать на это мероприятие.');
 });
 
 test('сжатый командный пакет копируется и возвращает словарь в Chromium', async () => {
@@ -320,28 +339,38 @@ test('карточка перефразирования показывает п�
   await page.keyboard.press('Escape');
   await expect(openBtn).toHaveCount(0);
 
-  // Re-open, request paraphrase, inspect word-level diff
+  // Re-open, request paraphrase, inspect clean text first then switch to word-level diff
   await selectAllAndOpen();
   await expect(openBtn).toBeVisible({ timeout: 10_000 });
   await openBtn.click();
   await host.getByRole('button', { name: 'Смягчить' }).click();
 
+  const cleanView = host.locator('[data-msc-paraphrase-view="clean"]');
   const diffView = host.locator('[data-msc-paraphrase-view="diff"]');
-  await expect(diffView).toBeVisible({ timeout: 10_000 });
+  const cleanTab = host.getByRole('button', { name: 'Готовый текст' });
+  const diffTab = host.getByRole('button', { name: 'Сравнение' });
+
+  // Clean rewritten text opens by default, with "Готовый текст" tab first before "Сравнение"
+  await expect(cleanView).toBeVisible({ timeout: 10_000 });
+  await expect(cleanTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(diffTab).toHaveAttribute('aria-pressed', 'false');
+  await expect(cleanView).toContainText(rewritten);
+  await expect(cleanView.locator('del')).toHaveCount(0);
+  const tabLabels = await host
+    .getByRole('group', { name: 'Режим просмотра перефразирования' })
+    .locator('button')
+    .allTextContents();
+  expect(tabLabels).toEqual(['Готовый текст', 'Сравнение']);
+
+  // Switching to "Сравнение" shows word-level diff, and switching back returns clean text
+  await diffTab.click();
+  await expect(diffTab).toHaveAttribute('aria-pressed', 'true');
+  await expect(diffView).toBeVisible();
   await expect(diffView.locator('del')).toContainText(['опять']);
   await expect(diffView.locator('ins')).toContainText(['снова']);
   await expect(diffView).toContainText('45 000 ₽');
-
-  // Switch to clean view and back to diff view
-  const cleanTab = host.getByRole('button', { name: 'Готовый текст' });
-  const diffTab = host.getByRole('button', { name: 'Сравнение' });
-  await expect(diffTab).toHaveAttribute('aria-pressed', 'true');
   await cleanTab.click();
-  await expect(cleanTab).toHaveAttribute('aria-pressed', 'true');
-  await expect(host.locator('[data-msc-paraphrase-view="clean"]')).toContainText(rewritten);
-  await expect(host.locator('[data-msc-paraphrase-view="clean"] del')).toHaveCount(0);
-  await diffTab.click();
-  await expect(diffView).toBeVisible();
+  await expect(cleanView).toBeVisible();
 
   // Apply replacement into textarea
   await host.getByRole('button', { name: 'Заменить' }).click();

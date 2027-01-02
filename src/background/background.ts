@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import type { MscMessage } from '../types/messages';
 import { respectFinalPeriod, reviewAiIssue } from '../core/aiReview';
+import { repairAiIssueReplacements, repairAiRussianText } from '../core/aiSpellingGuard';
 import {
   chooseBatchConcurrency,
   collectLocalSpellingHints,
@@ -640,11 +641,16 @@ async function handleDeepCheck(
         if (cachedLlmIssues.length || freshLlmIssues.length) {
           await ensureRussianMorphLoaded();
         }
+        const repairedPartialLlm = await repairAiIssueReplacements(
+          text,
+          [...cachedLlmIssues, ...freshLlmIssues],
+          customDictionary
+        );
         if (controller.signal.aborted) return;
         const partialMerged = mergeAndFilterIssues(
           text,
           localIssues,
-          [...cachedLlmIssues, ...freshLlmIssues],
+          repairedPartialLlm,
           effectiveSettings,
           customDictionary,
           partialVerifiedRanges
@@ -776,10 +782,15 @@ async function handleDeepCheck(
     ]);
 
     if (cachedLlmIssues.length || freshLlmIssues.length) await ensureRussianMorphLoaded();
+    const repairedLlmIssues = await repairAiIssueReplacements(
+      text,
+      [...cachedLlmIssues, ...freshLlmIssues],
+      customDictionary
+    );
     const merged = mergeAndFilterIssues(
       text,
       localIssues,
-      [...cachedLlmIssues, ...freshLlmIssues],
+      repairedLlmIssues,
       effectiveSettings,
       customDictionary,
       llmVerifiedRanges
@@ -881,16 +892,31 @@ async function handleSynonyms(
         userPrompt: buildSynonymsUserPrompt(cleanWord, sanitizeMentionsForLlm(sentenceContext)),
         geminiSchema: GEMINI_SYNONYMS_SCHEMA,
         jsonSchema: OLLAMA_SYNONYMS_SCHEMA,
-        temperature: 0.35,
+        temperature: 0.25,
         maxTokens: 512,
       },
       (rawText) => {
         parseSynonymsJson(rawText);
       }
     );
-    const synonyms = parseSynonymsJson(managed.rawText).filter(
-      (s) => s.word.toLowerCase() !== cleanWord.toLowerCase()
-    );
+    const customDictionary = await getCachedCustomDictionary();
+    const rawSynonyms = parseSynonymsJson(managed.rawText);
+    const seen = new Set<string>([cleanWord.toLowerCase()]);
+    const synonyms: Array<{ word: string; nuance: string }> = [];
+    for (const s of rawSynonyms) {
+      const repairedWord = await repairAiRussianText(cleanWord, s.word, {
+        customDictionary,
+        contextText: sentenceContext,
+      });
+      const wordKey = repairedWord.trim().toLowerCase();
+      if (!wordKey || seen.has(wordKey)) continue;
+      seen.add(wordKey);
+      const repairedNuance = await repairAiRussianText(cleanWord, s.nuance, {
+        customDictionary,
+        contextText: sentenceContext,
+      });
+      synonyms.push({ word: repairedWord, nuance: repairedNuance });
+    }
     if (synonyms.length > 0) {
       synonymsLruCache.set(cacheKey, synonyms);
     }
@@ -944,6 +970,10 @@ async function handleParaphrase(
     }
     const allowMissingPeriod = !!effectiveSettings.allowMissingFinalPeriod &&
       (!fullContext || fullContext.trimEnd().endsWith(text.trimEnd()));
+    const paraphraseTemperature =
+      style === 'clearer' || style === 'fix_logic' || style === 'shorter' || style === 'formal'
+        ? 0.15
+        : 0.25;
     const managed = await executeWithFallback(
       effectiveSettings,
       {
@@ -954,7 +984,7 @@ async function handleParaphrase(
         ),
         geminiSchema: GEMINI_PARAPHRASE_SCHEMA,
         jsonSchema: OLLAMA_PARAPHRASE_SCHEMA,
-        temperature: style === 'humanize' ? 0.3 : 0.35,
+        temperature: paraphraseTemperature,
         maxTokens: style === 'humanize' ? 2400 : 1400,
       },
       (rawText) => {
@@ -962,12 +992,23 @@ async function handleParaphrase(
       }
     );
     const parsed = parseParaphraseJson(managed.rawText);
-    const rewritten = respectFinalPeriod(text, parsed.rewritten, allowMissingPeriod);
+    const customDictionary = await getCachedCustomDictionary();
+    const repairedRewritten = await repairAiRussianText(text, parsed.rewritten, {
+      customDictionary,
+      contextText: fullContext,
+    });
+    const rewritten = respectFinalPeriod(text, repairedRewritten, allowMissingPeriod);
+    const notes = parsed.notes
+      ? await repairAiRussianText(text, parsed.notes, {
+          customDictionary,
+          contextText: fullContext,
+        })
+      : undefined;
     if (!rewritten || rewritten === text.trim()) throw new Error('ИИ не предложил изменений.');
     return {
       original: text,
       rewritten,
-      notes: parsed.notes,
+      notes,
       style,
       providerUsed: managed.providerUsed,
       fallbackNotice: managed.fallbackNotice,

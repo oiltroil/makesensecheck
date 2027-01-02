@@ -172,6 +172,7 @@ export function buildParaphraseSystemPrompt(
     'Ты — MakeSenseCheck, профессиональный редактор текста.',
     PARAPHRASE_INSTRUCTIONS[style],
     langRule,
+    'Соблюдай строгую орфографию и пунктуацию русского языка; не вноси опечаток и не искажай написание слов исходного текста.',
     ACTIVE_VOICE,
     ...(allowMissingFinalPeriod ? [FINAL_PERIOD] : []),
     ...(cleanedGuide

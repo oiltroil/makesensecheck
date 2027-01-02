@@ -43,7 +43,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [synonyms, setSynonyms] = useState<Array<{ word: string; nuance: string }> | null>(null);
   const [paraphrase, setParaphrase] = useState<ParaphraseResult | null>(null);
-  const [paraphraseView, setParaphraseView] = useState<'diff' | 'clean'>('diff');
+  const [paraphraseView, setParaphraseView] = useState<'clean' | 'diff'>('clean');
   const [copied, setCopied] = useState(false);
   const [expandedParaphraseMenu, setExpandedParaphraseMenu] = useState(false);
   const [showAllStyles, setShowAllStyles] = useState(false);
@@ -146,7 +146,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
       setError(res.error);
       return;
     }
-    setParaphraseView('diff');
+    setParaphraseView('clean');
     setParaphrase(res);
   };
 
@@ -324,18 +324,6 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
                 >
                   <button
                     type="button"
-                    aria-pressed={paraphraseView === 'diff'}
-                    onClick={() => setParaphraseView('diff')}
-                    className={`rounded-[8px] px-[8px] py-[3px] text-[12px] font-semibold transition-colors ${
-                      paraphraseView === 'diff'
-                        ? 'bg-brand-600 text-brand-onLight dark:bg-brand-400 dark:text-brand-ink'
-                        : 'text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    Сравнение
-                  </button>
-                  <button
-                    type="button"
                     aria-pressed={paraphraseView === 'clean'}
                     onClick={() => setParaphraseView('clean')}
                     className={`rounded-[8px] px-[8px] py-[3px] text-[12px] font-semibold transition-colors ${
@@ -345,6 +333,18 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
                     }`}
                   >
                     Готовый текст
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={paraphraseView === 'diff'}
+                    onClick={() => setParaphraseView('diff')}
+                    className={`rounded-[8px] px-[8px] py-[3px] text-[12px] font-semibold transition-colors ${
+                      paraphraseView === 'diff'
+                        ? 'bg-brand-600 text-brand-onLight dark:bg-brand-400 dark:text-brand-ink'
+                        : 'text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Сравнение
                   </button>
                 </div>
                 {paraphraseView === 'diff' && (
